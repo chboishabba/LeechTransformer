@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import torch
 from torch.nn import functional as F
 from scripts.x369_translate_paired_checkpoint import restore, seed_weld
-from scripts.x369_warm_seed_intervention import split_matrices
+from scripts.x369_translation_repair import exact_seed_split
 from scripts.x369_source_acceptance import source_identity, model_digest
 from scripts.run_x369_phase_trajectory_gpu import setup, snapshot, receipts, checkpoint_paths
 from scripts.run_x369_ordered_campaign import exclusive_json, sha
@@ -42,6 +42,34 @@ def inverse_seed(B, experts, width):
                     require(S.simplify(a+b)==0,"signed branch parity")
                     d[i-3,e*width+j]=a
     return m,d
+
+def parameter_components(seed,experts,width,null_seed):
+    """Use the prior exact Reynolds owner, with a null in the parameter image.
+
+    Unlike arbitrary frozen history interventions, a trainable seed must
+    obey mean/even and residual/odd branch parity before AND after projection.
+    """
+    import sympy as S
+    B=S.Matrix(seed["historical_basis"])
+    inverse_seed(B,experts,width)
+    split=exact_seed_split(seed,experts,width)
+    E=S.Matrix(split["equivariant_basis"]);R=S.Matrix(split["retained_residual"])
+    inverse_seed(E,experts,width);inverse_seed(R,experts,width)
+    rng=random.Random(null_seed);N=S.zeros(*B.shape)
+    for i in range(6):
+        for e in range(experts):
+            for j in range(width):
+                z=rng.randrange(-16,17)
+                N[i,e*2*width+j]=z
+                N[i,e*2*width+width+j]=z if i<3 else -z
+    raw=exact_seed_split(dict(seed,historical_basis=[[str(x) for x in row]
+                         for row in N.tolist()]),experts,width)
+    N=S.Matrix(raw["retained_residual"])
+    inverse_seed(N,experts,width)
+    nr=sum(x*x for x in R);nn=sum(x*x for x in N)
+    require(not nr or bool(nn),"zero parameter-image null")
+    scale=S.sqrt(nr/nn) if nn else S.Integer(0)
+    return split,{"equivariant":E,"residual":R,"equivariant_plus_null":E+scale*N}
 
 @torch.no_grad()
 def install_seed(model,B):
@@ -85,7 +113,7 @@ def run(a):
     src=source_identity(root,a.source_head)
     old,meta,rows,_=restore(a,root,dev);before=model_digest(old)
     basis=seed_weld(old,SimpleNamespace(experts=old.experts,width=old.width))
-    split,mats=split_matrices(basis,old.experts,old.width,null_seed=a.null_seed)
+    split,mats=parameter_components(basis,old.experts,old.width,a.null_seed)
     # Verify all proposed component arms are in the parameter image BEFORE
     # registering any. A refusal is a genuine geometric obstruction.
     for k in ("equivariant","residual","equivariant_plus_null"):
@@ -96,7 +124,7 @@ def run(a):
         phase_receipt_sha256=a.phase_receipt_sha256,task_sha256=task_digest(rows),
         arm=a.arm,seed=a.seed,null_seed=a.null_seed,schedule=schedule,
         batch_size=a.batch_size,contexts=a.contexts,lr=.001,weight_decay=.1,
-        optimizer_policy="reset_all_arms",runtime=dict(torch=str(torch.__version__),
+        optimizer_policy="reset_all_arms",null_policy="parameter_image_complement",runtime=dict(torch=str(torch.__version__),
         hip=torch.version.hip,arch=torch.cuda.get_device_properties(0).gcnArchName),
         release_admitted=False)
     d=a.output;d.mkdir(parents=True,exist_ok=True)
