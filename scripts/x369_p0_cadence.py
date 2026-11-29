@@ -13,6 +13,18 @@ def milestones(schedule,every):
     if not schedule or every<1:raise ValueError("evaluation cadence")
     return [0]+[t for i,t in enumerate(schedule,1) if i%every==0 or i==len(schedule)]
 
+def coverage(trace,nrows):
+    """Count the actual registered sampler draws, not inferred epochs."""
+    if type(nrows) is not int or nrows<=0:raise ValueError("training row count")
+    seen=set();draws=0
+    for v in trace:
+        indices=v["row_indices"]
+        if not indices or any(type(i) is not int or not 0<=i<nrows for i in indices):
+            raise ValueError("invalid sampler draw")
+        seen.update(indices);draws+=len(indices)
+    return dict(training_rows=nrows,row_draws=draws,distinct_rows_seen=len(seen),
+                row_coverage=len(seen)/nrows,equivalent_passes=draws/nrows)
+
 def run(a):
     from scripts.x369_corpus_admission import strict_json,require
     from scripts.gfx803_moe_gpu_gate import file_sha256 as sha
@@ -78,10 +90,10 @@ print(json.dumps({'step':step,'registered':reg is not None,
                     "unexpected concurrent progress")
             pending(q)
         require(sha(a.spec)==reg["spec_sha256"],"spec changed")
-        points=[];tokens=0
+        points=[];tokens=0;train_seconds=0.
         for v in q["trace"]:
-            tokens+=v["target_tokens"]
-            points.append(dict(step=v["step"],tokens=tokens,ce=v["train_loss_nats"],
+            tokens+=v["target_tokens"];train_seconds+=v["train_step_seconds"]
+            points.append(dict(step=v["step"],tokens=tokens,train_seconds=train_seconds,ce=v["train_loss_nats"],
                 perplexity=math.exp(v["train_loss_nats"]),tokens_per_second=v["train_tokens_per_second"],
                 peak_bytes=v["gpu_peak_allocated_bytes"]))
         development=[]
@@ -96,8 +108,18 @@ print(json.dumps({'step':step,'registered':reg is not None,
                     v["full_development_coverage"] is True,"evaluation identity")
             development.append(dict(step=t,ce=v["ce_nats"],perplexity=v["perplexity"],
                 target_tokens=v["target_tokens"],top1=v["top1_correct"]/v["target_tokens"]))
-        result=dict(step=q["step"],target=s["steps"],training=points,development=development,
+        import numpy as np
+        tr=(a.spec.parent/s["train_ids"]["path"]).resolve(strict=True)
+        require(sha(tr)==s["train_ids"]["sha256"],"training array identity")
+        rows=np.load(tr,mmap_mode="r",allow_pickle=False)
+        require(rows.ndim==2 and rows.shape[0]>0,"training array shape")
+        result=dict(schema="x369.p0-cadence-curves.v1",cadence_sha256=sha(mp),
+            step=q["step"],target=s["steps"],training=points,development=development,
+            sampler_coverage=coverage(q["trace"],len(rows)),
             planned_development_steps=ev,release_admitted=False)
+        out=a.output/f"curves_{q['step']:06d}.json"
+        if out.exists():require(strict_json(out.read_bytes())==result,"curve snapshot changed")
+        else:exclusive_json(out,result)
         print(json.dumps(result,allow_nan=False))
 
 def main():
