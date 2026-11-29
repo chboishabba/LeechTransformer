@@ -7,6 +7,7 @@ No training, router claim (dense source), or model selection.
 from __future__ import annotations
 import argparse
 import json
+import math
 from pathlib import Path
 import numpy as np
 import torch
@@ -56,7 +57,7 @@ def evaluate(model,rows,batch,device,probe_rows=2,probe_tokens=16):
         model(x)
     finally:
         for h in hooks:h.remove()
-    return dict(target_tokens=n,ce_nats=loss/n,top1_correct=correct,
+    return dict(target_tokens=n,ce_nats=loss/n,perplexity=math.exp(loss/n),top1_correct=correct,
                 layer_probes=probes,router_measured=False,task_phase_certified=False)
 
 def main():
