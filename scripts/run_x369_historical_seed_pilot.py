@@ -6,6 +6,8 @@ from pathlib import Path
 from scripts.x369_corpus_admission import require
 from scripts.run_x369_ordered_campaign import exclusive_json,sha
 ARMS=("fresh","warm","equivariant","residual","equivariant_plus_null")
+AFFINE_ARMS=("fresh","warm","equivariant","residual","relative_phase")
+SCOPES=("seed","experts","transitions","readout","joint")
 SEEDS=(41,42,43)
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -13,7 +15,7 @@ def plan(a):
     schedule=sorted({0,a.steps,*range(a.chunk_steps,a.steps,a.chunk_steps)})
     return dict(schema="x369.historical-seed-pilot.v1",head=a.source_head,
         donor_sha256=a.sha256,phase_manifest_sha256=a.phase_manifest_sha256,
-        phase_receipt_sha256=a.phase_receipt_sha256,arms=list(ARMS),seeds=list(SEEDS),
+        phase_receipt_sha256=a.phase_receipt_sha256,scope=getattr(a,"scope","seed"),arms=list(ARMS if getattr(a,"scope","seed")=="seed" else AFFINE_ARMS),seeds=list(SEEDS),
         schedule=schedule,batch_size=a.batch_size,contexts=a.contexts,null_seed=a.null_seed,
         optimizer_policy="reset_all_arms",heldout_selection=False)
 
@@ -25,7 +27,7 @@ def progress(d,registration,arm,seed):
         return -1
     i=json.loads(m.read_text())
     require(i["kind"]=="x369_historical_seed_training.v1" and i["arm"]==arm and i["seed"]==seed
-       and i["source"]["head"]==registration["head"]
+       and i["source"]["head"]==registration["head"] and i["scope"]==registration["scope"]
        and all(i[k]==registration[k] for k in ("donor_sha256","phase_manifest_sha256",
             "phase_receipt_sha256","schedule","batch_size","contexts","null_seed","optimizer_policy")),
             "foreign child registration")
@@ -41,7 +43,7 @@ def run(a):
     a.output.mkdir(parents=True,exist_ok=True);m=a.output/"registration.json";reg=plan(a)
     if m.exists():require(json.loads(m.read_text())==reg,"registration changed")
     else:exclusive_json(m,reg)
-    keys=[(arm,seed) for seed in SEEDS for arm in ARMS]
+    keys=[(arm,seed) for seed in SEEDS for arm in reg["arms"]]
     for _ in range(a.chunks):
         states=[progress(a.output/f"{arm}_{seed}",reg,arm,seed) for arm,seed in keys]
         if all(t==a.steps for t in states):
@@ -51,7 +53,7 @@ def run(a):
              "--arm",arm,"--seed",str(seed),"--output",str((a.output/f"{arm}_{seed}").resolve())]
         for name in ("checkpoint","phase_manifest","phase_receipt","sha256","source_head",
                      "phase_manifest_sha256","phase_receipt_sha256","steps","chunk_steps",
-                     "batch_size","contexts","null_seed"):
+                     "batch_size","contexts","null_seed","scope"):
             val=getattr(a,name)
             cmd.extend(["--"+name.replace("_","-"),str(val.resolve() if isinstance(val,Path) else val)])
         try:subprocess.run(cmd,cwd=ROOT,check=True,timeout=a.hard_timeout)
@@ -70,6 +72,7 @@ def main():
     for k,v in (("steps",2000),("chunk-steps",100),("batch-size",128),("contexts",2),
                 ("null-seed",719),("chunks",15)):
         p.add_argument("--"+k,type=int,default=v)
+    p.add_argument("--scope",choices=SCOPES,default="seed")
     p.add_argument("--hard-timeout",type=float,default=90)
     run(p.parse_args())
 if __name__=="__main__":main()
