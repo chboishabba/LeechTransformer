@@ -980,3 +980,6 @@ Operator report at 0df360a: 8/8 P0, 329 source files, repaired R64 C2 warm recov
 
 ### CURRENT P0 stable warm learning
 New old-source-compatible warm branch planner (explicit parent, relative LR, new optimizer), new reviewed group split and existing corpus packer, sharded step0 and sparse cadence, synchronized KV/history cache probe. Preserve original 0df360a run and accepted receipts. Proposed parent0 rate .1 trial, then expanded ordinary corpus; no claimed improvement or new native acceptance. See controlling P0 runbook CURRENT section.
+
+### CURRENT P0 native stable learning and cache acceptance
+Operator 30 Nov: 3e-5 stable parent0 step10 dev CE 4.938933 vs 4.990333, PPL 139.621 vs 146.985, top1 215 vs 231 /2016. Two endpoints, no monotonicity or efficiency proof. Native synchronized cache same 16 IDs at step6/10, 9.14x/7.96x measured probe speedup, nonzero FP residual retained. 168 Agda files, 1024/64/128 windows, expanded native preflight PASS, training pending. New explicit cached/full generation modes and immutable cadence curves/row coverage committed, unrun. Continue actual expanded training, stable run, prompt usability, no original dense or math gate. See controlling runbook.
