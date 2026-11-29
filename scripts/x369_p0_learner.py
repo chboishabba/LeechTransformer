@@ -63,11 +63,30 @@ def flags(s,p,keys):
 def run(a):
     s=strict_json(a.spec.read_bytes())
     if s.get("schema")=="x369.p0-active.v1":
-        args=[a.action,"--spec",a.spec.resolve(),"--output",a.output.resolve(),
-              "--max-tokens",a.max_tokens]
-        if a.prompt is not None:args.extend(["--prompt",a.prompt])
-        child("scripts.x369_p0_active",args,a.timeout)
+        def invoke(action):
+            args=[action,"--spec",a.spec.resolve(),"--output",a.output.resolve(),
+                  "--max-tokens",a.max_tokens]
+            if a.prompt is not None:args.extend(["--prompt",a.prompt])
+            child("scripts.x369_p0_active",args,a.timeout)
+        if a.action=="smoke":
+            require(a.prompt is not None and s["steps"]>s["chunk_steps"],"smoke requires prompt and two chunks")
+            d=a.output.resolve()
+            require(not d.exists() or not any(d.iterdir()),"smoke requires fresh run; resume using train after interruption")
+            invoke("preflight")
+            for _ in range(2):
+                invoke("train");invoke("eval")
+            invoke("generate")
+            reg=strict_json((d/"p0-registration.json").read_bytes())
+            end=reg["schedule"][1];root=d/"training"
+            receipt=strict_json((root/f"receipt_{end:06d}.json").read_bytes())
+            require(receipt["resume_verified"] is True and receipt["active_moe_updated"] is True,
+                    "second process did not resume/update")
+            print(json.dumps(dict(status="smoke_completed",step=end,
+                checkpoint_resume_observed=True,uninterrupted_parity_certified=False,
+                quality_or_release_admitted=False)))
+        else:invoke(a.action)
         return
+    require(a.action!="smoke","smoke is the active geometric P0 readiness path")
     p=resolve(s,a.spec.resolve().parent)
     from scripts.x369_source_acceptance import source_identity
     source_identity(ROOT,s["source_head"])
@@ -127,7 +146,7 @@ def run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("preflight","train","eval","generate","status"))
+    p.add_argument("action",choices=("preflight","train","eval","generate","status","smoke"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--timeout",type=float,default=90)
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=32)
