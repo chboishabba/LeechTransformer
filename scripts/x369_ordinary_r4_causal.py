@@ -136,11 +136,15 @@ def run(a):
     if a.history:
         from scripts.x369_language_fixed_route import observe
         history=observe(model,rows,a.layer,a.seed,"cuda:0")
+    stored=None
+    if a.stored_sites:
+        from scripts.x369_r4_stored_site import capture
+        stored=capture(model,rows,a.layer,a.stored_sites,"cuda:0",composite_features)
     require(model_digest(model)==before and source_identity(root,a.source_head)==src,"source mutated")
     result=dict(schema="x369.ordinary-r4-causal.v1",checkpoint_sha256=receipt["sha256"],
         manifest_sha256=a.manifest_sha256,receipt_sha256=a.receipt_sha256,
         probe_sha256=a.probe_ids_sha256,layer=a.layer,baseline=base,coherent=coherent,
-        nulls=nulls,fixed_route_history=history,probe_is_development=a.probe_ids_sha256==reg["dev_sha256"],
+        nulls=nulls,fixed_route_history=history,stored_site_replay=stored,probe_is_development=a.probe_ids_sha256==reg["dev_sha256"],
         ideal_composite_metric_owner="x369_r4_composite_exact",
         exact_native_feature_metric_for_r4_certified=False,semantic_action_certified=False,
         training_steps=0,release_admitted=False)
@@ -156,5 +160,6 @@ def main():
     p.add_argument("--seed",type=int,default=40100)
     p.add_argument("--null-draws",type=int,default=4)
     p.add_argument("--history",action="store_true")
+    p.add_argument("--stored-sites",type=int,choices=range(9),default=0)
     run(p.parse_args())
 if __name__=="__main__":main()
