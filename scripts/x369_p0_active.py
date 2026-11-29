@@ -307,20 +307,23 @@ def run(a):
              step=a.stop_after,target=a.steps,estimated_remaining_train_seconds=elapsed/a.stop_after*(a.steps-a.stop_after),
              estimate_excludes_io_and_evaluation=True,resume_verified=step>0)))
     else:
-        require(step>0,"no trained checkpoint")
+        require(step>0 or a.action=="eval","no trained checkpoint")
         del previous
+        if step==0:sha=None
         if a.action=="eval":
             out=d/f"development_{step:06d}.json"
             if not out.exists():
                 q=evaluate(model,dev,s["batch"],kwargs,"cuda:0")
                 q.update(schema="x369.p0-active-eval.v1",checkpoint_sha256=sha,step=step,
+                    initial_model_sha256=a.run_settings["initial_model_sha256"],
                     execution=mode,ids_sha256=s["dev_ids"]["sha256"],release_admitted=False)
                 require(source_identity(ROOT,s["source_head"])==src and admission(s,a.spec.resolve().parent)==p,
                         "source changed")
                 exclusive_json(out,q)
             q=strict_json(out.read_bytes())
             require(q["checkpoint_sha256"]==sha and q["ids_sha256"]==s["dev_ids"]["sha256"]
-                and q["execution"]==mode,"eval identity")
+                and q["execution"]==mode and q["step"]==step
+                and q["initial_model_sha256"]==a.run_settings["initial_model_sha256"],"eval identity")
             print(json.dumps(dict(step=step,development_ce=q["ce_nats"],development_perplexity=q["perplexity"],
                 top1=q["top1_correct"]/q["target_tokens"],geometry_receipt=str(out))))
         elif a.action=="generate":
