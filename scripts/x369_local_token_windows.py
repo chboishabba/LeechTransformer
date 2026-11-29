@@ -12,12 +12,13 @@ import random
 import numpy as np
 from scripts.x369_corpus_admission import admit, digest, require, strict_json
 
-def windows(root, raw, tokenizer, *, length, counts, seed):
+def windows(root, raw, tokenizer, *, length, counts, seed, gpt_format='reviewed-json'):
     root = Path(root).resolve(strict=True)
     receipt = admit(raw, root)
     require(type(length) is int and length >= 2 and set(counts) == {"train", "development", "heldout"}
             and all(type(n) is int and n >= 0 for n in counts.values())
             and counts["train"] > 0, "window contract")
+    require(gpt_format in {'reviewed-json','plain-text'}, 'GPT input format')
     vocab = tokenizer.get_piece_size()
     pools = {k: [] for k in counts}
     audit = Counter()
@@ -31,9 +32,8 @@ def windows(root, raw, tokenizer, *, length, counts, seed):
         require(digest(data) == a["sha256"], "source changed after admission")
         text = data.decode("utf-8")
         # Reviewed chat projections store role and text parts as JSON.
-        # Plain-text GPT exports also work with a different family manifest
-        # or by exporting the same reviewed projection schema.
-        if a["family"] == "gpt":
+        # Plain-text reviewed GPT exports can explicitly opt out of JSON.
+        if a["family"] == "gpt" and gpt_format == 'reviewed-json':
             j = strict_json(data)
             require(isinstance(j, dict) and set(j) == {"role", "parts"}
                     and j["role"] in {"user", "assistant"}
@@ -76,7 +76,8 @@ def windows(root, raw, tokenizer, *, length, counts, seed):
                     "source_counts":[{"family":f,"split":s,"kind":k,"value":v}
                                      for (f,s,k),v in sorted(audit.items())],
                     "known_lineage_isolation":True,"unknown_near_duplicates_excluded":False,
-                    "objective":"ordinary next-token prediction","world_interpretation":False}
+                    "objective":"ordinary next-token prediction","world_interpretation":False,
+                    "gpt_format":gpt_format}
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
@@ -87,6 +88,7 @@ def main():
     p.add_argument("--length",type=int,default=128)
     p.add_argument("--vocab",type=int,default=2048)
     p.add_argument("--seed",type=int,default=41)
+    p.add_argument("--gpt-format",choices=("reviewed-json","plain-text"),default="reviewed-json")
     for k,n in (("train",1024),("development",128),("heldout",256)):
         p.add_argument("--"+k+"-rows",type=int,default=n)
     a=p.parse_args()
@@ -96,7 +98,8 @@ def main():
     tokenizer=spm.SentencePieceProcessor(model_proto=tok)
     require(tokenizer.get_piece_size()==a.vocab,"checkpoint tokenizer vocabulary")
     arrays,report=windows(a.root,raw,tokenizer,length=a.length,seed=a.seed,
-        counts={k:getattr(a,k+"_rows") for k in ("train","development","heldout")})
+        counts={k:getattr(a,k+"_rows") for k in ("train","development","heldout")},
+        gpt_format=a.gpt_format)
     a.output.mkdir(mode=0o700)
     for split,arr in arrays.items():
         path=a.output/(split+"_ids.npy")
