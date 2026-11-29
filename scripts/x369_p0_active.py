@@ -5,7 +5,7 @@ DASHI extensions retain the original model, loss, selected expert executor,
 checkpoint payload, sampler and optimizer/RNG continuation owner.
 Only native gfx803 executes the production command.
 """
-import argparse,dataclasses,json,math,random,time
+import argparse,dataclasses,hashlib,json,math,random,time
 from pathlib import Path
 import numpy as np
 import torch
@@ -14,7 +14,7 @@ from models.model import LeechGPT,LeechConfig
 from scripts.verify_trained_federated_moe import checkpoint_parts,infer_config
 from scripts.lila_dense_training_parity import validate_tokens
 from scripts.train_lila_dense_gpu_smoke import (
-    assert_gpu,train,settings,SCHEMA,_restore_rng,_optimizer_state_compatible)
+    assert_gpu,train,settings,SCHEMA,_restore_rng,_optimizer_state_compatible,deterministic_indices)
 from scripts.x369_source_acceptance import source_identity,model_digest
 from scripts.x369_corpus_admission import require,strict_json
 from scripts.gfx803_moe_gpu_gate import file_sha256
@@ -106,6 +106,18 @@ def gradient_policy(model):
     require(active>0,"no nonzero active expert-path gradient")
     return dict(nonzero_moe_parameter_tensors=counts,missing_sparse_parameters=missing,
                 nonzero_moe_total=active)
+
+def partition_digest(model,kind):
+    h=hashlib.sha256()
+    for name,p in sorted(model.named_parameters()):
+        include=(not p.requires_grad if kind=="frozen" else
+                 p.requires_grad and ".moe." in name)
+        if not include:continue
+        a=p.detach().cpu().contiguous()
+        require(bool(torch.isfinite(a).all()),"nonfinite parameter "+name)
+        h.update(json.dumps((name,str(a.dtype),list(a.shape))).encode()+b"\\0")
+        h.update(a.reshape(-1).view(torch.uint8).numpy().tobytes())
+    return h.hexdigest()
 
 def admission(s,base):
     require(s["schema"]==SCHEMA_ID and s["initialization"] in ("fresh","warm")
@@ -258,12 +270,16 @@ def run(a):
             and previous["trace"]==last["trace"],"resume payload identity")
         model.load_state_dict(previous["model_state_dict"],strict=True)
         require(mode_contract(model,s["mode"])==mode,"active execution contract changed")
+        require(len(previous["trace"])==step and all(v["step"]==i+1 and
+            v["row_indices"]==deterministic_indices(len(tr),s["batch"],i+1,s["seed"])
+            for i,v in enumerate(previous["trace"])),"resume sampling cursor")
     if a.action=="train":
         opt=torch.optim.AdamW([v for v in model.parameters() if v.requires_grad],lr=a.learning_rate)
         if previous is not None:_optimizer_state_compatible(opt,previous["optimizer_state_dict"]);_restore_rng(previous["rng_state"])
         else:
             torch.manual_seed(a.seed);torch.cuda.manual_seed_all(a.seed);np.random.seed(a.seed);random.seed(a.seed)
         a.stop_after=next(t for t in schedule(s) if t>step)
+        frozen_before=partition_digest(model,"frozen");moe_before=partition_digest(model,"moe")
         result=train(model,tr,a,optimizer=opt,previous=previous,device="cuda:0",
              forward_kwargs=kwargs,gradient_policy=gradient_policy,
              progress=lambda v:print(json.dumps(dict(step=v["step"],target=a.steps,
@@ -272,7 +288,13 @@ def run(a):
                 active_gradients=v["gradient_coverage"]["nonzero_moe_total"])),flush=True))
         require(source_identity(ROOT,s["source_head"])==src and admission(s,a.spec.resolve().parent)==p
                 and mode_contract(model,s["mode"])==mode,"source/execution changed")
-        result.update(release_admitted=False,heldout_selection=False)
+        frozen_after=partition_digest(model,"frozen");moe_after=partition_digest(model,"moe")
+        require(frozen_before==frozen_after,"frozen source parameter changed")
+        require(moe_before!=moe_after,"no actual active MoE parameter update")
+        require(all(bool(torch.isfinite(v).all()) for v in model.parameters()),"nonfinite trained weights")
+        result.update(release_admitted=False,heldout_selection=False,
+            frozen_parameters_sha256=frozen_after,active_moe_before_sha256=moe_before,
+            active_moe_after_sha256=moe_after,active_moe_updated=True)
         exclusive_json(a.output_dir/f"receipt_{a.stop_after:06d}.json",result)
         elapsed=sum(v["train_step_seconds"] for v in result["trace"])
         print(json.dumps(dict(status="complete" if a.stop_after==a.steps else "in_progress",
