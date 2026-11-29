@@ -36,6 +36,42 @@ def decode(model,context_ids,budget,eos,kwargs,device,cached):
             current=[v] if cached else current+[v]
     return result,stop,observations
 
+def generate(model,context_ids,budget,eos,kwargs,device,cached):
+    """Practical greedy generation, without per-token CPU tensor copies.
+    Cached mode is explicit and experimental; no universal parity claim.
+    """
+    import torch
+    if not context_ids or budget<1 or len(context_ids)+budget>model.cfg.block_size:
+        raise ValueError("generation context/budget")
+    model.eval()
+    ids=[];kv=hist=None;current=list(context_ids);stop="budget"
+    min_margin=None
+    with torch.inference_mode():
+        for i in range(budget):
+            x=torch.tensor([current],dtype=torch.long,device=device)
+            if cached:
+                out=model(x,use_cache=True,past_key_values=kv,
+                    past_expert_histories=hist,return_expert_histories=True,**kwargs)
+                kv,hist=out[3],out[4]
+                expected=len(context_ids)+i
+                if (kv is None or hist is None or len(kv)!=len(model.blocks) or
+                    len(hist)!=len(model.blocks) or any(
+                        k.shape[2]!=expected or v.shape[2]!=expected for k,v in kv) or
+                    any(h.shape[0]!=1 or not bool(torch.isfinite(h).all()) for h in hist)):
+                    raise ValueError("invalid synchronized cache/history")
+            else:out=model(x,**kwargs)
+            logits=out[0][0,-1]
+            if not bool(torch.isfinite(logits).all()):raise ValueError("nonfinite logits")
+            top=torch.topk(logits,2).values
+            margin=float(top[0].double()-top[1].double())
+            min_margin=margin if min_margin is None else min(min_margin,margin)
+            v=int(logits.argmax())
+            if v==eos:stop="eos";break
+            ids.append(v)
+            current=[v] if cached else current+[v]
+    return dict(ids=ids,stop=stop,min_observed_top1_margin=min_margin,
+                cache_equivalence_certified=False)
+
 def compare(full,cached):
     import torch
     a,stop,obs=full;b,other,new=cached
@@ -79,6 +115,21 @@ def run(a):
         prefix=ids[-(model.cfg.block_size-a.max_tokens):]
         model.to("cuda:0")
         kwargs=identity["execution"]["forward_kwargs"]
+        if a.mode!="probe":
+            torch.cuda.synchronize();start=time.perf_counter()
+            q=generate(model,prefix,a.max_tokens,tok.eos_id(),kwargs,"cuda:0",a.mode=="cached")
+            torch.cuda.synchronize();elapsed=time.perf_counter()-start
+            q.update(schema="x369.p0-generation.v1",identity=identity,mode=a.mode,
+                prompt_ids=prefix,dropped_prompt_tokens=len(ids)-len(prefix),
+                text=tok.decode(q["ids"]),seconds=elapsed,
+                tokens_per_second=len(q["ids"])/max(elapsed,1e-12),
+                full_prefix_reference_compared=False,release_admitted=False)
+            require(source_identity(a.checkout,s["source_head"])==reg["settings"]["source"]
+                and sha(cp)==identity["checkpoint_sha256"] and admission(s,a.spec.parent)==assets,
+                "source changed")
+            exclusive_json(a.output,q)
+            print(json.dumps(q,ensure_ascii=False,allow_nan=False))
+            return
         durations=[];results=[]
         for cached in (False,True):
             torch.cuda.synchronize();start=time.perf_counter()
@@ -104,6 +155,7 @@ def main():
     for k in ("checkout","spec","run","output"):p.add_argument("--"+k,type=Path,required=True)
     p.add_argument("--step",type=int,required=True);p.add_argument("--prompt",required=True)
     p.add_argument("--max-tokens",type=int,default=16)
+    p.add_argument("--mode",choices=("probe","cached","full"),default="probe")
     a=p.parse_args()
     for k in ("checkout","spec","run","output"):setattr(a,k,getattr(a,k).resolve())
     run(a)
