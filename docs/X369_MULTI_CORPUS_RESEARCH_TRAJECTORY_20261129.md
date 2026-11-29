@@ -98,3 +98,80 @@ C0 is now partly implemented for pinned Git sources; actual selected
 Agda/Lean objects, historical trace extraction, local reviewed dialogue
 export, cross-source lineage and kernel/source replay remain open.
 The actual committed test is unrun.
+
+
+## C0–C4 continuation: actual local dialogue, corpus union and formal source
+New source-written adapters (tests committed, not executed):
+- x369_chat_corpus_acquire.py 6bdb252 / 56c8cec, tests 3acf8b0 / 7b48b45.
+- x369_corpus_union.py dd3ae88, test 482ac16.
+- x369_formal_source_spans.py 92d90d2, tests 079b7ef.
+- x369_formal_replay.py 2559ce4, test a48abe6.
+
+Chat acquisition takes the standard conversations.json array (not arbitrary
+chat-log formats), exact export hash and explicit reviewed selection
+x369.chat-selection.v1. Each conversation contains conversation_id, lineage,
+group, split, messages [{node,id,sha256,reviewed:true}], optional
+excluded_ancestors {node:canonical_node_sha256} for reviewed system,
+developer or tool ancestors only. Per-message hash is SHA256 of UTF-8
+JSON of {"role":role,"parts":parts}, sorted keys, ensure_ascii=False,
+separators comma/colon with no spaces. Only reviewed user/assistant text
+parts are copied; unselected user/assistant ancestors, unsupported parts,
+unknown parents and changed bytes refuse. Alternate branches remain
+distinct, structural and explicitly excluded ancestors are recorded by
+node hash in private-source-map.json. This is a selected text projection,
+not a lossless copy of export metadata, and not automatic redaction.
+The source map binds the original export hash. Keep source map and all
+assets private. A real export may contain unsupported structures; refuse
+rather than fabricate a parent. Current implementation reads the input
+JSON in memory; bounded preselected exports are advisable.
+
+    python -m scripts.x369_chat_corpus_acquire --export EXPORT --selection SELECTION --selection-sha256 SHA --output NEW_PRIVATE_ROOT
+
+Union stage reopens each private batch under a common local ROOT, then
+rechecks the combined manifest using the original admission owner.
+x369.corpus-union.v1 has batches [{manifest:relative_path,sha256}].
+It detects exact byte, declared group/lineage and ID collisions across
+Agda/Lean/GPT/other batches. Each constituent has to be parent-closed.
+The merged manifest paths are relative to ROOT, NOT the output folder.
+No automatic theorem-family or near-duplicate detection; unknown
+cross-source links remain debt, not a passed independence gate.
+Admission reads explicitly selected heldout bytes to check identity;
+do not include reserved original F5, and do not treat this as a blind
+evaluation lockbox. No trainer receives heldout text here.
+
+    python -m scripts.x369_corpus_union --root ROOT --spec UNION --spec-sha256 SHA --output NEW_PRIVATE_UNION
+
+Formal span binder x369.formal-spans.v1 has manifest_sha256 and spans
+[{id,asset,start,end,span_sha256,theorem_ref,goal_ref,evidence:[asset IDs]}].
+Half-open UTF-8 byte offsets; split codepoint refused. Preserve prefix and
+suffix as source residuals, reopen their concatenation with the span,
+bind evidence to same split and original source byte identity.
+Theorem and goal names are declared coordinates, not parser or kernel
+results. Cross-prover correspondence still requires independent typed
+maps and actual proof objects, never name equality.
+
+    python -m scripts.x369_formal_source_spans --root ROOT --manifest UNION_MANIFEST --manifest-sha256 SHA --spec SPANS --spec-sha256 SHA --output NEW_SPAN_RECEIPT
+
+Local prover process runner takes a trusted operator-supplied compiler,
+source, exact clean local worktree revision and binary/source SHA256.
+Use an isolated worktree, trusted project and locally installed real
+compiler; args explicitly chosen by operator, NEVER sourced from corpus.
+Repeated --compiler-arg=ARG passes chosen arguments, followed by source.
+90s maximum direct subprocess timeout; not a sandbox or process-tree
+resource supervisor. It captures stdout/stderr and process result,
+rechecks source/worktree and compiler bytes. A zero exit is not theorem
+acceptance; toolchain/import closure, ignored caches, options, axioms/sorry
+audit and exact proof-state trace must be independently resolved. The
+test uses a fake executable deliberately to verify nonpromotion.
+
+    python -m scripts.x369_formal_replay --repo CLEAN_REPO --revision FULL_SHA --source RELATIVE_LEAN_OR_AGDA --source-sha256 SHA --compiler ABSOLUTE_COMPILER --compiler-sha256 SHA --seconds 90 --output NEW_PRIVATE_RECEIPT
+    python -m unittest -v tests.test_x369_chat_corpus_acquire tests.test_x369_corpus_union tests.test_x369_formal_source_spans tests.test_x369_formal_replay
+
+Use the original x369_research_trajectory after union admission to bind
+actual history edges and evidence assets. C0 explicit Git/dialogue
+acquisition and C3 declared cross-batch isolation now written; C1
+source byte span/process replay written, independent proof-state and
+import closure not yet; C2 actual dialogue-to-commit correspondence
+remains operator/source evidence; C4 exact source token/transition
+interpretation remains. No training or F5 access, no change to active
+GPU registration or historical 67-module regression manifest.
