@@ -87,7 +87,10 @@ def run(a):
         torch.manual_seed(a.seed);torch.cuda.manual_seed_all(a.seed)
         np.random.seed(a.seed);random.seed(a.seed)
     a.stop_after=next(t for t in schedule if t>start)
-    result=train(model,rows,a,optimizer=opt,previous=previous,device="cuda:0")
+    result=train(model,rows,a,optimizer=opt,previous=previous,device="cuda:0",
+        progress=lambda item: print(json.dumps(dict(step=item["step"],target=a.steps,
+            ce=item["train_loss_nats"],tokens_per_second=item["train_tokens_per_second"],
+            peak_bytes=item["gpu_peak_allocated_bytes"])),flush=True))
     require(source_identity(root,a.source_head)==source and
             file_sha256(a.train_ids)==a.train_ids_sha256 and file_sha256(a.teacher)==a.teacher_sha256
             and (not a.config or file_sha256(a.config)==a.config_sha256),"source changed")
