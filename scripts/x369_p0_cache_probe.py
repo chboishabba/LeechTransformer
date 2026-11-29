@@ -6,7 +6,10 @@ choices differ, the existing full-prefix path remains authoritative.
 """
 import argparse,json,time,math
 from pathlib import Path
-from x369_p0_pinned_eval import owners,context
+if __package__:
+    from .x369_p0_pinned_eval import owners,context
+else:
+    from x369_p0_pinned_eval import owners,context
 
 def decode(model,context_ids,budget,eos,kwargs,device,cached):
     import torch
@@ -90,6 +93,7 @@ def compare(full,cached):
         universal_cache_equivalence_certified=False)
 
 def run(a):
+    if __package__:raise ValueError("invoke by script path to import the old pinned source, not -m")
     source_identity,require,read,sha=owners(a.checkout)
     import torch,sentencepiece as spm
     from scripts.x369_p0_active import load_model,mode_contract,read_chain,admission,initialise
