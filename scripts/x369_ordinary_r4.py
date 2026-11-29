@@ -61,7 +61,7 @@ def probe_hash(values):
     return h.hexdigest()
 
 @torch.no_grad()
-def evaluate(model,rows,device,seed=41,intervene=False):
+def evaluate(model,rows,device,seed=41,intervene=False,layer=None):
     """Whole-window CE and actual routing; native forward, no label action."""
     ce=0.;n=0;counts=[torch.zeros(model.cfg.moe_experts,dtype=torch.long) for _ in model.blocks]
     actions=[]
@@ -75,8 +75,9 @@ def evaluate(model,rows,device,seed=41,intervene=False):
         originals.append((m,original,getattr(m,"route_probe_action",None),getattr(m,"route_probe_seed",41)))
         m.select_source_experts=capture
     try:
-        for m,_,_,_ in originals:
-            m.route_probe_action=intervene or None;m.route_probe_seed=seed
+        for i,(m,_,_,_) in enumerate(originals):
+            m.route_probe_action=(intervene or None) if layer is None or i==layer else None
+            m.route_probe_seed=seed
         for row in rows:
             x=torch.as_tensor(row.copy(),device=device,dtype=torch.long)[None]
             logits=model(x,student_only=True)[0][:,:-1]
@@ -175,6 +176,7 @@ def run(a):
     require(same_tree(torch.load(cp,map_location="cpu",weights_only=True),payload),"delta reload")
     for path,h in ((a.teacher,a.teacher_sha256),(a.train_ids,a.train_ids_sha256),(a.dev_ids,a.dev_ids_sha256)):
         require(file_sha256(path)==h,"input changed")
+    require(not a.config or file_sha256(a.config)==a.config_sha256,"config changed")
     exclusive_json(d/f"receipt_{end:06d}.json",dict(identity=reg,start_step=start,step=end,
         sha256=file_sha256(cp),development=score,train_seconds=elapsed,
         peak_allocated_bytes=peak,release_admitted=False))
