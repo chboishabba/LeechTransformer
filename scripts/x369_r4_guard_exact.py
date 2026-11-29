@@ -62,12 +62,13 @@ def cap_branch(h,cap,norm_squared_error=Interval(0,0)):
 
     Error must enclose native computed norm squared minus exact squared
     norm (not a norm error or arbitrary epsilon). This classifies the
-    comparison, not native division/cast/multiplication.
+    ideal comparison using the source binary64 denominator floor, not
+    the native rounded division, cast or multiplication.
     """
     cap=Q(cap)
     if cap<=0:raise ValueError("positive cap")
     n=total(square(v) for v in h)+norm_squared_error
-    floor=Q(1,10**30)**2
+    floor=Q(float(1e-30))**2
     # Original norm denominator is clamped before the cap comparison.
     n=Interval(max(n.lo,floor),max(n.hi,floor))
     guard=n-point(cap*cap)
