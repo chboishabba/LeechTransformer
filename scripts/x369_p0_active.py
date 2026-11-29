@@ -36,7 +36,8 @@ def load_model(path,config=None):
     require(all(k not in saved or saved[k]==v for k,v in extra.items()),
             "explicit config contradicts saved configuration")
     cfg=infer_config(weights,saved,config)
-    require(cfg.moe_experts>=2,"active checkpoint required; no dense fallback")
+    require(cfg.moe_experts>=2 and cfg.moe_route_geometry!="raw",
+            "active geometric checkpoint required; no dense/raw fallback")
     m=LeechGPT(cfg)
     if "resonator.alpha" in weights:m.attach_resonator()
     expected=m.state_dict()
@@ -61,6 +62,9 @@ def mode_contract(model,mode):
         history="shared_e8" if model.cfg.moe_shared_e8_history else "independent",
         gates=gates,forward_kwargs=dict(student_only=mode=="student",use_resonator=False),
         lambda_geo=float(model.cfg.lambda_geo),resonator_active=False,
+        core_contracts=[dict(selection=getattr(getattr(b.moe,"core",b.moe),"router_selection"),
+            temperature=getattr(getattr(b.moe,"core",b.moe),"temperature"),
+            history_cap=getattr(getattr(b.moe,"core",b.moe),"history_cap")) for b in model.blocks],
         resonance_loss_active=model.cfg.lambda_geo>0)
 
 def initialise(donor,s):
@@ -81,7 +85,8 @@ def initialise(donor,s):
         # this pilot. Resonator remains attached but explicitly inactive.
         frozen=(name.startswith("resonator.") or name.endswith(".quality_gate") or
                 (model.cfg.moe_guarded_ffn and ".ffn." in name))
-        p.requires_grad_(not frozen)
+        if s.get("train_scope","all_active")=="moe_only" and ".moe." not in name:frozen=True
+        p.requires_grad_(p.requires_grad and not frozen)
     require(any(p.requires_grad for n,p in model.named_parameters() if ".moe." in n),"no trainable experts")
     return model,mode
 
@@ -104,7 +109,8 @@ def gradient_policy(model):
 
 def admission(s,base):
     require(s["schema"]==SCHEMA_ID and s["initialization"] in ("fresh","warm")
-        and s["mode"] in ("student","deployed") and s["use_resonator"] is False,
+        and s["mode"] in ("student","deployed") and s["use_resonator"] is False
+        and s.get("train_scope","all_active") in ("all_active","moe_only"),
         "active registration")
     require(all(type(s[k]) is int and s[k]>0 for k in ("steps","chunk_steps","batch"))
         and type(s["seed"]) is int and s["seed"]>=0
@@ -215,6 +221,7 @@ def run(a):
     a.run_settings=settings(a,s["teacher"]["sha256"],s["train_ids"]["sha256"],
                             (s.get("config") or {}).get("sha256"))
     a.run_settings.update(kind=SCHEMA_ID,registration=s,source=src,runtime=gpu,
+        train_scope=s.get("train_scope","all_active"),
         execution=mode,initial_model_sha256=model_digest(model),trainable=trainable,
         artifact_role="P0 active geometric LeechGPT; no quality promotion",
         objective="original next-token CE + explicit resonance loss",
