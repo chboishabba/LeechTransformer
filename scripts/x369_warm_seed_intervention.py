@@ -99,6 +99,8 @@ def main():
     bases={k:torch.tensor([[float(x) for x in row] for row in m.tolist()],
                           dtype=torch.float32,device=device) for k,m in mats.items()}
     # Compare realized FP32 interventions; exact rational geometry is separate.
+    residual_norm=float(bases["residual"].double().norm())
+    null_norm=float((bases["equivariant_plus_null"].double()-bases["equivariant"].double()).norm())
     report=measure(old,select_contexts(rows,a.contexts),bases,device,a.batch_size)
     if model_digest(old)!=before or source_identity(root,a.source_head)!=source:
         raise RuntimeError("source or donor mutated")
@@ -107,7 +109,9 @@ def main():
              phase_receipt_sha256=a.phase_receipt_sha256,step=meta["steps"],
              arm={k:meta[k] for k in ("mode","seed","null","ternary","paired")},
              probe=probe,contexts=a.contexts,null_seed=a.null_seed,seed=seed,split=split,
-             scores=report,training_steps=0,optimizer_migrated=False,
+             scores=report,native_residual_norm=residual_norm,native_null_norm=null_norm,
+             native_null_norm_error=abs(residual_norm-null_norm),
+             training_steps=0,optimizer_migrated=False,
              phase_sequence_certified=False,release_admitted=False,
              scope="frozen historical seed only; original vs reopened FP32 is a separate numerical control")
     exclusive(a.output,(json.dumps(out,sort_keys=True,indent=2,allow_nan=False)+"\n").encode())
