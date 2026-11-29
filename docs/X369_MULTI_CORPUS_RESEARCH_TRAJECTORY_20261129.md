@@ -442,3 +442,102 @@ synthetic nine-point task phases for arbitrary language phases.
 The two new regressions are source-written, unrun; actual native donor,
 full package imports and GPU outcomes not available here. No formal
 kernel result.
+
+
+## CURRENT continuation — recurrent operator / readout phase and completion weld
+
+Reopened historical exact transport and original phase_audit, seed pilot,
+FairResidualLinear, cross-triad basis, effective_dense and independent
+label_permutations. Prior negative fixed global C3 and gauge-confounded
+fixed-null results remain binding. Do not infer learned action merely
+from a coordinate projection.
+
+New x369_affine_phase_components.py c8599c5/db973b8:
+For each effective affine matrix W, take explicit order-three input and
+output permutations p,q (coordinate triads for historical expert and
+transition matrices; original class-permutation table for readout rows).
+G acts by simultaneous index permutation. Exact rational stored-value
+P=(I+G+G^2)/3; E=PW, R=(I-P)W. G is an orthogonal permutation so P
+is self-adjoint and idempotent. The relative-input-phase control
+N=R with input index cyclically permuted commutes with G, hence PN=0,
+||N||=||R|| and <E,N>=0. E+N therefore preserves total weight energy
+and E; reports displacement and degeneracy. Bias projection uses only
+output permutation; relative-phase control keeps original bias. No
+claim of independently learned chart, full signed S3 action, nonlinear
+conjugacy or true relative phase across all layers. Exact rational
+calculations on stored values, explicit native cast error. The null is
+energy matched, not displacement/rank/gauge matched in all senses.
+Router, orientation, caps, nonlinearities and seed remain unchanged.
+
+New x369_affine_phase_intervention.py c7150f1 restores authentic
+original checkpoint, folds effective native weights using existing
+owner, requires full recurrent trace-probe parity BEFORE editing,
+and compares original/edited histories, logits, route IDs, signs and
+weights at actual steps on fixed public train/composition probes.
+Scopes experts/transitions/readout/joint, arms full/equivariant/
+residual/relative_phase. Optional original phase_audit refits edited
+chart independently; bounded public diagnostics not release.
+
+    python -m scripts.x369_affine_phase_intervention --checkpoint PT --sha256 SHA --source-head HEAD --phase-manifest MANIFEST --phase-manifest-sha256 SHA --phase-receipt STEP_JSON --phase-receipt-sha256 SHA --scope transitions --arm relative_phase --output NEW_RECEIPT --phase
+
+New trainable affine adapter retains FairResidualLinear frame and
+coefficients, shifts original frozen dense base to target minus
+native delta, measures actual effective install defect; readout/bias
+use actual parameter edits. Same architecture but changed initial
+function; not exact continuation of optimizer. No arbitrary history
+edit silently translated into parameters. Historical training owner
+528c314 and separate pilot scheduler 862053c now support --scope
+seed/experts/transitions/readout/joint. Seed default unchanged in
+meaning; affine arms fresh/warm/equivariant/residual/relative_phase.
+Separate registration/output per scope; prior unexecuted pilot
+registration schema gains scope, no migration of existing registrations.
+Use existing documented pilot command adding --scope and NEW output.
+Do not launch all 75 trajectories automatically: frozen causal results
+and preregistered scientific question should guide a separately fixed
+pilot, never heldout results or original F5. All matched arms reset
+AdamW, donor frame retained. Prior compute unequal; same-task further
+learning, not independent cross-task transfer.
+
+New x369_historical_pilot_phase.py 236ec57 reopens exact pilot
+checkpoint, pinned donor, pilot manifest and step receipt; checks
+runtime, source head, donor frame and full recurrent probe before
+calling original phase_audit. One checkpoint per invocation; native
+post-training, no optimizer step, no imposed phase sequence.
+Keep all pinned source files/head identical from pilot to audits.
+
+    python -m scripts.x369_historical_pilot_phase --checkpoint DONOR --sha256 SHA --source-head HEAD --phase-manifest HISTORICAL_MANIFEST --phase-manifest-sha256 SHA --phase-receipt HISTORICAL_STEP_JSON --phase-receipt-sha256 SHA --pilot-manifest ARM_MANIFEST --pilot-manifest-sha256 SHA --pilot-receipt ARM_STEP_JSON --pilot-receipt-sha256 SHA --pilot-checkpoint ARM_PT --output NEW_PHASE_RECEIPT
+
+New x369_formal_causal_completion.py 0808261 and
+x369_formal_completion_score.py 7747276: actual native dense model,
+original tokenizer, immutable public prompts only, one explicitly
+selected development/heldout task, deterministic greedy causal prefix
+continuation, max token budget and explicit prefix truncation. No
+private reference read, no suffix input, no trained FIM claim. Preserve
+generated IDs, decode text and report unknown tokens. Separate scoring
+reopens private reference and candidate hashes, reconstructs exact
+candidate file, measures exact match only; never executes generated code
+or asserts theorem acceptance. These files are local private artifacts.
+
+    python -m scripts.x369_formal_causal_completion --prompts PROMPTS --prompts-sha256 SHA --checkpoint PT --checkpoint-sha256 SHA --tokenizer MODEL --tokenizer-sha256 SHA --split development --task-id ID --max-tokens 32 --output NEW_COMPLETION
+
+    python -m scripts.x369_formal_completion_score --prompts PROMPTS --prompts-sha256 SHA --reference PRIVATE_REFERENCE --reference-sha256 SHA --completion COMPLETION --completion-sha256 SHA --output NEW_PRIVATE_SCORE
+
+Config/hash optional together for decoder if checkpoint has config.
+Formal task selection and reference known-good acceptance still
+operator/prover-owned. Alternative proof credit needs isolated
+trusted theorem checker with unchanged statement, permitted axioms,
+import closure and no holes. Existing original-source process replay
+is not that verifier and must not execute arbitrary generated source.
+
+New five regression modules:
+test_x369_affine_phase_components, test_x369_affine_phase_intervention,
+test_x369_historical_pilot_phase, test_x369_formal_causal_completion,
+test_x369_formal_completion_score; expanded historical pilot tests.
+Source-written, not executed. No local donor binaries, native GPU
+results, proof acceptance or independent holdout data available.
+Existing registered mod3 and original historical phase owners unchanged.
+Continue before operator handoff: independent prover verifier,
+matched language fresh/warm/geometry controls with existing trainer,
+true FIM if desired, actual router/relative phase/retained consumer
+welds, unseen-task transfer and time-indexed causal summary. W5/W6
+remain independent. No new mathematical or physical source acceptance.
