@@ -16,3 +16,17 @@ class AffinePhase(unittest.TestCase):
         self.assertEqual(a["equivariant"][0][3],[Q(1)]*3)
     def test_invalid(self):
         with self.assertRaisesRegex(ValueError,"permutation"):affine_split([[1,2],[3,4]],None,(1,0),(0,1))
+
+    def test_compensation_retains_coordinates(self):
+        import torch
+        from models.geometric_fair_residual import FairResidualLinear,block_frame
+        from scripts.x369_affine_phase_components import compensate_base
+        layer=FairResidualLinear(torch.nn.Linear(3,3),block_frame("c3"),
+                                 ternary=False).eval()
+        with torch.no_grad():layer.coefficients.fill_(.5)
+        c=layer.coefficients.detach().clone();frame=layer.frame.clone()
+        target=torch.eye(3)
+        error=compensate_base(layer,target)
+        self.assertTrue(torch.equal(c,layer.coefficients))
+        self.assertTrue(torch.equal(frame,layer.frame))
+        self.assertLessEqual(error,1e-6)
