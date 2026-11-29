@@ -11,3 +11,12 @@ class PilotRegistration(unittest.TestCase):
         self.assertEqual(p["schedule"],list(range(0,2001,100)))
         self.assertFalse(p["heldout_selection"])
         self.assertEqual(p["optimizer_policy"],"reset_all_arms")
+
+    def test_affine_scope_is_separate(self):
+        a=SimpleNamespace(steps=20,chunk_steps=10,source_head="h",sha256="d",
+            phase_manifest_sha256="m",phase_receipt_sha256="r",batch_size=128,
+            contexts=2,null_seed=719,scope="readout")
+        p=plan(a)
+        self.assertEqual(p["scope"],"readout")
+        self.assertIn("relative_phase",p["arms"])
+        self.assertNotIn("equivariant_plus_null",p["arms"])
