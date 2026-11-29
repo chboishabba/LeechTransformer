@@ -25,6 +25,8 @@ from scripts.train_x369_ordered_action import batch
 from scripts.x369_corpus_admission import require
 
 ARMS=("fresh","warm","equivariant","residual","equivariant_plus_null")
+AFFINE_ARMS=("fresh","warm","equivariant","residual","relative_phase")
+SCOPES=("seed","experts","transitions","readout","joint")
 
 def inverse_seed(B, experts, width):
     """Exact branch-parity inverse on the historical six-coordinate image.
@@ -93,7 +95,7 @@ def install_seed(model,B):
                 max_cast_defect=max(abs(float(x)) for x in delta),
                 unused_signed_columns_retained=True)
 
-def initialise(old,meta,arm,seed,mats,device):
+def initialise(old,meta,arm,seed,mats,device,scope="seed"):
     torch.manual_seed(seed)
     if arm=="fresh":
         model=FairLearner(old.width,old.experts,True,"dense").to(device,torch.float32)
@@ -105,10 +107,13 @@ def initialise(old,meta,arm,seed,mats,device):
         return model,{"kind":"fresh"}
     model=copy.deepcopy(old)
     if arm=="warm":return model,{"kind":"full_donor"}
+    if scope!="seed":
+        from scripts.x369_affine_phase_components import install_trainable
+        return model,dict(kind=arm,scope=scope,components=install_trainable(model,scope,arm))
     return model,dict(kind=arm,**install_seed(model,mats[arm]))
 
 def run(a):
-    require(a.arm in ARMS and min(a.steps,a.chunk_steps,a.batch_size,a.contexts)>0,
+    require(a.scope in SCOPES and a.arm in (ARMS if a.scope=="seed" else AFFINE_ARMS) and min(a.steps,a.chunk_steps,a.batch_size,a.contexts)>0,
             "campaign scope")
     require(torch.cuda.is_available() and bool(torch.version.hip) and
             torch.cuda.get_device_properties(0).gcnArchName.startswith("gfx803"),
@@ -117,19 +122,19 @@ def run(a):
     dev=torch.device("cuda",0);root=Path(__file__).resolve().parents[1]
     src=source_identity(root,a.source_head)
     old,meta,rows,_=restore(a,root,dev);before=model_digest(old)
-    basis=seed_weld(old,SimpleNamespace(experts=old.experts,width=old.width))
-    split,mats=parameter_components(basis,old.experts,old.width,a.null_seed)
-    # Verify all proposed component arms are in the parameter image BEFORE
-    # registering any. A refusal is a genuine geometric obstruction.
-    for k in ("equivariant","residual","equivariant_plus_null"):
-        inverse_seed(mats[k],old.experts,old.width)
+    mats={}
+    if a.scope=="seed":
+        basis=seed_weld(old,SimpleNamespace(experts=old.experts,width=old.width))
+        _,mats=parameter_components(basis,old.experts,old.width,a.null_seed)
+        for k in ("equivariant","residual","equivariant_plus_null"):
+            inverse_seed(mats[k],old.experts,old.width)
     schedule=sorted({0,a.steps,*range(a.chunk_steps,a.steps,a.chunk_steps)})
     identity=dict(kind="x369_historical_seed_training.v1",source=src,
         donor_sha256=a.sha256,phase_manifest_sha256=a.phase_manifest_sha256,
         phase_receipt_sha256=a.phase_receipt_sha256,task_sha256=task_digest(rows),
-        arm=a.arm,seed=a.seed,null_seed=a.null_seed,schedule=schedule,
+        arm=a.arm,scope=a.scope,seed=a.seed,null_seed=a.null_seed,schedule=schedule,
         batch_size=a.batch_size,contexts=a.contexts,lr=.001,weight_decay=.1,
-        optimizer_policy="reset_all_arms",frame_policy="same_donor_frame",null_policy="parameter_image_complement",runtime=dict(torch=str(torch.__version__),
+        optimizer_policy="reset_all_arms",frame_policy="same_donor_frame",null_policy="parameter_image_complement" if a.scope=="seed" else "relative_input_phase",runtime=dict(torch=str(torch.__version__),
         hip=torch.version.hip,arch=torch.cuda.get_device_properties(0).gcnArchName),
         release_admitted=False)
     d=a.output;d.mkdir(parents=True,exist_ok=True)
@@ -137,7 +142,7 @@ def run(a):
     if mp.exists():require(json.loads(mp.read_text())==identity,"registration mismatch")
     else:exclusive_json(mp,identity)
     found=receipts(d,schedule,identity)
-    model,init=initialise(old,meta,a.arm,a.seed,mats,dev)
+    model,init=initialise(old,meta,a.arm,a.seed,mats,dev,a.scope)
     require(tuple((k,tuple(v.shape)) for k,v in model.named_parameters())==
             tuple((k,tuple(v.shape)) for k,v in old.named_parameters()),"architecture mismatch")
     donor_frames={k:v for k,v in old.named_buffers() if k.endswith(".frame")}
@@ -199,7 +204,8 @@ def main():
         p.add_argument("--"+k,type=Path,required=True)
     for k in ("sha256","source-head","phase-manifest-sha256","phase-receipt-sha256"):
         p.add_argument("--"+k,required=True)
-    p.add_argument("--arm",choices=ARMS,required=True)
+    p.add_argument("--arm",choices=sorted(set(ARMS+AFFINE_ARMS)),required=True)
+    p.add_argument("--scope",choices=SCOPES,default="seed")
     for k,v in (("seed",41),("null-seed",719),("steps",2000),("chunk-steps",100),
                 ("batch-size",128),("contexts",2)):
         p.add_argument("--"+k,type=int,default=v)
