@@ -13,7 +13,7 @@ from scripts.x369_r4_composite_exact import blocks,gate,relative_scores,route_ce
 from scripts.x369_r4_interval_certificate import point
 
 def rational(v):
-    if isinstance(v,list):return [rational(x) for x in v]
+    if isinstance(v,(list,tuple)):return [rational(x) for x in v]
     return str(Q(v))
 
 def same(a,b):
@@ -71,8 +71,7 @@ def snapshot(m,x,h,actual,position,features):
 def capture(model,rows,layer,limit,device,features):
     if type(limit) is not int or not 1<=limit<=8:raise ValueError("bounded 1..8 sites")
     m=model.blocks[layer].moe;original=m.step;result=[];position=0
-    had="step" in m.__dict__;prior=m.__dict__.get("step")
-    if had:raise ValueError("source step already overridden")
+    if "step" in m.__dict__:raise ValueError("source step already overridden")
     def hook(x,h,train_sign=False):
         nonlocal position
         if train_sign:raise ValueError("eval capture only")
