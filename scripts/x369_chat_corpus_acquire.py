@@ -29,7 +29,8 @@ def acquire(export_raw, selection_raw, output):
         by_id[c["id"]] = c
     rows, payloads, sources, seen = [], {}, [], set()
     for s in spec["conversations"]:
-        require(isinstance(s, dict) and set(s) == {"conversation_id", "lineage", "group", "split", "messages"}
+        require(isinstance(s, dict) and set(s) in ({"conversation_id", "lineage", "group", "split", "messages"},
+                               {"conversation_id", "lineage", "group", "split", "messages", "excluded_ancestors"})
                 and all(text_id(s[k]) for k in ("conversation_id", "lineage", "group", "split"))
                 and isinstance(s["messages"], list) and s["messages"], "conversation selection")
         cid = s["conversation_id"]
@@ -37,6 +38,10 @@ def acquire(export_raw, selection_raw, output):
         seen.add(cid)
         mapping = by_id[cid].get("mapping")
         require(isinstance(mapping, dict), "conversation mapping")
+        exclusions = s.get("excluded_ancestors", {})
+        require(isinstance(exclusions, dict) and all(text_id(k) and text_id(v)
+                for k, v in exclusions.items()), "excluded ancestor review")
+        used_exclusions = set()
         selected = {}
         for m in s["messages"]:
             require(isinstance(m, dict) and set(m) == {"node", "id", "sha256", "reviewed"}
@@ -66,8 +71,15 @@ def acquire(export_raw, selection_raw, output):
                 visited.add(parent)
                 p = mapping.get(parent)
                 require(isinstance(p, dict) and p.get("id") == parent and "parent" in p
-                        and p.get("message") is None, "unselected nonstructural ancestor")
-                skipped.append(parent)
+                         , "missing ancestor")
+                pm = p.get("message")
+                if pm is not None:
+                    require(isinstance(pm, dict) and isinstance(pm.get("author"), dict)
+                            and pm["author"].get("role") in {"system", "developer", "tool"}
+                            and exclusions.get(parent) == digest(canonical(p)),
+                            "unselected nonstructural ancestor")
+                    used_exclusions.add(parent)
+                skipped.append({"node": parent, "node_sha256": digest(canonical(p))})
                 parent = p["parent"]
             parents = [] if parent is None else [selected[parent]["id"]]
             filename = sha + ".blob"
@@ -78,6 +90,7 @@ def acquire(export_raw, selection_raw, output):
             sources.append(dict(id=m["id"], conversation=cid, node=node,
                                 message_id=msg.get("id"), structural_ancestors=skipped,
                                 source_parent=n["parent"], role=role, sha256=sha))
+        require(used_exclusions == set(exclusions), "unused excluded ancestor review")
     manifest = canonical({"schema": "x369.corpus.v1", "assets": rows})
     output = Path(output)
     output.mkdir(mode=0o700)
