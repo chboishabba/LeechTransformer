@@ -35,7 +35,8 @@ def initial(donor,arm,seed,weight):
 
 def run(a):
     require(min(a.steps,a.chunk_steps,a.batch)>0 and a.learning_rate>0 and a.grad_clip>0,"scope")
-    gpu=assert_gpu();require(str(gpu["architecture"]).startswith("gfx803"),"gfx803 identity")
+    gpu=assert_gpu();gpu["torch"]=str(gpu["torch"])
+    require(str(gpu["architecture"]).startswith("gfx803"),"gfx803 identity")
     for p,h in ((a.teacher,a.teacher_sha256),(a.train_ids,a.train_ids_sha256)):
         require(file_sha256(p)==h,"input hash")
     require(bool(a.config)==bool(a.config_sha256) and
@@ -58,7 +59,7 @@ def run(a):
     if mp.exists():require(strict_json(mp.read_bytes())==reg,"registration mismatch")
     else:exclusive_json(mp,reg)
     previous=None;start=0
-    for step in schedule:
+    for ordinal,step in enumerate(schedule):
         rp=a.output/f"receipt_{step:06d}.json";cp=a.output/f"dense_step_{step:06d}.pt"
         if not rp.exists():
             require(not cp.exists(),"orphan checkpoint; inspect, never overwrite")
@@ -66,6 +67,7 @@ def run(a):
         require(cp.exists(),"missing checkpoint")
         receipt=strict_json(rp.read_bytes())
         require(receipt["settings"]==a.run_settings and receipt["end_step"]==step
+                and receipt["start_step"]==(schedule[ordinal-1] if ordinal else 0)
                 and receipt["checkpoints_written"][-1]["sha256"]==file_sha256(cp),"receipt identity")
         start=step
     require(not any((a.output/f"receipt_{t:06d}.json").exists() or
