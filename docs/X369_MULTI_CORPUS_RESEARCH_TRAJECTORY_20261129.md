@@ -77,3 +77,24 @@ Existing mod3 campaign remains unchanged; no new training registration
 until source adapters, split and comparison contracts are ready.
 No current native corpus files, GPT logs or fitted checkpoints accessible
 to author; new suites and kernels not executed in author environment.
+
+## Git source acquisition extension
+scripts/x369_git_corpus_acquire.py (340fa32) and test bfaa8ee
+read only explicitly selected literal local commit blobs with Git replace
+objects disabled; the dirty worktree is irrelevant. Selection schema
+x369.git-corpus-selection.v1, assets list with the same manifest fields
+except git_path replaces path. The reviewed blob SHA256 must be supplied
+independently. One repository per invocation; use separate fresh private
+directories, then review combined manifests for cross-repo leakage.
+The adapter emits content-addressed bytes and the standard inventory.
+It does not enumerate repositories or extract theorem/goal coordinates.
+It buffers selected blobs, so select a bounded batch of files, not whole
+large archives; each Git command has a 90s timeout, not a global timeout.
+
+    python -m scripts.x369_git_corpus_acquire --repo REPO --selection SELECTION --selection-sha256 SHA --output NEW_PRIVATE_ROOT
+    python -m unittest -v tests.test_x369_git_corpus_acquire
+
+C0 is now partly implemented for pinned Git sources; actual selected
+Agda/Lean objects, historical trace extraction, local reviewed dialogue
+export, cross-source lineage and kernel/source replay remain open.
+The actual committed test is unrun.
