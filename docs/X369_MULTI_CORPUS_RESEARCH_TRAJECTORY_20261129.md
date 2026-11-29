@@ -541,3 +541,111 @@ matched language fresh/warm/geometry controls with existing trainer,
 true FIM if desired, actual router/relative phase/retained consumer
 welds, unseen-task transfer and time-indexed causal summary. W5/W6
 remain independent. No new mathematical or physical source acceptance.
+
+
+## CURRENT continuation — matched dense corpus learning, restricted verifier and phase joins
+
+Reopened original dense train/resume owner (train_lila_dense_gpu_smoke),
+strict teacher loader, original LeechConfig/LeechGPT, dense capacity
+negative control, earlier phase reverse-solve, cross_time and actual
+completion scorer. No replacement training objective or world ingestion.
+Prior exact historical transport and original release restrictions remain.
+
+### Matched ordinary language learning
+x369_matched_dense_corpus.py b912f92/6a0045d and
+run_x369_matched_dense_corpus.py a022015 implement a new independent
+fixed 4-arm x 3-seed pilot: fresh_off, fresh_on, warm_off, warm_on;
+seeds 41/42/43. Same original dense architecture and fixed source buffers,
+same state within each fresh/warm on/off pair, original token windows
+and absolute-step seeded sampler, AdamW reset and original gradient
+clipping, original native checkpoint/reload/optimizer/RNG owner.
+The only on/off intervention is lambda_geo (default .01 vs 0).
+This tests the geometry LOSS, NOT C2/C3/E8 architecture vs matched
+nongeometric architecture. The warm prior training budget is unequal.
+No heldout input to training; original F5 excluded. Default 200
+steps/25-step chunks, <=90s hard subprocess deadline. Keep a NEW
+registration and same source head throughout. The scheduler checks
+paired initial state hashes and capacity, immutable scope and contiguous
+checkpoint hashes. If deadline or orphan, preserve and inspect; do
+not delete receipts to manufacture resume. Bounded pilot, not release.
+
+    python -m scripts.run_x369_matched_dense_corpus --teacher PT --teacher-sha256 SHA --train-ids TRAIN_NPY --train-ids-sha256 SHA --source-head HEAD --output NEW_PILOT --steps 200 --chunk-steps 25 --chunks 12 --hard-timeout 90
+
+Optional config and config-sha256 together. Separate corpus registrations
+for TinyStories, formal and reviewed GPT etc. Compare matched token
+budgets, do not conflate training objective with CE. For each selected
+checkpoint use existing x369_dense_corpus_eval on independent DEV_NPY,
+using embedded checkpoint config (do not override lambda_geo with donor
+config). Keep actual test/heldout frozen until final independent evaluation.
+New x369_matched_dense_summary.py 4384adc joins training and dev receipts
+using exact checkpoint and data identity, recomputes seeded row order,
+matches token budget and initial state, compares CE, incremental training
+time and layer probes, keeps missing steps explicit. Selection schema
+x369.matched-dense-summary-selection.v1:
+{dev_ids_sha256,expected_steps,training_rows,records:[{training,
+training_sha256,evaluation,evaluation_sha256,checkpoint_sha256}],schema}.
+No causal conclusion, automatic phase classification or release.
+
+    python -m scripts.x369_matched_dense_summary --selection SELECTION --selection-sha256 SHA --output NEW_SUMMARY
+
+### Restricted independently checked Lean tasks
+x369_restricted_lean_check.py 8864b6e supports a deliberately small
+tactic alphabet (rfl/ring/ring_nf/omega/norm_num/simp/decide/trivial/
+assumption, optional leading "by "). Other generated answers return
+unsupported_candidate, not theorem failure. It does NOT execute the
+arbitrary generated candidate source. Operator must supply a trusted,
+reviewed standalone goal template tied to the exact public task hash,
+including permitted imports and unchanged target statement, ending
+with two spaces + __X369_TACTIC__ + newline in the named
+theorem x369_checked_goal ... := by. The checker appends #print axioms
+x369_checked_goal and rejects extra/unrecognized output, nonzero exit,
+stderr or axioms outside the permitted list (sorryAx never allowed).
+Policy schema x369.reviewed-lean-goal.v1:
+{schema,task_sha256,reviewed_standalone_goal:true,template_sha256,
+allowed_axioms:[...]}. Statement mapping is reviewed, not inferred
+from a token mask. Environment schema x369.lean-mount-closure.v1:
+{schema,lean:absolute_path,lean_sha256,lean_path:[absolute_paths],
+mounts:[{path:absolute_canonical_directory,tree_sha256}]}.
+Tree hash computed by tree_hash over sorted relative paths, contents,
+modes and symlink targets; reject symlink outside selected closure.
+Mount only trusted toolchain/library roots, not home/private corpus;
+dependency closure including runtime loader/libs must actually be
+available. Use pinned bubblewrap binary, isolated namespace, no host
+root bind or fallback, cleared environment, read-only mounts and
+temporary workspace. Trusted imports/template and local mount stability
+remain operator assumptions. Do not infer automated theorem identity
+from policy hash. Actual Lean/bwrap/toolchain environment untested here;
+may fail closed on local namespace/toolchain restrictions. Timeout
+bounds compiler subprocess, not the mount hashing pre/postflight.
+
+    python -m scripts.x369_restricted_lean_check --prompts PROMPTS --prompts-sha256 SHA --completion COMPLETION --completion-sha256 SHA --policy POLICY --policy-sha256 SHA --template TEMPLATE --template-sha256 SHA --environment ENV --environment-sha256 SHA --bwrap BWRAP --bwrap-sha256 SHA --output NEW_CHECK
+
+A positive is restricted reviewed standalone goal checked, not original
+source-file acceptance or general alternative-proof verification.
+No arbitrary Agda term or Lean proof generation executed. Remaining:
+prover-owned automated theorem mapping, general safe proof-term interface,
+Agda checker, independently selected known-good source tasks, full
+trusted environment and actual native checker receipts. The narrow
+pilot can already measure supported tactic completion once run.
+
+### Joined historical learning trajectories
+x369_historical_pilot_trajectory.py 43ae3b5 reuses original cross_time
+(train-fitted chart transport, heldout-public composition diagnostic)
+and reverse_solve.summarize (task-gauge defect, anchored phase,
+common Hom, cube, intervention). Binds phase audit to original training
+receipt and checkpoint hash; fixed arm, seed, source, probe scope;
+missing times explicit; rank-deficient chart remains refused. No
+interpolation or imposed six-phase sequence.
+Selection schema x369.historical-pilot-trajectory-selection.v1:
+{schema,expected_steps,pairs:[{audit,audit_sha256,receipt,receipt_sha256}]}.
+
+    python -m scripts.x369_historical_pilot_trajectory --selection SELECTION --selection-sha256 SHA --output NEW_TRAJECTORY
+
+Five new test modules source-written, unrun. No native checkpoint
+binaries, private corpus, Lean mount environment or actual GPU
+available here. Old registration/model owners not changed. Remaining
+critical path: complete actual matched geometry ARCHITECTURE comparisons,
+route-specific causal and dynamic-nuisance alignment, novel task transfer,
+general proof verification/Agda and independent frozen evaluation.
+W5/W6 source-specific mathematical/physical endpoints remain independent.
+Continue implementation; no operator execution handoff yet.
