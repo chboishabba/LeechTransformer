@@ -68,12 +68,12 @@ def basis(rows):
         for j in range(n):
             if sum(Q(r[p])*coeff[i][j] for i,p in enumerate(piv))!=Q(r[j]):
                 raise AssertionError("column reconstruction")
-    return dict(rank=len(piv),pivots=tuple(piv),coeff=coeff)
+    return dict(rank=len(piv),pivots=tuple(piv),coeff=coeff,width=n)
 
 def transport(weights,certificate):
     """D*w = B*(C*w) on the admitted design; weights are active columns."""
     c=certificate["coeff"]
-    if c and len(weights)!=len(c[0]):raise ValueError("weight width")
+    if len(weights)!=certificate["width"]:raise ValueError("weight width")
     return tuple(sum(Q(w)*v for w,v in zip(weights,row)) for row in c)
 
 def matched_designs(designs):
