@@ -57,3 +57,31 @@ class ActiveP0(unittest.TestCase):
             d=Path(tmp);self.assertEqual(read_chain(d,s,{}),(0,None))
             (d/"dense_step_000002.pt").touch()
             with self.assertRaisesRegex(ValueError,"orphan"):read_chain(d,s,{})
+
+    def test_original_trainer_active_resume(self):
+        import copy
+        from scripts.train_lila_dense_gpu_smoke import (train,same_tree,
+            _optimizer_state_compatible,_restore_rng)
+        from tests.test_train_lila_dense_gpu_smoke import args_for
+        m,c=initialise(source(),spec(scope="moe_only"))
+        m.cfg.dropout=0.
+        rows=np.array([[1,2,3,4],[4,3,2,1]],dtype=np.int64)
+        def optimizer(model):
+            return torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],lr=3e-4)
+        kw=dict(device="cpu",forward_kwargs=c["forward_kwargs"],gradient_policy=gradient_policy)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);full=copy.deepcopy(m);part=copy.deepcopy(m)
+            fo=optimizer(full);po=optimizer(part)
+            torch.manual_seed(901)
+            whole=train(full,rows,args_for(root/"full"),optimizer=fo,**kw)
+            torch.manual_seed(901)
+            train(part,rows,args_for(root/"part",stop=2),optimizer=po,**kw)
+            q=torch.load(root/"part"/"dense_step_000002.pt",weights_only=True,map_location="cpu")
+            resumed=copy.deepcopy(m);resumed.load_state_dict(q["model_state_dict"],strict=True)
+            ro=optimizer(resumed);_optimizer_state_compatible(ro,q["optimizer_state_dict"]);_restore_rng(q["rng_state"])
+            result=train(resumed,rows,args_for(root/"resume"),optimizer=ro,previous=q,**kw)
+            self.assertTrue(same_tree(full.state_dict(),resumed.state_dict()))
+            self.assertTrue(same_tree(fo.state_dict(),ro.state_dict()))
+            self.assertEqual([v["train_loss_nats"] for v in whole["trace"]],
+                             [v["train_loss_nats"] for v in result["trace"]])
+            self.assertTrue(result["resume_verified"])
