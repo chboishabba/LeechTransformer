@@ -63,7 +63,7 @@ def probe_hash(values):
 @torch.no_grad()
 def evaluate(model,rows,device,seed=41,intervene=False,layer=None):
     """Whole-window CE and actual routing; native forward, no label action."""
-    ce=0.;n=0;counts=[torch.zeros(model.cfg.moe_experts,dtype=torch.long) for _ in model.blocks]
+    ce=0.;n=0;per_row=[];counts=[torch.zeros(model.cfg.moe_experts,dtype=torch.long) for _ in model.blocks]
     actions=[]
     originals=[]
     for i,b in enumerate(model.blocks):
@@ -82,12 +82,14 @@ def evaluate(model,rows,device,seed=41,intervene=False,layer=None):
             x=torch.as_tensor(row.copy(),device=device,dtype=torch.long)[None]
             logits=model(x,student_only=True)[0][:,:-1]
             require(bool(torch.isfinite(logits).all()),"nonfinite eval")
-            ce+=float(F.cross_entropy(logits.flatten(0,1),x[:,1:].flatten(),reduction="sum"))
-            n+=x.shape[1]-1
+            row_loss=float(F.cross_entropy(logits.flatten(0,1),x[:,1:].flatten(),reduction="sum"))
+            ce+=row_loss;n+=x.shape[1]-1
+            per_row.append(row_loss/(x.shape[1]-1))
     finally:
         for m,fn,action,old_seed in originals:
             m.select_source_experts=fn;m.route_probe_action=action;m.route_probe_seed=old_seed
-    return dict(ce_nats=ce/n,target_tokens=n,route_counts=[c.tolist() for c in counts])
+    return dict(ce_nats=ce/n,target_tokens=n,per_row_ce_nats=per_row,
+                route_counts=[c.tolist() for c in counts])
 
 def run(a):
     require(a.steps>0 and a.chunk_steps>0 and a.lr>0 and a.clip>0,"budget")
@@ -151,6 +153,9 @@ def run(a):
                 evaluate(model,train[:min(2,len(train))],"cuda:0")
             require(any(s["changed"] is not None and bool(s["changed"]) for s in obs),
                     "dynamic mixed null not observed on initial training probe")
+    require(len(trace)==start and all(v["step"]==j+1 and
+            v["row"]==deterministic_indices(len(train),1,j+1,a.seed)[0]
+            for j,v in enumerate(trace)),"resume data cursor")
     end=next(t for t in schedule if t>start)
     torch.cuda.synchronize();torch.cuda.reset_peak_memory_stats();tic=time.perf_counter()
     for t in range(start+1,end+1):
@@ -179,6 +184,7 @@ def run(a):
     require(not a.config or file_sha256(a.config)==a.config_sha256,"config changed")
     exclusive_json(d/f"receipt_{end:06d}.json",dict(identity=reg,start_step=start,step=end,
         sha256=file_sha256(cp),development=score,train_seconds=elapsed,
+        chunk_trace=trace[start:end],
         peak_allocated_bytes=peak,release_admitted=False))
     return dict(status="complete" if end==a.steps else "in_progress",step=end)
 
