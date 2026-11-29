@@ -108,3 +108,43 @@ def edit(model,scope,arm):
         report[name]=receipt
     require(bool(report),"no eligible affine operators")
     return report
+
+
+@torch.no_grad()
+def compensate_base(layer,target):
+    """Retain frame, quantized coefficients and their trainable coordinates.
+    Only the frozen dense base changes. The native sum can round differently
+    from target, so return its actual error instead of promising exactness.
+    """
+    require(not layer.training and target.shape==layer.base.shape,"eval/base shape")
+    delta=layer.delta()
+    layer.base.copy_(target-delta)
+    realised=layer.base+layer.delta()
+    require(bool(torch.isfinite(realised).all()),"nonfinite base compensation")
+    return float((realised.double()-target.double()).abs().max())
+
+@torch.no_grad()
+def install_trainable(model,scope,arm):
+    """Use the original FairResidualLinear parameterization, not a new dense
+    trainable architecture. Bias/readout edits are real parameter edits;
+    expert/transition effective edits shift frozen base with coefficients
+    and frames unchanged. This is an initialization intervention, not
+    optimizer-state transport or a proof of matching nonlinear functions.
+    """
+    from models.geometric_fair_residual import FairResidualLinear
+    from scripts.x369_translate_paired_checkpoint import effective_dense
+    model.eval()
+    target,_=effective_dense(model)
+    report=edit(target,scope,arm)
+    for name,info in report.items():
+        src=model.get_submodule(name);dst=target.get_submodule(name)
+        if type(src) is FairResidualLinear:
+            info["native_effective_install_error"]=compensate_base(src,dst.weight)
+            info["coefficients_retained"]=True
+        elif isinstance(src,torch.nn.Linear):
+            src.weight.copy_(dst.weight)
+            info["native_effective_install_error"]=0.
+            info["coefficients_retained"]=False
+        else:raise ValueError("unsupported original affine")
+        if src.bias is not None:src.bias.copy_(dst.bias)
+    return report
