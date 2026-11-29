@@ -88,11 +88,15 @@ def run(a):
         nulls.append(dict(seed=seed,local=local_audit(model,rows,a.layer,seed,"cuda:0"),
                           mixed=evaluate(model,rows,"cuda:0",seed=seed,intervene=ACTIONS[1],layer=a.layer),
                           random=evaluate(model,rows,"cuda:0",seed=seed,intervene=ACTIONS[2],layer=a.layer)))
+    history=None
+    if a.history:
+        from scripts.x369_language_fixed_route import observe
+        history=observe(model,rows,a.layer,a.seed,"cuda:0")
     require(model_digest(model)==before and source_identity(root,a.source_head)==src,"source mutated")
     result=dict(schema="x369.ordinary-r4-causal.v1",checkpoint_sha256=receipt["sha256"],
         manifest_sha256=a.manifest_sha256,receipt_sha256=a.receipt_sha256,
         probe_sha256=a.probe_ids_sha256,layer=a.layer,baseline=base,coherent=coherent,
-        nulls=nulls,probe_is_development=a.probe_ids_sha256==reg["dev_sha256"],
+        nulls=nulls,fixed_route_history=history,probe_is_development=a.probe_ids_sha256==reg["dev_sha256"],
         exact_feature_metric_for_r4_certified=False,semantic_action_certified=False,
         training_steps=0,release_admitted=False)
     exclusive_json(a.output,result)
@@ -106,5 +110,6 @@ def main():
     p.add_argument("--layer",type=int,required=True)
     p.add_argument("--seed",type=int,default=40100)
     p.add_argument("--null-draws",type=int,default=4)
+    p.add_argument("--history",action="store_true")
     run(p.parse_args())
 if __name__=="__main__":main()
