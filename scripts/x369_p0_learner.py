@@ -65,7 +65,7 @@ def run(a):
     from scripts.x369_source_acceptance import source_identity
     source_identity(ROOT,s["source_head"])
     d=a.output.resolve()
-    if a.action=="preflight":
+    if a.action in ("preflight","train"):
         from scripts.lila_dense_training_parity import load_dense_teacher,validate_tokens
         from scripts.train_lila_dense_gpu_smoke import assert_gpu
         import numpy as np, sentencepiece as spm
@@ -78,7 +78,7 @@ def run(a):
         print(json.dumps(dict(status="preflight_pass",gpu=gpu,train_rows=len(tr),dev_rows=len(dev),
               width=model.cfg.d_model,parameters=sum(x.numel() for x in model.parameters()),
               tokenizer_identity="operator_pinned",native_forward_backward_executed=False)))
-        return
+        if a.action=="preflight":return
     d.mkdir(parents=True,exist_ok=True);mp=d/"p0-registration.json"
     if mp.exists():require(strict_json(mp.read_bytes())==s,"registration changed")
     else:
@@ -99,6 +99,8 @@ def run(a):
           estimated_remaining_train_seconds=elapsed/end*(s["steps"]-end),
           estimate_excludes_io_and_evaluation=True,checkpoint_resume_verified=last["resume_verified"])))
         return
+    if a.action=="status" and step==0:
+        print(json.dumps(dict(step=0,target=s["steps"],trace=[])));return
     require(step>0,"no trained checkpoint")
     cp=root/f"dense_step_{step:06d}.pt";h=file_sha256(cp)
     if a.action=="eval":
