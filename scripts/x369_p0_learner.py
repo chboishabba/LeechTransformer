@@ -3,6 +3,8 @@ Dispatches original LeechGPT dense control or active geometric configuration. No
 Original Leech-LILA: Anatolii Kornienko, DOI 10.5281/zenodo.18784424.
 """
 import argparse,json,math,subprocess,sys,time
+import fcntl
+from contextlib import contextmanager
 from pathlib import Path
 from scripts.x369_corpus_admission import require,strict_json
 from scripts.gfx803_moe_gpu_gate import file_sha256
@@ -60,7 +62,57 @@ def flags(s,p,keys):
         if k in p:out.extend(["--"+k.replace("_","-"),p[k],"--"+k.replace("_","-")+"-sha256",s[k]["sha256"]])
     return out
 
+@contextmanager
+def run_lock(d):
+    d.parent.mkdir(parents=True,exist_ok=True)
+    # Outside the run directory: a fresh run must remain genuinely empty.
+    with (d.parent/("."+d.name+".p0-lock")).open("a") as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError as exc:raise ValueError("another learner operation holds run lock") from exc
+        yield
+
+def active_state(d,s):
+    from scripts.x369_p0_active import read_chain,schedule as active_schedule
+    mp=d/"p0-registration.json"
+    if not mp.exists():
+        require(not d.exists() or not any(d.iterdir()),"unregistered output")
+        return 0,None,None
+    reg=strict_json(mp.read_bytes())
+    require(reg["spec"]==s and reg["schedule"]==active_schedule(s),"registration changed")
+    step,last=read_chain(d/"training",s,reg["settings"])
+    return step,last,reg
+
+def curves(d,s):
+    step,last,reg=active_state(d,s)
+    require(reg is not None,"run not registered")
+    train=[] if last is None else last["trace"]
+    points=[];tokens=0;seconds=0.
+    for v in train:
+        tokens+=v["target_tokens"];seconds+=v["train_step_seconds"]
+        points.append(dict(step=v["step"],tokens=tokens,train_ce=v["train_loss_nats"],
+            train_perplexity=math.exp(v["train_loss_nats"]),train_seconds=seconds,
+            tokens_per_second=v["train_tokens_per_second"],peak_bytes=v["gpu_peak_allocated_bytes"]))
+    development=[]
+    for t in [0]+[v for v in reg["schedule"] if v<=step]:
+        p=d/f"development_{t:06d}.json"
+        if not p.exists():continue
+        q=strict_json(p.read_bytes())
+        sha=None if t==0 else file_sha256(d/"training"/f"dense_step_{t:06d}.pt")
+        require(q["step"]==t and q["checkpoint_sha256"]==sha and
+            q["initial_model_sha256"]==reg["settings"]["initial_model_sha256"]
+            and q["ids_sha256"]==s["dev_ids"]["sha256"]
+            and q["execution"]==reg["settings"]["execution"],"development receipt identity")
+        development.append(dict(step=t,ce=q["ce_nats"],perplexity=q["perplexity"],
+            target_tokens=q["target_tokens"],top1=q["top1_correct"]/q["target_tokens"]))
+    return dict(status="complete" if step==s["steps"] else "in_progress",step=step,
+        target=s["steps"],training=points,development=development,
+        execution=reg["settings"]["execution"],release_admitted=False)
+
 def run(a):
+    with run_lock(a.output.resolve()):
+        return run_locked(a)
+
+def run_locked(a):
     s=strict_json(a.spec.read_bytes())
     if s.get("schema")=="x369.p0-active.v1":
         def invoke(action):
@@ -72,7 +124,7 @@ def run(a):
             require(a.prompt is not None and s["steps"]>s["chunk_steps"],"smoke requires prompt and two chunks")
             d=a.output.resolve()
             require(not d.exists() or not any(d.iterdir()),"smoke requires fresh run; resume using train after interruption")
-            invoke("preflight")
+            invoke("preflight");invoke("eval")
             for _ in range(2):
                 invoke("train");invoke("eval")
             invoke("generate")
@@ -84,9 +136,25 @@ def run(a):
             print(json.dumps(dict(status="smoke_completed",step=end,
                 checkpoint_resume_observed=True,uninterrupted_parity_certified=False,
                 quality_or_release_admitted=False)))
+        elif a.action=="advance":
+            require(1<=a.chunks<=100,"bounded chunk count")
+            d=a.output.resolve()
+            step,_,reg=active_state(d,s)
+            if reg is None:invoke("preflight")
+            if not (d/f"development_{step:06d}.json").exists():invoke("eval")
+            for _ in range(a.chunks):
+                if step==s["steps"]:break
+                invoke("train")
+                end,_,_=active_state(d,s)
+                require(end>step,"no committed progress")
+                step=end
+                invoke("eval")
+            print(json.dumps(curves(d,s),allow_nan=False))
+        elif a.action=="curves":
+            print(json.dumps(curves(a.output.resolve(),s),allow_nan=False))
         else:invoke(a.action)
         return
-    require(a.action!="smoke","smoke is the active geometric P0 readiness path")
+    require(a.action not in ("smoke","advance","curves"),"active geometric P0 operation")
     p=resolve(s,a.spec.resolve().parent)
     from scripts.x369_source_acceptance import source_identity
     source_identity(ROOT,s["source_head"])
@@ -146,9 +214,10 @@ def run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("preflight","train","eval","generate","status","smoke"))
+    p.add_argument("action",choices=("preflight","train","eval","generate","status","smoke","advance","curves"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--timeout",type=float,default=90)
+    p.add_argument("--chunks",type=int,default=1)
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=32)
     run(p.parse_args())
 if __name__=="__main__":main()
