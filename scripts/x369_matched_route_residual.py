@@ -58,14 +58,13 @@ def attach(m,adapter):
         raise ValueError("source model geometry")
     if getattr(m,"route_probe_action",None) is not None:
         raise ValueError("cannot combine probe hook with new adapter")
-    had="select_source_experts" in m.__dict__
-    old=m.__dict__.get("select_source_experts")
+    if "select_source_experts" in m.__dict__:
+        raise ValueError("instance selector already overridden")
     def bound(self,x,h):return select(self,x,h,adapter)
     m.select_source_experts=MethodType(bound,m)
     try:yield adapter
     finally:
-        if had:m.select_source_experts=old
-        else:delattr(m,"select_source_experts")
+        delattr(m,"select_source_experts")
 
 @torch.no_grad()
 def zero_parity(m,adapter,x,h):
@@ -73,6 +72,9 @@ def zero_parity(m,adapter,x,h):
     if bool((adapter.weight!=0).any()):raise ValueError("zero residual required")
     base=m.step(x,h,train_sign=False)
     with attach(m,adapter):other=m.step(x,h,train_sign=False)
-    if not all(torch.equal(a,b) for a,b in zip(base,other)):
+    def same(a,b):
+        return (a.shape==b.shape and a.dtype==b.dtype and
+                torch.equal(a.contiguous().view(torch.uint8),b.contiguous().view(torch.uint8)))
+    if len(base)!=len(other) or not all(same(a,b) for a,b in zip(base,other)):
         raise ValueError("native zero-residual step changed")
     return True
