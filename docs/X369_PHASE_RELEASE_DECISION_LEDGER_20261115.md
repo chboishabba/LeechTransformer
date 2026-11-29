@@ -1022,3 +1022,35 @@ M4 remaining actual source/consumer authority: original checkpoint and native re
 ### 26 November — CURRENT original evidence and stage-selectable native acceptance
 
 [Constructive geometry §45](X369_LILA_STABILIZER_CODEC_20261125.md). Nontruncated actual Git trees: PR predecessor 462 entries, stacked base 328, default main79; no non-F5 candidate checkpoint archive/model extension, >=1MB blobs only plot PNGs; no releases, PR discussion one comment no matching new-source reference. Prior records and attachments no authentic checkpoint; external host/storage not accessible, CPU-only local. Source admission now --only-stages / --plan, canonical selected stages, scope and lifecycle, partial failure retention, execution_complete distinct from scientific admission, source HEAD/tracked Python and immutable model/nonpersistent buffers/config rechecked at save; cross_checkpoint requires matching execution contract. Commits b74952ad440e/3dbb222056fe/1d7e73b2e3e0/10894ebd18fb/dc31759e3e8f. Local extracted helpers + equivalent regression PASS on temporary Git clean/dirty/untracked/wrong-head, six stage-plan cases, cap/buffer/mode mutation and partial stage evidence controls; full CLI/native package not executed. Original checkpoint remains M0 blocker, actual native and independent empirical obligations §§41–44 unchanged. Do not substitute old R4, invent new checkpoint, or claim budget-returned stage scientifically accepted. No training, CI invocation, F5, model mutation or kernel acceptance.
+
+
+# 29 November — CURRENT warm-checkpoint learning and ordinary corpus continuation
+
+See [new source and execution runbook](X369_MULTI_CORPUS_RESEARCH_TRAJECTORY_20261129.md)
+at 0d9c566 and DASHI whole-programme ledger 363d812. Restore user six
+learning regimes, not a new world ontology. New source-written modules
+for local ordinary corpus windows, seeded formal masks/private references,
+frozen historical E/R/orthogonal-complement null interventions, exact
+cross-time seed change audit, native dense corpus CE and layer probes.
+All five new tests unrun; no original GPU owner or registration edits.
+
+P0/P1 historical source and selected finite gates retain accepted scope;
+P2 checkpoint-indexed seed diagnostics now executable in source; P3
+actual learned functional phase/causal and warm transfer remain; P4
+matched ordinary language geometry and formal completion training plus
+original R4 fair screen remain; P5 original and new independent release
+lockboxes separate; P6 matched C3^2 architecture still open; P7
+Monster/physical source endpoints independently open. Keep all original
+R1–R5 and N1–N5 historical source-specific criteria; ordinary alternate
+corpus pilot is not R1 replacement or original TinyStories replication.
+
+Prior 3-seed mean per-head public composition warm/fresh comparisons
+(13608 decisions per condition): geometry training 4250/2810,
+geometry supervised 3478/3092, typed supervised 5952/5644, typed
+endpoint 4390/4238. No release admitted; not joint correctness or
+causal attribution. Do not reopen F5 or select on public composition.
+The warm seed intervention tests frozen original consumer effect only,
+not training speed. Source-written exact-match mask benchmark does not
+yet execute or verify generated proofs. Actual binary checkpoint and
+local corpus bytes unavailable to author; complete source, proof-policy,
+native learning and independent evaluation gates before promotion.
