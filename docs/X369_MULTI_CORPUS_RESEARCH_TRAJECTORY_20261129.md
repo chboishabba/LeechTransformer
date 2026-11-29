@@ -828,3 +828,91 @@ execution becomes necessary for authentic stored state, rounding,
 causal learned effects and transfer/quality/cost. No original
 training owner or registration change, no F5 access. W5/W6
 independent unchanged. Continue source construction before handoff.
+
+
+## CURRENT continuation — exact guards and effective route capacity
+
+Reopened existing X369R4SharedScoreConsumerWeldExact,
+X369R4SourceReceiptAndHistoryFibreMaxCut20261117, ConsumerFibreRepairExact,
+original interval certificate, native HistoryOrbitMoE, F6 scorer,
+certify_punctured_nine_exact and actual punctured/E8 feature owners.
+No F5/F6 lockbox data or active registration touched.
+
+1. x369_r4_guard_exact.py 6e4470f/922b78d: conditional rational guard
+   enclosures from input/parameter intervals and independent native
+   error intervals. For n triads q gate uses (n-1)q_j - sum_{k!=j} q_k,
+   eliminating the repeated uncertain q_j. Errors supplied in scaled
+   comparison units; equality belongs to non-flip, uncertainty refused.
+   Fused relative score via abs(history) differences and directed
+   activation coefficient against history difference, common ideal
+   unary cancels. Strict membership/order and real selected-softmax
+   intervals use original B2-B6 owner. Native softmax not certified.
+   Odd orientation: strict sign, or exact zero with first-nonzero
+   fallback, including fixed zero. Cap comparison: squared norm and
+   original binary64 denominator floor; rounded ratio/cast and actual
+   cap output remain separate. Not a universal ROCm roundoff theorem.
+2. x369_route_capacity_exact.py e31e2c0/637670c:
+   ideal expert-relative structural active column bounds at width d:
+   C2 and C3 d of 2d; compact punctured-nine d of 3d/2; matched F6
+   punctured-nine 4d/3 of 2d; E8 5d/8 of d. At d=384 this is
+   384/384/384/512/240. The F6 tail is nonlinear on a compact prefix,
+   not new spatial axes. For fixed nonzero Fourier activation pair
+   (a,b), dot/wedge of history (c,d) have scaled inverse
+   a*dot-b*wedge=(a²+b²)c, b*dot+a*wedge=(a²+b²)d.
+   Compact relative directions are independent on unrestricted real
+   histories with each activation pair nonzero, by the existing
+   invertible puncture-wave chart. F6 tail functions on its relational
+   coordinates can be independent of their linear coordinate:
+   t=1,2 yields determinant log(3)-2log(2)=log(3/4) !=0.
+   This supports the larger functional rank on unrestricted history,
+   not actual learned rank. E8 only structural upper bound here.
+   Exact finite stored feature design after subtracting expert 0,
+   rational RREF pivot columns B and exact D=B*C reconstruction;
+   transport original head by C*w. Equal finite design rank r=min
+   of ranks selects r independent columns per arm; deliberately
+   restricts higher-rank arms, not lossless transport for them.
+   Bound exact matrix size; actual corpus states, rank conditioning,
+   heldout rank and cost remain to measure. Source unary native
+   discrepancies refuse. No inference of semantic action from rank.
+3. x369_matched_route_residual.py 5de1e09/79767e2:
+   new scoped zero-score residual adapter on original C2 source
+   selector, with selected expert-relative columns from C2/C3,
+   compact/matched C3² or E8 feature owners. Separate residual
+   parameters, no changes to base router, expert, recurrent update,
+   source class or active registrations. Same ideal initial function;
+   byte-level full step parity required at zero on actual probes.
+   Does not yet implement multi-layer matched campaign, optimizer
+   checkpointing or independent design data selection. Finite
+   rank parity is not equal compute or nonlinear recurrence proof.
+4. x369_r4_stored_site.py 065884d/6076b18 and ordinary causal
+   runner 2698fb2: optional --stored-sites 1..8, authentic ordinary
+   checkpoint/row context, actual original step returned unchanged.
+   Recomputed logits admitted only if selected IDs and weights
+   reopen original route bytewise. Retain all exact stored rational
+   x,h, weights, bias, gate masks, signs, ideal and observed relative
+   scores, observed discrepancy and strict same-site decision.
+   These point discrepancies are measured AFTER observing native
+   scores; not independently certified predictive error intervals.
+   Keep private source receipts local. No generalization or native
+   precision bound implied by point replay.
+
+Formal source X369PuncturedPairRouteConsumerExact 5cfd0f2 consumes
+existing common unary score law and adds denominator-free dot/wedge
+inverse and zero residual relative score proof. Kernel unrun.
+Independent local SymPy 14/14: two inverse identities, zero residual,
+eight q guard cancellations, two finite design identities and one
+nonlinear tail determinant. Four new Python test modules committed
+but unrun; no native source checkpoint, corpus, GPU or formal kernel
+acceptance here.
+
+Remaining proof-first frontier: independent FP arithmetic enclosures
+for original source kernels (point replay is not that proof), actual
+orientation/cap and full future observation/successor congruence
+on fitted domain or separating residual; capacity-design capture from
+training-only native states and matched multi-layer pilot using
+new residual adapter; full C3²/E8/Leech source alignment and resource
+comparison, unseen-task transfer, general Lean/Agda verifier and
+known-good task selection. W5/W6 independent. Actual learned
+rank/quality/causal behavior need native evidence; no user execution
+handoff requested yet. Original F6 nominal-count comparison is
+not replaced or reclassified as effective-capacity matched.
