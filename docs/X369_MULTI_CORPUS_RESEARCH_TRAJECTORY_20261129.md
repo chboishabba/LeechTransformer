@@ -367,3 +367,78 @@ in authoring environment. No new formal kernel result.
 - W5 actual Monster/Leech/Suzuki/FLM and W6 continuous physical geometry
   remain independent P0 lanes in DASHI ledger. W7 source/kernel and
   empirical verification distinct from source-written constructions.
+
+
+## CURRENT continuation — historical reverse-engineering to trainable seed interventions
+
+Reference owners reopened: X369_EXACT_OPERATOR_TRANSPORT_MAXCUT_20261127,
+x369_exact_operator_transport.Historical, x369_phase_reverse_solve,
+x369_translate_paired_checkpoint.restore/seed_weld, exact_seed_split,
+audit_x369_frozen_history_intervention (actual rerouting vs fixed selected
+IDs/weights and norm/displacement-matched nuisance), FairResidualLinear
+and native snapshot/trace owners. The previous exact stored-value
+h=S(z+e)+r construction and cap/guard/consumer separator debt are retained.
+The historical operator receipt is bounded, not a closed future quotient.
+The prior translated geometric warm arm discarded the original seed;
+this new pilot is complementary: it keeps the original paired
+historical architecture and changes only the actual seed parameters.
+
+Direct readback of committed x369_native_translation_readout_direct_20261127.json:
+all 288 branch coordinate pairs of each A,B,E,R satisfy mean-even
+and signed-odd parity (1152/1152 string-rational equality checks).
+For a historical six-row basis, B_{i,e,+}=B_{i,e,-} for i<3,
+B_{i,e,+}=-B_{i,e,-} for i>=3. Inverse is the plus branch in each
+expert block, transposed to the actual mean_seed and residual_seed
+first three columns. Remaining three residual columns stay untouched.
+This is a real parameter-image weld, not an inference-only history edit.
+Native FP32 basis reopening/cast defect is recorded separately.
+
+New scripts/x369_historical_seed_training.py c0e18f4, 792921f, 42005f2,
+4ccf73c implements five arms, same original historical architecture:
+fresh (random base and trainable init, same donor frame), full warm,
+E-only, R-only, E+norm-matched parameter-image complementary null.
+Null is generated in paired parity image then projected by prior exact
+Reynolds owner, no arbitrary history vector or unmarked action supplied.
+All warm component arms retain non-seed donor parameters and unused
+seed columns. Reject nonrepresentable basis; compare actual forward
+and fixed probe after installation. Same donor frame verified on
+fresh and resume, reset AdamW all arms, same seeded minibatch draws,
+fixed horizon; original checkpoint untouched. Full recurrent trace
+probe on public training rows binds resumable model/optimizer/RNG,
+and scores train/public composition at each chunk. This is continued
+learning on the SAME synthetic task, not novel-task transfer. Fresh
+vs warm compares all donor knowledge and prior compute is unequal;
+E/R/null comparisons isolate initial seed differences conditional on
+the donor recurrence. Norm matching is ideal-real; cast defects recorded,
+not a phase-scrambling or full optimizer gauge control. No F5.
+
+New scripts/run_x369_historical_seed_pilot.py e6ab093 and tests
+test_x369_historical_seed_training/test_x369_historical_seed_pilot.
+Fixed 5 arms x 3 seeds 41/42/43, 2000 steps, 100-step chunks, no
+composition-based decisions; lowest authenticated completed step
+selected, one child per chunk with <=90s hard timeout. If timeout
+before publication, preserve partial artifacts and explicitly inspect
+orphans; reduce chunk size only in a NEW registration. Do not alter
+existing mod3 registration or overwrite original donor outputs.
+
+    python -m unittest -v tests.test_x369_historical_seed_training tests.test_x369_historical_seed_pilot
+
+    python -m scripts.run_x369_historical_seed_pilot --checkpoint HISTORICAL_PT --sha256 DONOR_SHA --phase-manifest HISTORICAL_MANIFEST --phase-manifest-sha256 MANIFEST_SHA --phase-receipt HISTORICAL_STEP_JSON --phase-receipt-sha256 STEP_JSON_SHA --source-head HEAD --output NEW_PILOT_DIR --steps 2000 --chunk-steps 100 --chunks 15 --hard-timeout 90
+
+Use same authorized gfx803 wrapper and original pinned donor (see earlier
+27 Nov runbook); actual local input files and receipt SHA must be used,
+not guessed. New registration includes source head. No user run
+requested yet; continue implementation through cross-time/causal
+evaluation and actual independent unknown-task/corpus transfer welds.
+
+Remaining: full historical 40 snapshot audit and step0 restore;
+matched relative-phase / norm-displacement controls on learned
+recurrence and readout rather than seed only; joint state/consumer
+geometry and inactive expert/cap guards; optimizer continuation
+as its own experiment; actual fresh/matched language model training,
+formal completion decoder and isolated independent verifier. Reuse
+prior native mod3 frozen intervention for causal routing, never substitute
+synthetic nine-point task phases for arbitrary language phases.
+The two new regressions are source-written, unrun; actual native donor,
+full package imports and GPU outcomes not available here. No formal
+kernel result.
