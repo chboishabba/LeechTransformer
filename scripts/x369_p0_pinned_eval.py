@@ -25,30 +25,40 @@ def context(a):
             "original source registration")
     p=(a.spec.parent/s["dev_ids"]["path"]).resolve(strict=True)
     require(sha(p)==s["dev_ids"]["sha256"],"original dev bytes")
-    require(a.step in reg["schedule"],"committed trained step required")
-    cp=a.run/"training"/f"dense_step_{a.step:06d}.pt"
-    q=read((a.run/"training"/f"receipt_{a.step:06d}.json").read_bytes())
-    h=sha(cp)
-    require(q["settings"]==reg["settings"] and q["end_step"]==a.step and
-            q["checkpoints_written"][-1]["sha256"]==h and q["active_moe_updated"] is True,
-            "checkpoint identity")
+    require(a.step==0 or a.step in reg["schedule"],"registered step")
+    if a.step==0:
+        cp=(a.spec.parent/s["teacher"]["path"]).resolve(strict=True)
+        require(sha(cp)==s["teacher"]["sha256"],"initial donor identity")
+        h=None
+    else:
+        cp=a.run/"training"/f"dense_step_{a.step:06d}.pt"
+        q=read((a.run/"training"/f"receipt_{a.step:06d}.json").read_bytes())
+        h=sha(cp)
+        require(q["settings"]==reg["settings"] and q["end_step"]==a.step and
+                q["checkpoints_written"][-1]["sha256"]==h and q["active_moe_updated"] is True,
+                "checkpoint identity")
     identity=dict(schema="x369.p0-sharded-dev.v1",source_head=s["source_head"],
         registration_sha256=sha(a.run/"p0-registration.json"),checkpoint_sha256=h,
-        step=a.step,ids_sha256=s["dev_ids"]["sha256"],execution=reg["settings"]["execution"],
+        step=a.step,initial_model_sha256=reg["settings"]["initial_model_sha256"],ids_sha256=s["dev_ids"]["sha256"],execution=reg["settings"]["execution"],
         runtime=reg["settings"]["runtime"],batch=s["batch"],shard_rows=a.shard_rows)
     return s,reg,p,cp,identity
 
 def worker(a):
     import numpy as np,torch
     from torch.nn import functional as F
-    from scripts.x369_p0_active import load_model,mode_contract
+    from scripts.x369_p0_active import load_model,mode_contract,initialise,admission
+    from scripts.x369_source_acceptance import model_digest
     from scripts.train_lila_dense_gpu_smoke import assert_gpu
     from scripts.lila_dense_training_parity import validate_tokens
     from scripts.run_x369_ordered_campaign import exclusive_json
     source_identity,require,read,sha=owners(a.checkout)
     s,reg,p,cp,identity=context(a)
     rows=np.load(p,allow_pickle=False)
-    model=load_model(cp)
+    if a.step==0:
+        assets=admission(s,a.spec.parent)
+        model,_=initialise(load_model(cp,assets.get("config")),s)
+        require(model_digest(model)==identity["initial_model_sha256"],"initial model identity")
+    else:model=load_model(cp)
     require(mode_contract(model,s["mode"])==identity["execution"],"same execution branch")
     gpu=assert_gpu();gpu["torch"]=str(gpu["torch"])
     require(gpu==identity["runtime"],"same native runtime")
@@ -68,7 +78,7 @@ def worker(a):
             correct+=int((y.argmax(-1)==target).sum());n+=target.numel()
     torch.cuda.synchronize()
     require(source_identity(a.checkout,s["source_head"])==reg["settings"]["source"] and
-            sha(cp)==identity["checkpoint_sha256"] and sha(p)==identity["ids_sha256"],"source changed")
+            sha(cp)==(s["teacher"]["sha256"] if a.step==0 else identity["checkpoint_sha256"]) and sha(p)==identity["ids_sha256"],"source changed")
     exclusive_json(a.output/f"rows_{lo:06d}.json",dict(identity=identity,start=lo,end=hi,
         loss_sum=loss,target_tokens=n,top1_correct=correct,seconds=time.perf_counter()-tic))
 
