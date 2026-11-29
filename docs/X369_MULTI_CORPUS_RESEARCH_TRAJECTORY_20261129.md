@@ -741,3 +741,90 @@ checker, proof-known-good task selection, final independent lockbox.
 Actual historical/ordinary pilot execution and complete empirical
 phase/consumer/numerical closure remain; W5/W6 mathematical/physical
 source paths independent. No execution handoff yet.
+
+
+## CURRENT — proof-first composite R4 and selected-history closure
+
+User instruction: continue construction until empirical evidence is
+actually necessary; do not hand off execution for identities that
+can be solved exactly. Reopened original F3/F4 metric,
+projected router score weld, actual HistoryOrbitMoE source,
+q_gated_mixed_c3_mask, R4 interval certificate and DASHI original
+directed polynomial / conditional codec / LeechWeightedHistoryMoE
+and X369R4SourceReceiptAndHistoryFibreMaxCut20261117 owners.
+Prior signed-history routing collision and arbitrary future-fibre
+criterion remain binding.
+
+For each triad define q(x)=((a-b)^2+(b-c)^2+(c-a)^2)/2.
+An arbitrary external +/- cyclic shift on every triad preserves
+q, sum, product, and thus unary wave invariants. The complete q
+vector stays the same, so the sample-dependent R4 gate (fixed base
+mask xor q>mean(q)) stays unchanged in ideal arithmetic. External
+and internal cyclic phase rotations commute. The inherited C2
+feature displacement squared is A=2 sum q(abs(x_j)); the history
+absolute block is unchanged. C2 residual duplicates this energy;
+C3 coherent or q-gated residual contributes D_e=2 sum q(x_j)q(h_ej)
+from original directed polynomial owner. Therefore composite
+concatenated feature displacement squared is 2A for C2/C2 and
+A+D_e for C2/C3 and C2/dynamic-mixed-C3, independent of each
+external sign. This solves the ideal composite *unweighted feature*
+metric for cyclic controls, not generic random nuisance, native
+rounding, score or semantic action. Original F3 exact null was
+not wrong; its composite extension now explicit.
+
+New x369_r4_composite_exact.py 5a673f6 and regression b820a39:
+exact rational q gate, absolute/directed feature energies, relative
+score using original shared head and retained history DC terms,
+existing interval selection/softmax owner. Common unary x terms
+cancel in ideal relative score, but native shared offset rounding
+must be independently bounded. Strict order certificate uses
+externally supplied score-error intervals, not invented FP bounds.
+Exact separating example: x=(1,0,0,1,0,0), h0=(1,0,0,0,0,0),
+h1=(0,1,0,0,0,0), inherited head zero, coherent residual head reads
+first directed self coordinate, biases zero. External coherent
+(+,+) gives ideal scores (0,1); external mixed (-,+) gives (1,0).
+Both feature energies are 6 per expert; opposite strict top1.
+Hence metric equality cannot imply score/route equality.
+Local independent SymPy replay: 10/10 symbolic identities
+(directed energy for four external/internal turns, q and absolute
+coordinate rotation); explicit score witness (0,1)/(1,0) checked.
+Committed Python regressions not executed. DASHI formal bodies
+X369CompositeR4FeatureMetricExact c2a929b/b62e9f1 and
+LeechRoutePatchConsumerExact 6bbed61 kernel unrun.
+
+New x369_language_fixed_route.py 7a20168 and test 4951fd8:
+for identical edited x,h, source selected execution is expert-local.
+At any expert, next memory is U_i if selected else h_i.
+Two routes have equal next history iff U_i=h_i at every
+symmetric-difference expert; common selected updates agree in
+ideal arithmetic. Exact output delta = sum_i (w'_i-w_i)V_i with
+zero-extended weights and identical local values. Thus same
+selected set, different weights changes output but not ideal next
+history; same current output can conceal a future history residual.
+This refines prior exact consumer quotient, not a proof of
+arbitrary-word congruence. Native adapter reopens original step via
+execute_selected, gather/scatter of selected histories, then
+compares frozen baseline, geometric and norm/displacement-matched
+history intervention with original IDs/weights vs reroute. Checks
+inactive retention and measures common update/patch/rounding
+defects. Source-shaped arithmetic only; actual kernels may differ
+with batch grouping. New optional --history in ordinary R4 causal
+runner 2ac21c6. No baseline history mutations; returns baseline path.
+726c839 attaches source composite feature/q-gate/centered-score
+diagnostics. Native FP gate may change near equality, so measure it
+rather than assert. Random control reports discrepancy to cyclic
+formula; it is not certified to satisfy it.
+
+Remaining proof-first cuts: actual source interval exporter and
+strict pairwise/cap/orientation bounds; reuse X369R4SourceReceipt
+and exact consumer-fibre owners. Actual fitted parameters/state
+required to instantiate those bounds. C3^2/E8 architecture
+same-function/equal-effective-capacity controls and independently
+labelled unseen task transfer remain. General Lean/Agda proof
+completion verifier still restricted, corpus is ordinary data,
+not world. Historical/ordinary campaigns are source-written,
+unrun; don't execute to rediscover above identities. Native
+execution becomes necessary for authentic stored state, rounding,
+causal learned effects and transfer/quality/cost. No original
+training owner or registration change, no F5 access. W5/W6
+independent unchanged. Continue source construction before handoff.
