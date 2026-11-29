@@ -14,9 +14,12 @@ from torch.nn import functional as F
 from scripts.x369_translate_paired_checkpoint import restore, seed_weld
 from scripts.x369_translation_repair import exact_seed_split
 from scripts.x369_source_acceptance import source_identity, model_digest
-from scripts.run_x369_phase_trajectory_gpu import setup, snapshot, receipts, checkpoint_paths
+from scripts.run_x369_phase_trajectory_gpu import snapshot, receipts, checkpoint_paths
+from scripts.run_x369_fair_ordered_gpu import FairLearner
+from models.geometric_fair_residual import fair_arm
+from scripts.x369_ordered_checkpoint import trace_probe
 from scripts.run_x369_ordered_campaign import exclusive_json, sha
-from scripts.run_x369_geometry_training_gpu import groups, training_batch, probe, metrics
+from scripts.run_x369_geometry_training_gpu import groups, training_batch, metrics
 from scripts.audit_x369_joint_action import select_contexts, task_digest
 from scripts.train_x369_ordered_action import batch
 from scripts.x369_corpus_admission import require
@@ -93,9 +96,11 @@ def install_seed(model,B):
 def initialise(old,meta,arm,seed,mats,device):
     torch.manual_seed(seed)
     if arm=="fresh":
-        base,model=setup(dict(mode=meta["mode"],paired=True,seed=seed,
-                              null=meta["null"],ternary=meta["ternary"]),old.width,device)
-        del base
+        model=FairLearner(old.width,old.experts,True,"dense").to(device,torch.float32)
+        # Keep the donor's geometric/null frame, independently randomize
+        # the dense base and trainable initialization with the arm seed.
+        model.history.source=fair_arm(model.history.source,meta["mode"],
+                                     meta["null"],meta["ternary"],meta["seed"])
         model.history.source.history_cap=old.history.source.history_cap
         return model,{"kind":"fresh"}
     model=copy.deepcopy(old)
@@ -124,7 +129,7 @@ def run(a):
         phase_receipt_sha256=a.phase_receipt_sha256,task_sha256=task_digest(rows),
         arm=a.arm,seed=a.seed,null_seed=a.null_seed,schedule=schedule,
         batch_size=a.batch_size,contexts=a.contexts,lr=.001,weight_decay=.1,
-        optimizer_policy="reset_all_arms",null_policy="parameter_image_complement",runtime=dict(torch=str(torch.__version__),
+        optimizer_policy="reset_all_arms",frame_policy="same_donor_frame",null_policy="parameter_image_complement",runtime=dict(torch=str(torch.__version__),
         hip=torch.version.hip,arch=torch.cuda.get_device_properties(0).gcnArchName),
         release_admitted=False)
     d=a.output;d.mkdir(parents=True,exist_ok=True)
@@ -135,13 +140,16 @@ def run(a):
     model,init=initialise(old,meta,a.arm,a.seed,mats,dev)
     require(tuple((k,tuple(v.shape)) for k,v in model.named_parameters())==
             tuple((k,tuple(v.shape)) for k,v in old.named_parameters()),"architecture mismatch")
+    donor_frames={k:v for k,v in old.named_buffers() if k.endswith(".frame")}
+    arm_frames={k:v for k,v in model.named_buffers() if k.endswith(".frame")}
+    require(donor_frames.keys()==arm_frames.keys() and all(torch.equal(v,arm_frames[k]) for k,v in donor_frames.items()),"frame mismatch")
     opt=torch.optim.AdamW(model.parameters(),lr=.001,weight_decay=.1)
     rng=random.Random(a.seed);torch.manual_seed(a.seed);torch.cuda.manual_seed(a.seed)
     tr=[r for r in rows if r["split"]=="train"];train=groups(tr)
     sample=select_contexts(rows,a.contexts)
     start=0;elapsed=0.;peak=0
     def save(t):
-        model.eval();p,r=checkpoint_paths(d,t);pr=probe(model,tr,dev)
+        model.eval();p,r=checkpoint_paths(d,t);pr=trace_probe(model.eval(),tr,dev,torch.float32)
         payload=dict(kind=identity["kind"],identity=identity,step=t,probe=pr,
             model=model.state_dict(),optimizer=opt.state_dict(),
             python_rng=rng.getstate(),torch_rng=torch.get_rng_state(),
@@ -160,7 +168,7 @@ def run(a):
         require(q["identity"]==identity and q["kind"]==identity["kind"] and
                 q["step"]==start and q["probe"]==r["probe"],"checkpoint identity")
         model.load_state_dict(q["model"],strict=True);opt.load_state_dict(q["optimizer"])
-        require(probe(model,tr,dev)==r["probe"],"resume trace mismatch")
+        require(trace_probe(model.eval(),tr,dev,torch.float32)==r["probe"],"resume trace mismatch")
         rng.setstate(q["python_rng"]);torch.set_rng_state(q["torch_rng"])
         torch.cuda.set_rng_state(q["device_rng"],dev)
         elapsed=q["train_seconds"];peak=q["peak_allocated_bytes"];init=q["initialisation"]
