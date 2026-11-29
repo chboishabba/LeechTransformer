@@ -150,6 +150,8 @@ def run(a):
     start=0;elapsed=0.;peak=0
     def save(t):
         model.eval();p,r=checkpoint_paths(d,t);pr=trace_probe(model.eval(),tr,dev,torch.float32)
+        train_score=metrics(model,[x for x in sample if x["split"]=="train"],dev)
+        comp_score=metrics(model,[x for x in sample if x["split"]=="composition"],dev)
         payload=dict(kind=identity["kind"],identity=identity,step=t,probe=pr,
             model=model.state_dict(),optimizer=opt.state_dict(),
             python_rng=rng.getstate(),torch_rng=torch.get_rng_state(),
@@ -157,8 +159,7 @@ def run(a):
             peak_allocated_bytes=peak,initialisation=init)
         result=dict(identity=identity,step=t,sha256=snapshot(p,payload),probe=pr,
             train_seconds=elapsed,peak_allocated_bytes=peak,
-            train=metrics(model,[x for x in sample if x["split"]=="train"],dev),
-            composition=metrics(model,[x for x in sample if x["split"]=="composition"],dev),
+            train=train_score,composition=comp_score,
             initialisation=init,heldout_selected=False,release_admitted=False)
         exclusive_json(r,result);return result
     if found:
@@ -168,6 +169,7 @@ def run(a):
         require(q["identity"]==identity and q["kind"]==identity["kind"] and
                 q["step"]==start and q["probe"]==r["probe"],"checkpoint identity")
         model.load_state_dict(q["model"],strict=True);opt.load_state_dict(q["optimizer"])
+        require(all(torch.equal(v,dict(model.named_buffers())[k]) for k,v in donor_frames.items()),"resumed frame mismatch")
         require(trace_probe(model.eval(),tr,dev,torch.float32)==r["probe"],"resume trace mismatch")
         rng.setstate(q["python_rng"]);torch.set_rng_state(q["torch_rng"])
         torch.cuda.set_rng_state(q["device_rng"],dev)
