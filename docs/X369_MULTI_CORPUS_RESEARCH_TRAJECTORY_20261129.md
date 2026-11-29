@@ -977,3 +977,6 @@ Prefer recovered repaired language C2 and authentic fitted C3 residual if availa
 
 ### CURRENT native P0 operational milestone
 Operator report at 0df360a: 8/8 P0, 329 source files, repaired R64 C2 warm recovery, actual gfx803 train/resume/eval/generate through step6. Dev CE 4.99033 -> 5.2017 -> 5.5316 -> 5.4453; initial quality degraded, no efficiency claim. Train 8.71–14.79 tok/s; generation 2.66 tok/s. Tiny 45/32 windows pilot. Preserve old pinned source/spec/run, use new external bounded sharded dev evaluator (653ca56) rather than mutate old run. Quality stability, corpus expansion and runtime reliability now P0; mathematics parallel. See controlling runbook for exact report boundaries, commands and unrun new utility.
+
+### CURRENT P0 stable warm learning
+New old-source-compatible warm branch planner (explicit parent, relative LR, new optimizer), new reviewed group split and existing corpus packer, sharded step0 and sparse cadence, synchronized KV/history cache probe. Preserve original 0df360a run and accepted receipts. Proposed parent0 rate .1 trial, then expanded ordinary corpus; no claimed improvement or new native acceptance. See controlling P0 runbook CURRENT section.
