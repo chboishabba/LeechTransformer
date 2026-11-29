@@ -649,3 +649,95 @@ route-specific causal and dynamic-nuisance alignment, novel task transfer,
 general proof verification/Agda and independent frozen evaluation.
 W5/W6 source-specific mathematical/physical endpoints remain independent.
 Continue implementation; no operator execution handoff yet.
+
+
+## CURRENT continuation — ordinary-corpus R4 route architecture and causal controls
+
+Reopened original R4 zero-score transplant owner
+models/x369_fair_c3_residual.py, original R4 native-SLR runner,
+screen_bounded_c2_vs_c2c3_router_fresh, original F3 causal and
+mixed-orientation ensemble, HistoryOrbitMoE.select_source_experts,
+c3_matched_router_control and previous frozen mod3 intervention.
+The existing R4 source action is the architecture comparison owner;
+ordinary corpora do not need original R1 SLR export or semantic labels.
+Original R1/R4/F3/F5 remain independent and unchanged.
+
+New x369_ordinary_r4.py 52bf6f6/8faf77f/cc078a1:
+strict guarded independent-history C2 donor, original zero-residual
+transplant, one full model at a time on native gfx803; bitwise original
+vs clone logits, normalized hidden and recurrent history parity on
+fixed training window before any training. Freeze all inherited
+parameters, same 2*d trainable residual scores per layer. Three arms
+C2 capacity control, coherent C3 and sample-dependent q-gated mixed
+C3. No replacement expert or architecture; route prior comparison
+only, not entire C2 vs E8/Leech architecture or C3^2 acceptance.
+Measure dynamic-null mask diversity on actual initial training inputs;
+fail closed if no variation observed. Original source model immutable.
+Train ordinary next-token CE with frozen dropout/eval mode, reset
+AdamW, weight_decay=0, same deterministic absolute-step row draws.
+Only residual delta/optimizer/trace stored and reloaded, no full donor
+copy in checkpoint. Verify frozen source digest and recurrent replay,
+exact row cursor and contiguous checkpoint chain. Development CE,
+per-row losses, route occupancy, training time and peak allocation.
+Exact train/dev token window disjointness only; unknown lineage and
+historical donor corpus independence are not certified by this runner.
+
+New run_x369_ordinary_r4.py b4d2fe8: separate immutable registration,
+3 arms x 3 seeds (41/42/43), default 200 steps/10-step chunks, <=90s
+hard subprocess timeout, one child GPU at a time, equal initial
+probe/base/capacity/runtime signatures. No development-based scheduling
+or best-checkpoint selection. Use new output dir; preserve orphan if
+timeout. Source hash and config fixed; do not change prior registrations.
+
+    python -m scripts.run_x369_ordinary_r4 --teacher C2_DONOR --teacher-sha256 SHA --train-ids TRAIN --train-ids-sha256 SHA --dev-ids DEV --dev-ids-sha256 SHA --source-head HEAD --output NEW_PILOT --steps 200 --chunk-steps 10 --chunks 9 --hard-timeout 90
+
+Config and config-sha256 optional together. Use reviewed ordinary corpus
+and tokenizer-compatible train/dev windows from previous packer. No
+reserved F5 or final holdout supplied. The repaired C2 donor is not
+the dense TinyStories teacher; different source architectures have
+different acceptance contracts.
+
+New x369_ordinary_r4_summary.py 929cf98 reopens registration and
+checkpoint hashes, checks contiguous chunk trace and deterministic
+sampling, reports matched token budgets, per-seed/step C2/coherent/
+mixed paired CE (including row-level contrasts), costs and missing
+steps. No development selection; per-row differences not independent
+document-level statistics. Separate corpus registrations for TinyStories,
+formal and GPT text.
+
+    python -m scripts.x369_ordinary_r4_summary --root PILOT --registration-sha256 SHA --training-rows N --output NEW_SUMMARY
+
+New x369_ordinary_r4_causal.py e0d8120 reopens exact delta, native
+runtime, source manifest and same training-window recurrent probe.
+One selected layer receives original route_probe_action: coherent
+relative shift, mixed orientations, random matched displacement.
+Local comparison evaluates actual source selector on IDENTICAL
+baseline x,h, records route changes/weight L1 and realized activation
+norm/displacement errors; returns original route, so local baseline
+trajectory is not modified. Separate end-to-end runs apply the chosen
+router-only action at selected layer, leave actual expert inputs and
+history update rules untouched, measure CE/per-row CE and occupancy.
+Subsequent histories may diverge; this is not a fixed-history
+comparison over all time. 4..16 fixed null draws. F3 exact feature
+metric does NOT automatically transfer to composite R4 features;
+no semantic phase or learned action proof. Independent F3 source
+ensembles and dynamic q-gate controls remain distinct owners.
+
+    python -m scripts.x369_ordinary_r4_causal --manifest ARM_MANIFEST --manifest-sha256 SHA --receipt STEP_RECEIPT --receipt-sha256 SHA --delta DELTA --teacher C2_DONOR --teacher-sha256 SHA --train-ids TRAIN --train-ids-sha256 SHA --probe-ids DEV_OR_INDEPENDENT_PROBE --probe-ids-sha256 SHA --source-head HEAD --layer L --output NEW_AUDIT
+
+Use development probe for diagnostic selection, never reserved F5;
+actual blind evaluation requires separate frozen registration. Run
+one bounded layer/draw scope externally; causal audit itself has no
+whole-process watchdog. Record original donor and input hashes locally.
+
+Four new regression modules source-written, unrun. Actual donor,
+native GPU and corpus bytes not available. The original architecture
+and active mod3 owners not modified. Remaining: full C3^2 and
+E8/Leech capacity/initial-function matched language architecture,
+fixed-ID/weight versus rerouting history controls in actual language
+recurrence, exact composite R4 feature metric or counterexample,
+independent natural task action and transfer, general Lean/Agda
+checker, proof-known-good task selection, final independent lockbox.
+Actual historical/ordinary pilot execution and complete empirical
+phase/consumer/numerical closure remain; W5/W6 mathematical/physical
+source paths independent. No execution handoff yet.
