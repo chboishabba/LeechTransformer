@@ -1,5 +1,5 @@
 """P0 local native learner: one registered run, train/resume/evaluate/generate.
-Uses original dense LeechGPT, not a new architecture. No heldout selection.
+Dispatches original LeechGPT dense control or active geometric configuration. No heldout selection.
 Original Leech-LILA: Anatolii Kornienko, DOI 10.5281/zenodo.18784424.
 """
 import argparse,json,math,subprocess,sys,time
@@ -61,7 +61,14 @@ def flags(s,p,keys):
     return out
 
 def run(a):
-    s=strict_json(a.spec.read_bytes());p=resolve(s,a.spec.resolve().parent)
+    s=strict_json(a.spec.read_bytes())
+    if s.get("schema")=="x369.p0-active.v1":
+        args=[a.action,"--spec",a.spec.resolve(),"--output",a.output.resolve(),
+              "--max-tokens",a.max_tokens]
+        if a.prompt is not None:args.extend(["--prompt",a.prompt])
+        child("scripts.x369_p0_active",args,a.timeout)
+        return
+    p=resolve(s,a.spec.resolve().parent)
     from scripts.x369_source_acceptance import source_identity
     source_identity(ROOT,s["source_head"])
     d=a.output.resolve()
