@@ -257,7 +257,7 @@ def run(a):
     reg=dict(spec=s,settings=a.run_settings,schedule=schedule(s))
     if mp.exists():require(strict_json(mp.read_bytes())==reg,"registration changed")
     else:
-        require(a.action=="train" and not any(d.iterdir()),"register empty output via train")
+        require(a.action in ("train","eval") and not any(d.iterdir()),"register empty output via train or initial eval")
         exclusive_json(mp,reg)
     step,last=read_chain(a.output_dir,s,a.run_settings)
     if a.action=="status":
