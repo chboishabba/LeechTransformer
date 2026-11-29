@@ -971,3 +971,6 @@ written, regression/native execution unrun; local assets and GPU acceptance
 remaining. Native uninterrupted parity, larger budget, resonator training
 and horizon extension remain distinct; no quality promotion. Original
 registered research campaigns unchanged; mathematical endpoints parallel.
+
+### CURRENT P0: own learned DASHI/LILA network first
+Prefer recovered repaired language C2 and authentic fitted C3 residual if available; original LILA reference/control optional, efficiency working hypothesis. Historical arithmetic grokking states not interchangeable with full GPT. New receipt-bound recovery, pretrain baseline, sustained advance and curves integrated into P0 runbook. Warm recovery distinct from exact optimizer/RNG continuation. Source written/unrun. Native smoke on actual own network next; no new theoretical or original-model gate. See X369_P0_READY_TO_USE_20261129.md CURRENT section.
