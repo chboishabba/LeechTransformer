@@ -916,3 +916,6 @@ known-good task selection. W5/W6 independent. Actual learned
 rank/quality/causal behavior need native evidence; no user execution
 handoff requested yet. Original F6 nominal-count comparison is
 not replaced or reclassified as effective-capacity matched.
+
+## CURRENT controlling disposition — usable network P0
+See [P0 ready-to-use network](X369_P0_READY_TO_USE_20261129.md). U0–U4 native corpus, training, resume, dev perplexity and prompt inference are the critical path. Advanced geometry and general proof checking are subsequent; existing research gates are retained but no longer block initial use. New single-run driver and native generation written, unrun. Continue integrated readiness before additional research infrastructure.
