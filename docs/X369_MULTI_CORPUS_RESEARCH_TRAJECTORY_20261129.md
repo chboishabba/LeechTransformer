@@ -222,3 +222,148 @@ This supersedes any earlier language requiring C1–C4 semantic/trajectory
 completion before baseline training. Existing corpus tools remain useful
 but optional. New masking benchmark and actual corpus packer are not
 implemented by this documentation change; no execution or training claimed.
+
+
+## 29 November — ordinary corpus and warm checkpoint maximum cut (CURRENT)
+
+Restore original six-phase hypothesis (exploration, harmonic discovery,
+partial crystallization, phase coordination, geometric closure,
+consumer-sensitive cleanup) and the separate original P0–P7, R1–R5,
+M0–M8 and N1–N5 endpoints. The corpus is ordinary text, not a world
+or an OODA prerequisite. Warm historical ordered learner and dense
+language model are different architectures; no implicit transplant.
+
+Reopened existing prepare_real_leech_tokens.py (local-text line documents,
+original SentencePiece tokenizer), lila_dense_training_parity.py (strict
+loader/consecutive token validation), train_lila_dense_gpu_smoke.py
+(ordinary next-token objective, seeded cursor and resume), historical
+restore/seed_weld/exact_seed_split, phase_reverse_solve, actual native
+learning phase and geometry training owners. Reuse, don't duplicate
+their original campaigns. Existing 40 snapshot reports and previous
+warm/fresh public composition summaries remain evidence; new audits
+read actual checkpoint bytes on operator host, not fabricated.
+
+### Implemented source and runbook (new independent diagnostics)
+
+1. scripts/x369_local_token_windows.py (116f1a9/bf10e49) consumes a
+   simple reviewed local corpus manifest, uses actual pinned SentencePiece
+   tokenizer bytes, partitions into nonoverlapping consecutive windows
+   within each document, removes duplicate windows and cross-split exact
+   token collisions before seeded sampling. Outputs train/development/
+   heldout_ids.npy, compatible with existing dense trainer. No world
+   annotation, proof parsing or trajectory linkage required. GPT can
+   use reviewed JSON text projections or --gpt-format plain-text. A
+   private manifest is the explicit source list; unknown near-duplicates,
+   tokenizer information loss (unknown tokens reported), family mixture
+   quotas and blind lockbox remain separate. This is a bounded in-memory
+   pilot packer, not large-scale streaming. Keep private data local.
+   Exclude reserved original F5 entirely. Independent heldout arrays
+   are not model input during training.
+
+       python -m scripts.x369_local_token_windows --root ROOT --manifest MANIFEST --manifest-sha256 SHA --tokenizer MODEL --tokenizer-sha256 SHA --output NEW_DIR --length 128 --train-rows 1024 --development-rows 128 --heldout-rows 256 --seed 41
+
+   Existing train_lila_dense_gpu_smoke consumes only train_ids.npy; its
+   original smoke semantics and registration unchanged. A new pilot
+   needs separate settings, source checkpoint/config hashes and output
+   directory. No automatic training or fresh model comparator yet.
+
+2. scripts/x369_formal_completion.py (d308af5) uses a pinned source
+   selection x369.mask-selections.v1 with manifest_sha256 and selections
+   [{id,asset,start,end,span_sha256,mode,chars}]. Half-open UTF-8 byte
+   span; proof-body uses explicit selected span with chars=null;
+   random-span uses seeded contiguous Unicode codepoints within span.
+   Prompt retains prefix/suffix, private reference retains exact target
+   and reconstructs original source bytes. Exact-match and candidate
+   materialization helper; no candidate code executed. Repeated reference
+   in visible context is flagged privately, not automatically excluded.
+   Keep PRIVATE-reference.json off trainer/model input, use split-
+   appropriate prompts only, and freeze heldout tasks before selection.
+   A reference may itself be unverified. Exact match does not imply
+   theorem validity; alternative proof requires actual independent
+   prover-owned unchanged-statement/import/axiom audit in isolated
+   environment. Do not run arbitrary generated Lean/Agda code on host.
+   No infill objective or completion generation driver implemented yet.
+
+       python -m scripts.x369_formal_completion --root ROOT --manifest MANIFEST --manifest-sha256 SHA --spec MASKS --spec-sha256 SHA --seed 41 --output NEW_PRIVATE_TASKS
+
+3. scripts/x369_warm_seed_intervention.py (993741d/4ebb37d) uses original
+   authenticated paired historical restore (positive step only), fixed
+   canonical six-coordinate A and exact rational Reynolds split B=E+R.
+   Measures original seed, reconstructed B, E, R, E+norm-matched random
+   complementary projection under same frozen historical recurrence,
+   readout, public train/composition probes. Report realized FP32 norm
+   and reopening errors rather than assuming ideal arithmetic. Null
+   is complement/norm matched only, not a full phase/gauge or optimizer
+   control. No parameters changed, no optimizer step or training claim.
+
+       python -m scripts.x369_warm_seed_intervention --checkpoint PT --sha256 SHA --source-head HEAD --phase-manifest MANIFEST --phase-manifest-sha256 SHA --phase-receipt STEP_JSON --phase-receipt-sha256 SHA --output NEW_RECEIPT --contexts 2 --batch-size 32 --null-seed 719
+
+   Run each positive snapshot separately with existing gfx803 wrapper
+   and external 90s hard watchdog/checkpoint scheduling if needed;
+   this diagnostic does not enforce a whole-process deadline. Step0
+   requires separate original phase-restore authority, not silently
+   admitted. Use existing x369_phase_reverse_solve on historical
+   manifest/audit snapshots for signed phase, common Hom, six faces and
+   prior intervention diagnostics.
+
+4. scripts/x369_warm_seed_time.py (3c2ad0f) joins same-manifest,
+   same-arm, same-canonical-chart receipt sequence. Selection schema
+   x369.warm-seed-time-selection.v1 with expected_steps (ordered unique
+   positive step ints) and receipts [{path,sha256}]. Recomputes exact
+   B=E+R, orthogonality, energies and delta decomposition. Missing
+   snapshots retained, no interpolated onset. No phase classifier.
+
+       python -m scripts.x369_warm_seed_time --selection SELECTION --selection-sha256 SHA --output NEW_TIME_RECEIPT
+
+5. scripts/x369_dense_corpus_eval.py (a9a61db) strict original dense
+   checkpoint loader, genuine native next-token CE and top1 on fixed
+   hash-pinned windows, independent fixed layer output probes (sample
+   Gram effective rank, coordinate triad DC/real/imag/power/zero). Only
+   small diagnostic eigensolve on CPU, all inference native gfx803.
+   Coordinate triads are not task Fourier characters, no routing on
+   dense model, no BPC without byte coverage. Actual E8/Leech/language
+   MoE and independent semantic action observers remain to weld.
+
+       python -m scripts.x369_dense_corpus_eval --checkpoint PT --checkpoint-sha256 SHA --config CFG --config-sha256 SHA --ids DEV_OR_HELDOUT_NPY --ids-sha256 SHA --output NEW_EVAL
+
+   Use development for learning curves; final heldout only for frozen
+   evaluation, never select on it. Both config flags optional together
+   when checkpoint includes authentic config.
+
+Five new regression modules (test_x369_local_token_windows,
+test_x369_formal_completion, test_x369_warm_seed_intervention,
+test_x369_warm_seed_time, test_x369_dense_corpus_eval) source-written,
+not executed. Existing 67-module registration and mod3 owners unchanged.
+No original F5 access, private data or actual binary checkpoint reads
+in authoring environment. No new formal kernel result.
+
+### Remaining coupled scientific endpoints
+
+- Recover actual 40 historical snapshots and all prior audit receipts,
+  run cross-time split and frozen interventions on predeclared probes;
+  reconcile actual source fingerprint/runtime if old artifacts disagree.
+  Step0 separate restore, actual learned nonlinear recurrence/guard
+  and E8/Leech source action alignment remain.
+- Reverse-solve warm mechanism: compare full warm vs E-only/R-only
+  vs E+matched null and phase-scrambled controls with identical starting
+  recurrence/function where feasible, report initialization differences
+  otherwise. Frozen inference effect is not a learning-speed result.
+  Actual parameter transplantation, optimizer reset/continued-state
+  distinction, matched training and independent transfer remain open.
+- Ordinary corpus packer and dense evaluator ready as source; build
+  fresh matched geometry-on/off language training adapter with original
+  model, same data/tokenizer/order/budget/optimizer; preserve true native
+  resume. Existing synthetic mod3 six-arm/three-seed campaign unchanged.
+- Formal task generator written; actual accepted source selections,
+  infill task encoding/decoding, generated candidate evaluation with
+  isolated independent prover, unchanged goal/import/axioms/no-holes
+  policy, theorem-family/near-duplicate split and new lockbox remain.
+- Complete original LILA R1–R5 and N1–N5, P3/F2/F3 learned recognition,
+  P6 independent C3^2 comparison, M4 fitted future quotient/refinement,
+  M5 native numerical bounds, M8 same-consumer resource comparison.
+  Preserve original TinyStories replication, prior negative results and
+  source authority separately. No new semantic annotations required
+  for baseline corpus training. World/SLR/LES are distinct experiments.
+- W5 actual Monster/Leech/Suzuki/FLM and W6 continuous physical geometry
+  remain independent P0 lanes in DASHI ledger. W7 source/kernel and
+  empirical verification distinct from source-written constructions.
