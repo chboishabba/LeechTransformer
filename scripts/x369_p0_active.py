@@ -161,7 +161,11 @@ def read_chain(d,s,identity):
         q=strict_json(rp.read_bytes())
         require(q["settings"]==identity and q["start_step"]==prev and q["end_step"]==t
                 and q["checkpoints_written"][-1]["sha256"]==file_sha256(cp)
-                and q["release_admitted"] is False,"receipt identity")
+                and q["release_admitted"] is False and q["active_moe_updated"] is True
+                and q["active_moe_before_sha256"]!=q["active_moe_after_sha256"]
+                and (last is None or (q["frozen_parameters_sha256"]==last["frozen_parameters_sha256"]
+                     and q["active_moe_before_sha256"]==last["active_moe_after_sha256"]
+                     and q["trace"][:prev]==last["trace"])),"receipt identity")
         prev=t;last=q
     return prev,last
 
@@ -270,6 +274,8 @@ def run(a):
             and previous["trace"]==last["trace"],"resume payload identity")
         model.load_state_dict(previous["model_state_dict"],strict=True)
         require(mode_contract(model,s["mode"])==mode,"active execution contract changed")
+        require(partition_digest(model,"frozen")==last["frozen_parameters_sha256"] and
+                partition_digest(model,"moe")==last["active_moe_after_sha256"],"resume parameter partitions")
         require(len(previous["trace"])==step and all(v["step"]==i+1 and
             v["row_indices"]==deterministic_indices(len(tr),s["batch"],i+1,s["seed"])
             for i,v in enumerate(previous["trace"])),"resume sampling cursor")
