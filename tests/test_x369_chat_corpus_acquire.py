@@ -21,11 +21,13 @@ class ChatCorpus(unittest.TestCase):
                                   message=dict(id=node, author={"role": role}, content=content))
         self.selected.append(dict(node=node, id=node, reviewed=True,
                              sha256=digest(canonical({"role": role, "parts": [node]}))))
-    def run_gate(self):
+    def run_gate(self, exclusions=None):
         raw = canonical([{"id": "c", "mapping": self.mapping}])
+        conversation = dict(conversation_id="c", lineage="c", group="g",
+                            split="train", messages=self.selected)
+        if exclusions is not None: conversation["excluded_ancestors"] = exclusions
         spec = canonical(dict(schema="x369.chat-selection.v1", export_sha256=digest(raw),
-                         conversations=[dict(conversation_id="c", lineage="c", group="g",
-                                             split="train", messages=self.selected)]))
+                              conversations=[conversation]))
         return acquire(raw, spec, self.root / "out")
     def test_branches(self):
         r = self.run_gate()
@@ -42,3 +44,9 @@ class ChatCorpus(unittest.TestCase):
     def test_unsupported(self):
         self.mapping["a"]["message"]["content"]["content_type"] = "image"
         with self.assertRaisesRegex(ValueError, "unsupported"): self.run_gate()
+
+    def test_reviewed_system_ancestor(self):
+        self.mapping["root"]["message"] = {"author": {"role": "system"}, "content": {}}
+        with self.assertRaisesRegex(ValueError, "unselected"): self.run_gate()
+        r = self.run_gate({"root": digest(canonical(self.mapping["root"]))})
+        self.assertEqual(len(r["assets"]), 3)
