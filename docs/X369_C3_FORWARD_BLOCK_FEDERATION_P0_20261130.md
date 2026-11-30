@@ -1012,3 +1012,45 @@ Leech glue or earlier nonlinear credit closure claimed. The whole
 outer and inner carrier/address/score geometry is now explicit and
 integrated into actual source; continue accepted existing training
 independently of new kernel/regression gates.
+
+
+## CURRENT — fibre-first normalization, not integer-first carrier (Dec 1)
+
+User correction: 16/4/27 are readouts, not primitive geometric
+objects. Reopened Base369Ternary27HypervoxelFabricGeometryExact,
+Base369Ternary27StratifiedFibreEverything,
+Base369PeriodicTernaryTorusPathRestrictionBidiExact (path vs periodic),
+NonArchimedeanDyadicResolutionHyperfabricBidiExact and
+IndexedCubeMaskSignExact. Existing signed coordinates, typed point,
+edge/face incidence, residual, refinement and history indices are
+primary. Outer endpoint carrier is a product of signed binary fibres;
+zero is absent from a binary endpoint but available as a distinct
+signed midpoint or free-face index, not a guessed zero payload.
+The fourth bit in the current native codec is a chosen sign axis;
+whether it is an orientation/history/other dependent fibre requires
+a specific additional consumer witness, not equality of cardinalities.
+
+da61395 replaces the flat transform implementation with local
+binary_fibre_step and binary_fibre_transform over explicit axes.
+For endpoints (a,b), shared/detail = ((a+b)/2,(a-b)/2), inverse
+(m+r,m-r). Repeat at each chosen axis. With normalized counting
+measure this average chart preserves the mean-square metric; the
+native Euclidean solver instead uses per-axis 1/sqrt(2). For
+three binary axes the average factor is 1/8; for four it is 1/16,
+and the orthonormal four-axis factor is 1/4. H16/4 is ONLY a
+flattened readout of the repeated metric chart, not a new primitive.
+Deferred scalar multiplication preserves old native four-stage
+operation order. Retain full shared/detail branches (no projection
+of the residual). Do not identify zero frequency with scalar zero,
+physical midpoint, wildcard, or omitted coefficient.
+The inner T27 fibre remains signed trit coordinates and original
+completion; 384/432 are native tensor counts, not global hyperfabric
+dimensions or an assertion of learned equivariance. More general
+dependent fibres require local incidence/transport rather than a
+global tensor product.
+
+11979df adds depth1..6 average/metric inverse and legacy readout
+regressions. Independent CPU reference comparison 8/8 bitwise
+old/new for FP32/64 four layouts, 6/6 average exact roundtrips.
+Committed suite and native GPU unrun. Existing pinned learning
+registrations unchanged; use old head for same-rule continuation.
