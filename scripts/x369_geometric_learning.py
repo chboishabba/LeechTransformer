@@ -211,6 +211,54 @@ def final_route_credit(model,problem,observed):
     return torch.cat((torch.zeros_like(grad),grad))[None]
 
 @torch.no_grad()
+def route_boundary(model,problem,boundary):
+    """Observe the actual attention and even channel exactly once.
+    Valid only for the standalone student/teacher-free eval contract.
+    """
+    b=model.blocks[-1];att=[];even=[]
+    if model.training:raise ValueError("eval route boundary")
+    hooks=[b.attn.register_forward_hook(lambda _m,_a,v:att.append(v[0].detach()))]
+    if b.even_student is not None:
+        hooks.append(b.even_student.register_forward_hook(lambda _m,_a,v:even.append(v.detach())))
+    try:base=final_route_observe(model,problem,boundary)
+    finally:
+        for hook in hooks:hook.remove()
+    if len(att)!=1 or len(even)!=int(b.even_student is not None):
+        raise ValueError("route boundary occurrence")
+    residual=boundary+att[0]
+    return base,residual,None if not even else b.even_output_scale*even[0]
+
+@torch.no_grad()
+def route_reweight(model,problem,context):
+    """Retain all invariant final-block work. Source routes and exact
+    expert-ID accumulation order are recomputed; a changed cell refuses.
+    Incoming histories stay fixed by induction on prefix sites and by
+    the independent candidate fan-out from the last prefix history.
+    """
+    base,residual,even=context
+    m=model.blocks[-1].moe;_,y,_,mask,prefix=problem
+    B,T,D=residual.shape;p=T if prefix is None else prefix
+    if len(base[5])!=p+int(p<T):raise ValueError("route site count")
+    outputs=[];records=[]
+    for ids0,h,h1,_,values,phi,x,signs in base[5]:
+        ids,w=m.select_source_experts(x,h)
+        if not torch.equal(ids,ids0):raise RouteCellChanged("ordered route IDs")
+        result=x.new_zeros(x.shape)
+        for e in range(m.num_experts):
+            pos=(ids==e).nonzero(as_tuple=False)
+            if pos.numel():
+                rows,slots=pos.unbind(1)
+                result=result.index_add(0,rows,values[rows,slots]*w[rows,slots,None])
+        outputs.append(result);records.append((ids,h,h1,w,values,phi,x,signs))
+    pre=torch.stack(outputs[:p],dim=1) if p else residual[:,:0]
+    expert=torch.cat((pre,outputs[-1].reshape(B,T-p,D)),dim=1) if p<T else pre
+    delta=expert if even is None else expert+even
+    raw=residual+delta
+    norm=model.final_norm(raw);z=model.head(norm)
+    objective,ce,n=loss(model,norm,z,y,mask)
+    return raw,z,objective,ce,n,records
+
+@torch.no_grad()
 def final_route_step(model,problem,lr,sigma=None):
     """Trust-radius line search in the complete relative C3 direction.
 
@@ -223,8 +271,9 @@ def final_route_step(model,problem,lr,sigma=None):
             sigma is not None and (not math.isfinite(sigma) or sigma<=0)):
         raise ValueError("route update budget")
     boundary=prefix_state(model,problem,j)
-    base=final_route_observe(model,problem,boundary)
-    replay=final_route_observe(model,problem,boundary,retained=base[5])
+    context=route_boundary(model,problem,boundary)
+    base=context[0]
+    replay=route_reweight(model,problem,context)
     if not all(torch.equal(x,y) for x,y in zip(base[:4],replay[:4])):
         raise ValueError("native retained route replay differs from source")
     grad=final_route_credit(model,problem,base)
@@ -248,7 +297,7 @@ def final_route_step(model,problem,lr,sigma=None):
             if not differs:
                 trials.append(dict(scale=scale,changed=False,cell=None,objective=None));continue
             try:
-                trial=final_route_observe(model,problem,boundary,retained=base[5])
+                trial=route_reweight(model,problem,context)
             except RouteCellChanged:
                 trials.append(dict(scale=scale,changed=True,cell=False,objective=None));continue
             cell=True
@@ -276,7 +325,9 @@ def final_route_step(model,problem,lr,sigma=None):
         selected_route_scale=best_scale if accepted else None,
         retained_baseline_exact=True,full_source_replay=full_replay,
         full_expert_suffix_calls=1+int(full_replay),
-        prefix_blocks=j,suffix_blocks=2+sum(q["changed"] for q in trials)+int(full_replay),
+        prefix_blocks=j,suffix_blocks=1+int(full_replay),
+        retained_reweight_calls=1+sum(q["changed"] for q in trials),
+        retained_attention_and_even=True,
         backward_calls=0,full_gradient_claimed=False,
         proposal="fixed-route relative C3 trust-radius; retained expert values, full source acceptance")
 
