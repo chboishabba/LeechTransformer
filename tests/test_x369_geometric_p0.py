@@ -144,3 +144,28 @@ class GeometricP0(unittest.TestCase):
             if q["route_accepted"]:
                 self.assertTrue(q["full_source_replay"])
                 self.assertGreater(q["route_parameter_delta_norm"],0)
+
+    def test_retained_entire_final_block(self):
+        from scripts.x369_geometric_learning import route_boundary,route_reweight,RouteCellChanged
+        m=fixture();ids=torch.tensor([[1,2,3,4],[4,3,2,1]])
+        for kind in ("ar","block"):
+            pr=task(ids,kind,2,41,3)
+            j=len(m.blocks)-1;h=prefix_state(m,pr,j)
+            ctx=route_boundary(m,pr,h);base=ctx[0]
+            b=m.blocks[-1]
+            def forbidden(*_):raise AssertionError("retained block replay recomputed invariant operator")
+            modules=[b.attn,b.ln1,b.ln2]+list(b.moe.experts)+list(b.moe.transitions)
+            if b.even_student is not None:modules.append(b.even_student)
+            hooks=[mod.register_forward_pre_hook(forbidden) for mod in modules]
+            try:replay=route_reweight(m,pr,ctx)
+            finally:
+                for hook in hooks:hook.remove()
+            self.assertTrue(all(torch.equal(a,c) for a,c in zip(base[:4],replay[:4])))
+            original=b.moe.select_source_experts
+            def swapped(x,h):
+                i,w=original(x,h)
+                return i.flip(-1),w.flip(-1)
+            b.moe.select_source_experts=swapped
+            try:
+                with self.assertRaises(RouteCellChanged):route_reweight(m,pr,ctx)
+            finally:delattr(b.moe,"select_source_experts")
