@@ -32,6 +32,22 @@ def unchart(z,dual=False):
     A=B[1:];inv=B[1:].T-B[:1].T
     return unwave3(reopen_lanes(z@(A.T if dual else inv)))
 
+def metric_chart(x):
+    """Euclidean-isometric SOLVER chart, distinct from the raw puncture
+    wave action. F F^T=I-J/9; multiply the constant site axis by 3
+    before F, leaving its seven-dimensional orthogonal complement.
+    No metric distortion silently introduced into the trust radius.
+    """
+    z=lanes(wave3(x));z=z+2*z.mean(-1,keepdim=True)
+    F=real_fourier9_basis(device=x.device,dtype=x.dtype)[1:]
+    return (z@F).reshape(x.shape)
+
+def metric_reopen(x):
+    z=x.reshape(*x.shape[:-1],-1,3,8)
+    F=real_fourier9_basis(device=x.device,dtype=x.dtype)[1:]
+    z=z@F.T;z=z+2*z.mean(-1,keepdim=True)
+    return unwave3(reopen_lanes(z))
+
 def channel_sectors(x):
     z=wave3(x).reshape(*x.shape[:-1],-1,3)
     return dict(dc=float(z[...,0].square().sum()),phase=float(z[...,1:].square().sum()))
@@ -99,7 +115,15 @@ def metric_route_step(model,problem,lr,sigma):
         raise ValueError("retained baseline differs")
     g=final_route_credit(model,problem,base,include_resonance=True)[0,p.shape[-1]//2:]
     D,w=relative_design(base)
-    delta,solve=fisher_direction(D,w,g)
+    # Solve in the actual tensor chart with native-Euclidean metric.
+    # D and g transform together; reopen and verify the source system.
+    z,solve=fisher_direction(metric_chart(D),w,metric_chart(g))
+    delta=metric_reopen(z)
+    gn=float(g.norm())
+    native_residual=float((D.T@(w*(D@delta))+solve["ridge"]*delta-g).norm())/gn if gn else 0.
+    solve["native_residual_relative"]=native_residual
+    solve["converged"]=solve["converged"] and math.isfinite(native_residual) and native_residual<=2e-5
+    solve["solver_chart"]="orthogonal_C3_and_metric_corrected_puncture8"
     old=p.clone();accepted=False;full=False;trials=[];best=None;chosen=None
     norm=float(delta.norm())
     if solve["converged"] and norm>0:
