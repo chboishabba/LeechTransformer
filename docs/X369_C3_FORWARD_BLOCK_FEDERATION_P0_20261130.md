@@ -393,3 +393,87 @@ and kernel diagnostics remain outstanding. Complete same-domain dev
 at step5/10/20 on original branch in parallel, then use actual evidence
 for a longer new branch. More proofs cannot determine fitted learning
 or measured speed. No new GPU acceptance.
+
+
+## CURRENT — final route boundary and total objective; execution handoff
+
+No new workstation receipt beyond the four-step 0ed6fd2 campaign has
+been supplied. Continue that existing registration unchanged. New
+optimizer changes are a separate warm registration, not exact resume.
+
+edaada79: retain final-block attention residual and scaled even-channel
+output via actual source observation. For each fixed ordered route
+site, recompute source routing scores and mixture weights; retained
+incoming histories are justified by induction because the unweighted
+expert transition does not depend on mixture weights. Block candidates
+branch from the same retained prefix. Rejoin in actual expert-ID
+index_add order, preserve the source arithmetic association
+residual + (expert_mixture + scaled_even). Only final normalization,
+readout and objective are recomputed after reweighting. No attention,
+block normalization, even FFN, expert FFN or history transition is
+executed per retained trial. Unchanged baseline must agree bitwise;
+changed route refuses; selected proposal must still agree bitwise
+with independent full source replay and strictly improve fit objective.
+At most two complete final-block evaluations, regardless of up to four
+trial scales. Router and objective cost remains; speed/memory unmeasured.
+a5d7ac3 tests forbidden recomputation and changed-route refusal.
+
+f48167f: source Leech resonance is 1 minus mean of maximum normalized
+cosine on 24D blocks. For winning normalized basis vector b, u=h/||h||,
+gradient of negative cosine is -(b-u<u,b>)/||h|| (mean factor).
+Below F.normalize eps use -b/eps; source max first-index branch at ties.
+This is a piecewise local derivative/subgradient selection, not global
+smoothness. Include lambda_geo times this credit before final LayerNorm
+differential in route and affine proposals. CE-only test interface
+retained. Full source objective replay remains decisive. Independent
+authoring CPU torch float64 fixtures 6/6 PASS (three shapes, with and
+without zero blocks, rtol/atol 1e-12); nonzero cases max absolute error
+6.94e-18; zero-block derivatives can be O(1e11), max absolute residual
+1.53e-5 within relative tolerance. Not repository regression or GPU.
+1b5e732 adds actual model total-objective route and resonance regression.
+
+dcc392e: read-only functional observer on old pinned checkpoint,
+same fixed development row and objective, full coefficients vs
+DC-only (mean of each relational triple, unary unchanged) and zero
+residual. Record CE, accuracy, logit difference, ordered route changes
+and mixture difference; restore exact model digest. No checkpoint
+published and no development-based optimizer decision. One row is
+not full development coverage; does not establish semantic action
+or global causal benefit. Observer locks before opening chain,
+requires direct script invocation for source isolation.
+
+```sh
+timeout 90s python "$NEW_CHECKOUT/scripts/x369_geometric_pinned_observer.py" functional \
+  --checkout "$OLD_C3_CHECKOUT" --spec "$C3_SPEC" --run "$BLOCK_FED_RUN" \
+  --step 4 --row 0 --eval-objective block --output "$NEW_FUNCTIONAL_RECEIPT"
+```
+
+### Ready to execute, not production acceptance
+
+1. Continue existing pinned 0ed6fd2 block_federated to step5 and complete
+   both fixed dev domains; then step10/20 as prior runbook. Run read-only
+   phase/functional/four-owner observers on committed step4 or later,
+   separate output. Use same native environment and 90s child deadline.
+2. New clean current PR checkout: run test_x369_geometric_p0 with full
+   diagnostics. Recheck isolated Agda module and capture existing Dust
+   failures; no kernel PASS assumed. New implementation source only.
+3. Use explicitly prepared warm spec from chosen own checkpoint and
+   campaign prepare against actual new clean HEAD; preserve established
+   working rate, sigma .001, two owners, same corpus and fixed objective
+   unless separate declared branch. New source/optimizer registration.
+   First four one-step chunks cover direct total-objective route,
+   owner, readout and affine. Inspect route_trials and actual accepted
+   coefficient delta, full_source_replay, retained_reweight_calls and
+   full expert/block work counts. Native guards may refuse; preserve logs.
+4. Evaluate same-domain dev, compare native cost and update quality
+   against prior implementation and matched AdamW as appropriate.
+   Cache/federation parity is scoped to actual checkpoint and probes.
+   Do not infer learning improvement from fit acceptance or universal
+   speedup from block counts. No fresh original dense prerequisite.
+
+Remaining research: earlier-layer nonlinear credit, route-boundary
+crossings, C3^2/E8, durable physical federation. No further theoretical
+prerequisite for native tests of the implemented scoped paths. Actual
+route acceptance, quality, memory, parity and cost are empirical.
+No new GPU or kernel acceptance claimed. Earlier full regression
+diagnostics still absent.
