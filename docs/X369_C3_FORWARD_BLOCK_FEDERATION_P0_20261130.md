@@ -1054,3 +1054,179 @@ regressions. Independent CPU reference comparison 8/8 bitwise
 old/new for FP32/64 four layouts, 6/6 average exact roundtrips.
 Committed suite and native GPU unrun. Existing pinned learning
 registrations unchanged; use old head for same-rule continuation.
+
+
+## CURRENT — ternary-primary binary observation and signed residual (Dec 1)
+
+User correction: binary forgets ternary sign. The preceding local binary
+butterfly remains a valid endpoint harmonic chart, NOT the foundational
+carrier or the binary quotient. Reopened actual master owners:
+BalancedTritBitFibre, TriadicMaskSignFactorization,
+BalancedTernaryC2C3DihedralCodecBridgeExact.binarySupportForgetsOnlyOrientation,
+BalancedTernaryQutritBasisBridgeExact (0 -> + -> - -> 0),
+ZetaIrrationalFibreCommutingSquareBidiExact.StageCommutingSquare,
+C3CyclotomicAmplitudeAlgebraExact (Washington 1997),
+Monster3BZeroZetaSquaredC3SeparationExact,
+OrientedZeroWaveTransitionExact, ConsumerDescentMinimalObserverExact,
+RHHyperfabricNSDyadicSelectedConsumerNonDescentExact.
+Actual PR1550 original X369InputIndexedFutureConsumerExact,
+X369IndexedRecurrentResidualWeldExact, X369OriginalSourceMinimalConsumerResidualExact,
+X369NativeSignedSupportRetainedExact (SLR evidence owner, not neural value),
+X369FullNativeE8LeechPriorWeldExact and X369PantsFullFabricSourceWeldExact
+reopened. PR1291 c68b44f original indexed cube roadmap confirms sign/zero,
+history, source and apartness distinctions; PR1217 head 09166d57 checked,
+no claim of exhaustive branch search. Original Leech-LILA Kornienko;
+existing DASHI/JMD owners retained, no ESD edits.
+
+### Primary carrier and exact reverse construction
+
+For a source signed coordinate t in {-1,0,+1}, q(t)=|t| is the
+binary occupancy observation. T is dependent sum of q=0 (no sign)
+and q=1 (one of two orientations). Arbitrary word support determines
+where sign residuals are present; no sign bit guessed on zero.
+The q=1 endpoint action is C2, while the ORIGINAL ternary successor
+C3 does NOT descend to support. Negative and positive have equal
+support but advance respectively to zero and negative. Thus even
+the next coarse readout separates them. Under precisely the original
+successor, two consecutive observations (0,1),(1,0),(1,1) reopen
+0,-,+; (0,0) is impossible. This is a reverse-solve temporal residual,
+not an inferred law of arbitrary learned recurrence.
+
+Selected finite cyclotomic LABEL chart - -> zeta^2, 0 -> scalar 0,
++ -> zeta. Conjugation transports antipode. Trace gives -support:
+Tr(zeta)=Tr(zeta^2)=-1; Tr(0)=0. This is not a scalar-field
+isomorphism, phase0 (unity) is not scalar zero. Continuous amplitudes
+retain their real-valued magnitude and oriented residual; typed
+oriented zero / cancellation / unavailable history remain separate.
+No sign quantization of learned activations. No assumption of
+decidable constructive-real zero from finite trits.
+
+At outer native depth four there are 16 support masks AND 16 signed
+corners, but the latter ALL lie over the same all-occupied support
+mask. Full signed outer address atlas has 81 positions, 16 observed
+native endpoint payloads in the current chosen corner chart.
+Combining with inner completed T27 gives 2187 possible full signed
+outer/inner addresses, not a 2187-width network or new observed field.
+Current 432 completion means only the 16 corner sheets completed
+with independent spatial means. The other 65 outer addresses are
+unobserved; do not fill them with zeros or conflate them with
+free-face indices. Outer sign reflection toggles occupied signs,
+not binary occupancy. H16/4 remains the orthonormal storage readout
+on the chosen corner chart. It is not the ternary-to-binary observer.
+
+### Implemented runtime and proof welds
+
+fef3022/a664d4d: models/x369_signed_fibre.py dependent packed
+support/sign atlas, arbitrary depth inverse, sign reflection, actual
+SSP C3 successor, declared two-read inverse, finite consumer descent
+counterexamples. corner_storage refuses noncorners; no padding sign.
+60e5ae9/5dfd4da: existing face consumer now uses the signed endpoint
+adapter; expose actual observed native corner payload views with
+exact reopen and missing-cell refusal; actual pair score explicitly
+splits conjugation-even dot and conjugation-odd wedge, retains both
+and rejoins original storage order. Spatial conjugation lifts through
+actual hyper_chart/reopen; actual pair feature comparison tests
+unchanged dot and reversed wedge. This is not an E8 invariance claim
+under arbitrary conjugation and not learned-network equivariance.
+Original C2/C3 weights and route selection/expert/history execution
+remain authoritative. Federation source already owns scores, workers
+own selected FFN/transition and retain full original history. No
+binary-only history transmission authorized. In particular same
+binary mask is not a licence to merge revision/owner states.
+
+f4f5d6f/2aff63b: actual pair forward-only learner now attempts signed
+observed-row dual Fisher solve. Reuse existing native matrix-free CG
+with same ridge, no dense inverse / CPU fallback. For relative
+features D=[D_even,D_oriented] (interleaved in native layout),
+w=w1*w2, contrast=v1-v2, exact-real g=D^T diag(w) contrast.
+A=diag(sqrt(w))D, b=diag(sqrt(w))contrast. Solve
+(AA^T+ridge I)y=b, delta=A^T y. Identity
+(A^T A+ridge I)A^T=A^T(AA^T+ridge I) verifies the reduction.
+All sign and cross-sector contributions retained; no abs(D),
+rank truncation or equality of learned features inferred. Try
+only when rows<width and actual source gradient agrees with
+row credit to tolerance. Check reconstructed original native system
+residual and positive direction. If RHS/residual fails, explicit
+full signed primal CG fallback; if that fails no accepted proposal.
+Actual source full winning replay and objective guard unchanged.
+Receipt includes observed even/odd relative score norms, coarse-only
+score error and cross-Fisher norm, and dual attempt/fallback reason.
+These are not full-network loss or a future-sufficiency certificate.
+New source solver and operation order require new warm registration,
+not same-rule continuation of prior head.
+
+DASHI X369TernarySupportOrientationConsumerExact 1f884e3/3003bb4/
+e467ca7/3231587: instantiate original support/sign BIDI, generic
+zeta commuting squares on actual support, C2, C3 and cyclotomic trace;
+actual sign and next-support non-descent witnesses; existing
+input-indexed all-future-word descent for the exact retained fibre,
+two-read reverse, recursive word BIDI, sign-corner support theorem.
+97be797 attaches to actual Subset4 chart in X369BinaryOuterT27HyperfabricExact:
+all native endpoint addresses have identical occupied support.
+No duplicate quotient or new hyperfabric ontology. Kernel unrun.
+3398769/bf2a1cb test source atlas, C2/C3/dihedral, future and
+two-read reverse, unknown midpoint refusal, actual pair consumer
+orientation and full/dual solve. Independent local Python/SymPy:
+2186 inverse checks (depth 0..6), 18045 action identities,
+127 corner readouts, 127 support fibres, 1093 two-read word inverses,
+6 cyclotomic trace/conjugation, 2 dot/wedge symbolic identities and
+24 exact rational primal/dual systems PASS. These are independently
+written finite fixtures, NOT execution of committed repository tests,
+native training or Agda kernel. No CI.
+
+### Whole endpoint audit / next proof and implementation cuts
+
+P0 retain earlier accepted f6fd0ab run and continue on its own pinned
+source. Do not gate ordinary network usability on mathematical research.
+P1 discrete geometry: exact source-written ternary/support/sign/
+temporal reverse and outer corner chart; new kernel and source tests
+still unpaid. For arbitrary dependent fields use existing
+TypedHyperfabricCore / H07 face and original pants stalk/provenance
+owners, not a global tensor product or guessed midpoint payload.
+P2 real neural carrier: existing C3²/first-Tits/E8 A2 explicit
+coordinate/action BIDI and original FullNativeE8LeechPriorWeld;
+remaining exact source actions on learned finite-precision histories
+and arbitrary Weyl image membership distinct; no lattice gluing
+promotion. Actual source even/odd pair consumer now constructed.
+E8-specific signed/phase observer must be derived from its actual
+root consumer, not projected from dot/wedge. Zero/cancellation
+metadata necessary only where actual future consumer distinguishes it.
+P3 forward-only credit: final layer total CE+resonance, retained
+whole-block and signed dual metric bodies available. Remaining
+earlier-layer nonlinear/history credit through actual suffix and
+route changes: reuse original input-indexed FutureWeld, Dust and
+actual selected source replay; need source derivative or verified
+bounded forward perturbation transport, not a universal shortcut
+from sign support. Embedding and attention parameter consumers
+must retain their original residual. Source operator access and
+native cost/acceptance empirical.
+P4 recurrence/compression/federation: original IndexedRecurrentResidual,
+OriginalSourceMinimalConsumerResidual, six-face and heterogeneous
+pants owners already provide exact abstract future conditions;
+pay actual source readout and transition squares per input/revision,
+or separating witnesses. Full source histories currently retained,
+no compressed quotient is claimed. Independent-process transaction
+with source revision/owner identity, ordered unweighted payload
+rejoin and fail-closed missing/changed histories still to implement;
+same-card four-owner earlier receipt only. CPU/GPU transport requires
+actual numerical parity policy, not support equality.
+P5 evidence: same-rule segment continuation and full-dev matched
+phase observers already written. Sustained expanded/mixed corpus
+learning, matched original/AdamW cost and quality, native E8 and
+pair optimizer admission, and formal kernels unrun. No new
+native result or universal future/semantic adequacy claimed.
+
+Native handoff after this cut: in clean new head run
+  timeout 90s python -m unittest tests.test_x369_signed_fibre
+  timeout 90s python -m unittest tests.test_x369_binary_hyperfabric
+  timeout 90s python -m unittest tests.test_x369_completed_torus_e8
+  timeout 90s python -m unittest tests.test_x369_route_geometry384
+Then original geometric suite; selected local Agda checker for
+X369TernarySupportOrientationConsumerExact and its outer consumer.
+Keep all existing source-pinned runs separate. New pair warm
+campaign uses previous explicit pair/fisher_hyperfabric settings,
+inspect actual step3 metric_solve.solver/dual_attempt,
+orientation_observation and full source replay; no speed claim
+from reduced dimensions. Native execution only after regressions;
+do not restart historical dense training. No binary-only lossy
+mode enabled.
