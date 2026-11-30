@@ -10,19 +10,55 @@ import torch
 def _check(x):
     if x.ndim<1 or x.shape[-1]!=384:raise ValueError("16 native 24D blocks")
 
+def binary_fibre_step(x,axis,*,normalization="sum"):
+    """One signed endpoint fibre -> shared and oriented detail.
+
+    Axis is a storage coordinate for a chosen typed binary direction.
+    Zero in the resulting shared/detail channel is a value, not a
+    missing endpoint or a face wildcard. Sum mode defers normalization
+    for historical floating point operation order.
+    """
+    if x.shape[axis]!=2:raise ValueError("binary fibre has two endpoints")
+    a,b=x.unbind(axis)
+    y=torch.stack((a+b,a-b),dim=axis)
+    if normalization=="sum":return y
+    if normalization=="average":return y*.5
+    if normalization=="metric":return y*2**-.5
+    raise ValueError("binary fibre normalization")
+
+def binary_fibre_transform(x,axes,*,normalization="metric",inverse=False):
+    """Tensor product of local fibre steps on explicit ordered axes.
+    Depth is a readout of the axis tuple. No primitive H16 matrix.
+    For average mode the inverse is the unnormalized local sum;
+    metric mode is self-inverse. Sum mode is used internally only.
+    """
+    axes=tuple(axes)
+    if any(type(a) is not int or not -x.ndim<=a<x.ndim for a in axes):
+        raise ValueError("binary fibre axes")
+    axes=tuple(a%x.ndim for a in axes)
+    if len(set(axes))!=len(axes) or normalization not in ("average","metric","sum"):
+        raise ValueError("distinct binary fibre axes / normalization")
+    if inverse and normalization=="sum":raise ValueError("sum is an internal chart")
+    y=x
+    # Apply the identical local addition/subtraction in source axis order.
+    for a in axes:
+        y=binary_fibre_step(y,a,normalization="sum")
+    # Defer the commuting scalar factors to the storage readout: the
+    # old four-axis metric path retains its exact .25 multiplication.
+    if normalization=="sum" or (inverse and normalization=="average"):return y
+    factor=2.**(-len(axes) if normalization=="average" else -len(axes)/2)
+    return y*factor
+
 def walsh16(x,axis=-2):
-    """Orthogonal C2^4 Walsh transform, self-inverse. Four butterfly
-    stages; bit i is the original block-index bit i, LSB first.
+    """Legacy native adapter: flatten/unflatten the four signed axes.
+    The actual operation is the repeated binary fibre map above.
+    LSB first, matching the original block-index butterfly order.
     """
     y=x.movedim(axis,-1)
-    if y.shape[-1]!=16:raise ValueError("four binary axes")
+    if y.shape[-1]!=16:raise ValueError("native adapter requires four binary axes")
     shape=y.shape
-    for bit in range(4):
-        stride=1<<bit
-        z=y.reshape(*shape[:-1],16//(2*stride),2,stride)
-        a,b=z.unbind(-2)
-        y=torch.stack((a+b,a-b),dim=-2).reshape(shape)
-    return (y*.25).movedim(-1,axis)
+    z=y.reshape(*shape[:-1],2,2,2,2)
+    return binary_fibre_transform(z,(-1,-2,-3,-4)).reshape(shape).movedim(-1,axis)
 
 def outer_shift(x,mask):
     _check(x)
