@@ -13,7 +13,7 @@ from models.punctured_nine_wave_prior import (SITES,FREQUENCY_PAIRS,
     pair_wave_router_features)
 from models.e8_root_prior import e8_roots,e8_router_invariants
 from scripts.x369_route_geometry384 import lanes,reopen_lanes,metric_chart,metric_reopen
-from models.trialectic_wave_prior import rotate3
+from models.trialectic_wave_prior import rotate3,wave3,unwave3
 
 # Doubled actual E8 roots, four mutually orthogonal A2 planes.
 # Deterministically chosen from original root enumeration.
@@ -191,3 +191,38 @@ def source_consumer_probe(core,x,h):
         output_max_error=float((y-e8_to_native(yy)).abs().max()),
         history_max_error=float((next_h-e8_to_native(hh)).abs().max()),
         full_history_retained=True,learned_group_equivariance_claimed=False)
+
+
+def channel_chart27(sheet,inverse=False):
+    """Three first-Tits sectors, each with actual nine source sites."""
+    if sheet.shape[-2:]!=(3,9):raise ValueError("3x9 first-Tits chart")
+    a=sheet.transpose(-1,-2)
+    a=(unwave3 if inverse else wave3)(a)
+    return a.transpose(-1,-2)
+
+def complete_native(x,mean):
+    """Native 24D block + three independent means -> full 27 slots.
+    Mean is in spatial sector order; the solver uses channel Fourier
+    coordinates internally. No new learned weights or guessed payload.
+    """
+    if x.shape[-1]%24 or mean.shape!=x.shape[:-1]+(x.shape[-1]//24,3,1):
+        raise ValueError("native blocks plus three means each")
+    w=metric_chart(x).reshape(*x.shape[:-1],-1,3,8)
+    B=real_fourier9_basis(device=x.device,dtype=x.dtype)
+    return channel_chart27(w@B.T,inverse=True)+mean
+
+def reopen_native_completed(sheet):
+    if sheet.ndim<3 or sheet.shape[-2:]!=(3,9):raise ValueError("completed first-Tits blocks")
+    mean=sheet.mean(-1,keepdim=True)
+    B=real_fourier9_basis(device=sheet.device,dtype=sheet.dtype)
+    w=channel_chart27(sheet-mean)@B
+    return metric_reopen(w.reshape(*sheet.shape[:-3],-1)),mean
+
+def completed_action(sheet,sector_shift,torus_shift):
+    """Three independent C3 cycles: sector, row, column."""
+    if type(sector_shift) is not int:raise ValueError("sector phase")
+    return full_sheet_translate(sheet.roll(-sector_shift,dims=-2),torus_shift)
+
+def native_action(x,sector_shift,torus_shift):
+    for _ in range(sector_shift%3):x=rotate3(x)
+    return native_translate(x,torus_shift)
