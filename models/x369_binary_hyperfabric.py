@@ -1,0 +1,122 @@
+"""Outer binary 369 hyperfabric on the original sixteen 24D blocks.
+
+DASHI Base369BinaryTernaryRefinement, Subset4 Walsh/inversion and
+IndexedCubeMaskSignExact are the source owners. Classical Boolean Fourier
+(O'Donnell); original Leech-LILA Kornienko. No physical YM identification.
+"""
+from itertools import product
+import torch
+
+def _check(x):
+    if x.ndim<1 or x.shape[-1]!=384:raise ValueError("16 native 24D blocks")
+
+def walsh16(x,axis=-2):
+    """Orthogonal C2^4 Walsh transform, self-inverse. Four butterfly
+    stages; bit i is the original block-index bit i, LSB first.
+    """
+    y=x.movedim(axis,-1)
+    if y.shape[-1]!=16:raise ValueError("four binary axes")
+    shape=y.shape
+    for bit in range(4):
+        stride=1<<bit
+        z=y.reshape(*shape[:-1],16//(2*stride),2,stride)
+        a,b=z.unbind(-2)
+        y=torch.stack((a+b,a-b),dim=-2).reshape(shape)
+    return (y*.25).movedim(-1,axis)
+
+def outer_shift(x,mask):
+    _check(x)
+    if type(mask) is not int or not 0<=mask<16:raise ValueError("binary translation")
+    return x.reshape(*x.shape[:-1],16,24)[...,[i^mask for i in range(16)],:].reshape(x.shape)
+
+def face_vertices(face):
+    """Signed trit FACE address: -1/1 fixed endpoints, 0 free axis.
+    Face zero is not a scalar-zero amplitude or an absent block.
+    """
+    if len(face)!=4 or any(type(v) is not int or v not in (-1,0,1) for v in face):
+        raise ValueError("four signed face coordinates")
+    return tuple(i for i in range(16) if all(v==0 or (1 if i&(1<<k) else -1)==v
+                                              for k,v in enumerate(face)))
+
+def face_split(x,face):
+    _check(x);inside=face_vertices(face);outside=tuple(i for i in range(16) if i not in inside)
+    z=x.reshape(*x.shape[:-1],16,24)
+    return z[...,list(inside),:],z[...,list(outside),:]
+
+def face_reopen(inside,outside,face):
+    a=face_vertices(face);b=tuple(i for i in range(16) if i not in a)
+    if inside.shape[-2:]!=(len(a),24) or outside.shape[-2:]!=(len(b),24) or inside.shape[:-2]!=outside.shape[:-2]:
+        raise ValueError("complete face and complement required")
+    z=torch.cat((inside,outside),dim=-2)
+    order=sorted(range(16),key=lambda i:(a+b)[i])
+    return z[...,order,:].reshape(*z.shape[:-2],384)
+
+def face_children(face,axis):
+    face_vertices(face)
+    if type(axis) is not int or not 0<=axis<4 or face[axis]!=0:raise ValueError("refine free axis")
+    return tuple(face[:axis]+(v,)+face[axis+1:] for v in (-1,1))
+
+def hyper_chart(x):
+    from scripts.x369_route_geometry384 import metric_chart
+    _check(x)
+    z=metric_chart(x).reshape(*x.shape[:-1],16,24)
+    return walsh16(z).reshape(x.shape)
+
+def hyper_reopen(z):
+    from scripts.x369_route_geometry384 import metric_reopen
+    _check(z)
+    return metric_reopen(walsh16(z.reshape(*z.shape[:-1],16,24)).reshape(z.shape))
+
+def degree_energy(z):
+    _check(z);v=z.reshape(*z.shape[:-1],16,24)
+    return [float(v[...,[i for i in range(16) if i.bit_count()==k],:].square().sum())
+            for k in range(5)]
+
+def edge_energy(x):
+    """Sum once over each of the original 32 undirected edges."""
+    _check(x);z=x.reshape(*x.shape[:-1],16,24)
+    return sum((z[...,i,:]-z[...,i^(1<<k),:]).square().sum()
+               for k in range(4) for i in range(16) if not i&(1<<k))
+
+def mixed_action(x,mask,sector,shift):
+    from models.x369_completed_torus_e8 import native_action
+    return native_action(outer_shift(x,mask),sector,shift)
+
+def complete(x,mean):
+    from models.x369_completed_torus_e8 import complete_native
+    _check(x)
+    return complete_native(x,mean)
+
+def completed_action(sheet,mask,sector,shift):
+    from models.x369_completed_torus_e8 import completed_action as inner
+    if sheet.shape[-3:]!=(16,3,9) or type(mask) is not int or not 0<=mask<16:
+        raise ValueError("completed 16x27")
+    return inner(sheet[...,[i^mask for i in range(16)],:,:],sector,shift)
+
+def invariant_features(x,h):
+    """Actual relative consumer for simultaneous outer XOR and inner
+    row/column translation. The retained lane chart is channel-Fourier;
+    no sector-C3 invariance claimed for individual output coordinates.
+    Do not substitute these invariants for the complete expert payload.
+    """
+    from models.punctured_nine_wave_prior import pair_wave_router_features
+    if x.shape!=h.shape:raise ValueError("paired source")
+    return pair_wave_router_features(hyper_chart(x),hyper_chart(h),compact=True)
+
+def e8_features(x,h):
+    from models.x369_completed_torus_e8 import to_e8
+    from models.e8_root_prior import e8_router_invariants
+    if x.shape!=h.shape:raise ValueError("paired source")
+    def e(v):return to_e8(hyper_chart(v).reshape(*v.shape[:-1],16,3,8)).reshape(v.shape)
+    return e8_router_invariants(e(x),e(h))
+
+def gram_cross_degree(design,weights):
+    """Receipt of discarded-coupling cost IF a degree quotient were used.
+    Never assume a sampled Fisher is translation invariant or diagonal.
+    """
+    _check(design)
+    if design.ndim!=2 or weights.shape!=(design.shape[0],):raise ValueError("design")
+    z=hyper_chart(design).reshape(-1,16,24)
+    parts=[z[:,[i for i in range(16) if i.bit_count()==k],:].reshape(z.shape[0],-1)
+           for k in range(5)]
+    return [[float((a.T@(weights[:,None]*b)).square().sum()) for b in parts] for a in parts]
