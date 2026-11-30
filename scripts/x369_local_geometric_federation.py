@@ -24,6 +24,7 @@ class Partition:
         if len(owners)<2 or any(not g for g in owners) or sorted(flat)!=list(range(source.num_experts)):
             raise ValueError("complete unique expert ownership")
         self.source=source;self.map={};self.workers=[];self.calls=[0]*len(owners)
+        self.expert_calls=[0]*source.num_experts
         self.device=device
         for i,g in enumerate(owners):
             m=copy.deepcopy(source).eval()
@@ -54,7 +55,7 @@ class Partition:
             y=y[:,0].to(x.device);h1=h1[:,0].to(x.device);s=s[:,0].to(x.device)
             result=result.index_add(0,rows,y*w[rows,slots,None])
             new[rows,e]=h1;signs[rows,slots]=s
-            self.calls[i]+=len(rows)
+            self.calls[i]+=len(rows);self.expert_calls[e]+=len(rows)
         return result,new,ids,signs,w
 
 @contextmanager
@@ -127,3 +128,57 @@ def compare(model,ids,owners,device,refinement=None,**kwargs):
         calls_by_layer=[p.calls for p in parts],owner_groups=owners,
         refinement=round_result,physical_devices=1,independent_processes=False,network_measured=False,
         same_card_speedup_causally_established=False)
+
+
+@torch.no_grad()
+def owned_step(model,problem,part,layer,step,sigma):
+    """One actual owner-local coordinate update with source replay admission.
+    Source/worker share a frozen revision except the proposed owned tensor.
+    No remote reverse graph, no averaging incomparable histories.
+    Same-process local transaction; durable RPC remains a separate weld.
+    """
+    from scripts.x369_geometric_learning import prefix_state,suffix,direction
+    if (model.training or part.source is not model.blocks[layer].moe or
+            step<1 or sigma<=0):raise ValueError("owner step boundary")
+    h=prefix_state(model,problem,layer)
+    base,ce,n=suffix(model,problem,layer,h)
+    part.expert_calls=[0]*part.source.num_experts
+    with attach([part]):remote_base,_,_=suffix(model,problem,layer,h)
+    active=[e for e,v in enumerate(part.expert_calls) if v>0]
+    if not active:raise ValueError("no actual owner work")
+    # Pick actual active expert; deterministic absolute step, not dev scores.
+    e=active[(step-1)%len(active)];worker=part.workers[part.map[e]]
+    source_params=dict(part.source.named_parameters())
+    params=[(name,p) for name,p in worker.named_parameters()
+        if name in source_params and source_params[name].requires_grad and p.ndim in (1,2)
+        and (name.startswith(f"experts.{e}.") or name.startswith(f"transitions.{e}."))]
+    if not params:raise ValueError("no eligible owned coordinate")
+    name,p=params[(step-1)//len(active)%len(params)];src=source_params[name]
+    if not torch.equal(p,src):raise ValueError("stale owner tensor")
+    old=p.clone();u=direction(p,(step-1)//max(1,len(active)*len(params)))
+    best=float(remote_base);sign=0
+    try:
+        for s in (-1,1):
+            p.copy_(old+s*sigma*u)
+            with attach([part]):v,_,_=suffix(model,problem,layer,h)
+            if bool(torch.isfinite(v)) and float(v)<best:best=float(v);sign=s
+    finally:p.copy_(old)
+    accepted=False;after,after_ce=base,ce
+    if sign:
+        try:
+            src.copy_(old+sign*sigma*u)
+            after,after_ce,_=suffix(model,problem,layer,h)
+            accepted=bool(torch.isfinite(after) and after<base)
+        finally:
+            if accepted:p.copy_(src)
+            else:src.copy_(old);p.copy_(old)
+    if not accepted:after,after_ce=base,ce
+    if not torch.equal(p,src):raise AssertionError("owner/source revision not joined")
+    return dict(train_ce_before=float(ce),train_ce_after=float(after_ce),
+        objective_before=float(base),objective_after=float(after),target_tokens=n,
+        layer=layer,parameter=name,expert=e,owner=part.map[e],active_experts=active,
+        accepted_sign=sign if accepted else 0,worker_proposal_accepted=accepted,
+        local_partition_objective_delta=float(remote_base-base),
+        source_replay_admitted=accepted,backward_calls=0,full_gradient_claimed=False,
+        prefix_blocks=layer,suffix_blocks=(5 if sign else 4)*(len(model.blocks)-layer),
+        durable_rpc_commit=False)
