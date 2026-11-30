@@ -58,8 +58,12 @@ class LeechConfig:
     moe_late_history_cap: float | None = None
     moe_even_layer0_scale: float = 1.0
     moe_even_layer1_scale: float = 1.0
+    # Optional additive geometric router; legacy checkpoint default off.
+    moe_hyperfabric_residual: str | None = None
 
     def __post_init__(self) -> None:
+        if self.moe_hyperfabric_residual not in (None,"pair","e8") or (self.moe_hyperfabric_residual is not None and (self.d_model!=384 or self.moe_route_geometry!="c2_c3_residual" or self.moe_shared_e8_history or self.moe_experts<2)):
+            raise ValueError("hyperfabric residual requires independent native384 C3")
         assert self.d_model % self.n_heads == 0
         head_dim = self.d_model // self.n_heads
         assert head_dim % 24 == 0, "head_dim должен быть кратен 24"
@@ -188,7 +192,8 @@ class LeechBlock(nn.Module):
                     cfg.d_model, cfg.moe_experts, cfg.moe_top_k,
                     cfg.moe_expert_width,
                     route_geometry=getattr(cfg, "moe_route_geometry", "raw"),
-                    transition_rank=getattr(cfg, "moe_transition_rank", None))
+                    transition_rank=getattr(cfg, "moe_transition_rank", None),
+                    hyperfabric_residual=cfg.moe_hyperfabric_residual)
         self.even_student = None
         self.quality_gate = None
         self.last_local_distillation_loss = None
