@@ -155,3 +155,39 @@ def audit(device="cpu",dtype=torch.float64):
     return dict(errors=errors,counts=counts,actual_model_equivariance=False,
         root_system_action=True,zero_frequency_modes=48,nonconstant_dimensions=384,
         completed_dimensions=432)
+
+
+def transported_score(features,weight):
+    """Conjugate existing learned linear score, not an invariant score
+    under changing features alone. Native Euclidean metric chart is
+    orthogonal, so transform both covector and vector by the same Q.
+    """
+    if features.shape[-1]!=weight.shape[-1]:raise ValueError("score width")
+    f=native_to_e8(features).reshape(features.shape)
+    w=native_to_e8(weight).reshape(weight.shape)
+    return torch.nn.functional.linear(f,w)
+
+@torch.no_grad()
+def transported_source_step(core,x_e8,h_e8):
+    """Full actual learned selected-history consumer in new coordinates.
+    Reopen source activations/histories, use the original executor
+    (including sign, topk, weights), and transport output and next
+    histories. No quotient is substituted for expert payload.
+    Coordinate conjugacy is not learned equivariance under a group.
+    """
+    if core.training:raise ValueError("frozen source consumer")
+    x=e8_to_native(x_e8);h=e8_to_native(h_e8)
+    y,next_h,ids,signs,w=core.step(x,h,train_sign=False)
+    return native_to_e8(y),native_to_e8(next_h),ids,signs,w
+
+@torch.no_grad()
+def source_consumer_probe(core,x,h):
+    """Observed native replay for actual learned source consumer."""
+    if core.training:raise ValueError("eval source")
+    y,next_h,ids,signs,w=core.step(x,h,train_sign=False)
+    yy,hh,ii,ss,ww=transported_source_step(core,native_to_e8(x),native_to_e8(h))
+    return dict(ordered_ids_equal=torch.equal(ids,ii),signs_equal=torch.equal(signs,ss),
+        mixture_max_error=float((w-ww).abs().max()),
+        output_max_error=float((y-e8_to_native(yy)).abs().max()),
+        history_max_error=float((next_h-e8_to_native(hh)).abs().max()),
+        full_history_retained=True,learned_group_equivariance_claimed=False)
