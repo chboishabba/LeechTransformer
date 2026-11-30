@@ -1,0 +1,197 @@
+"""P0 integrated C3 warm learner: AR/block objective, geometric/no-AD or
+AdamW control, native inference and local expert federation.
+
+Use a NEW registration and output directory. Old accepted AR runs are
+never rewritten. Original Leech-LILA Kornienko, DASHI extensions.
+"""
+import argparse,dataclasses,json,math,time
+from pathlib import Path
+import numpy as np
+import torch
+from scripts.x369_p0_active import load_model,initialise,admission,validate_data,generate as ar_generate
+from scripts.x369_corpus_admission import require,strict_json
+from scripts.x369_source_acceptance import source_identity,model_digest
+from scripts.gfx803_moe_gpu_gate import file_sha256
+from scripts.train_lila_dense_gpu_smoke import (assert_gpu,deterministic_indices,atomic_torch,
+    to_cpu_tree,_optimizer_state_compatible,_capture_rng,_restore_rng)
+from scripts.x369_p0_learner import run_lock
+from scripts.run_x369_ordered_campaign import exclusive_json
+from models.x369_fair_c3_residual import clone_c2_with_zero_c3_residual
+from scripts.x369_geometric_learning import task,forward,geometric_step,refine,kwargs,block_mask
+
+ROOT=Path(__file__).resolve().parents[1]
+SCHEMA="x369.geometric-p0.v1"
+
+@torch.no_grad()
+def transplant(donor,geometry,probe,device):
+    if donor.cfg.moe_route_geometry==geometry:return donor,dict(transplant=False)
+    require(donor.cfg.moe_route_geometry=="c2_invariant" and geometry=="c2_c3_residual",
+            "only original C2 -> coherent C3 exact transplant; other changes require a separate weld")
+    new=clone_c2_with_zero_c3_residual(donor,geometry).eval()
+    def observe(m):
+        m.to(device)
+        try:
+            q=m(probe.to(device),return_expert_histories=True,**kwargs(m))
+            return [q[0].cpu(),q[1].cpu()]+[x.cpu() for x in q[4]]
+        finally:m.to("cpu")
+    a=observe(donor);b=observe(new)
+    require(len(a)==len(b) and all(torch.equal(x,y) for x,y in zip(a,b)),
+            "native initial C3 same-function probe failed")
+    return new,dict(transplant=True,exact_probe=True,probe_shape=list(probe.shape),
+        learned_c3_residual_at_initialisation=False)
+
+def chain(root,reg):
+    prev=0;last=None;gap=False
+    for t in reg["schedule"]:
+        cp=root/f"step_{t:06d}.pt";rp=root/f"receipt_{t:06d}.json"
+        if not rp.exists():
+            require(not cp.exists(),"orphan checkpoint: preserve and inspect")
+            gap=True;continue
+        require(not gap and cp.exists(),"noncontiguous checkpoint chain")
+        q=strict_json(rp.read_bytes())
+        require(q["registration_sha256"]==file_sha256(root/"registration.json") and
+            q["start_step"]==prev and q["step"]==t and q["checkpoint_sha256"]==file_sha256(cp)
+            and (last is None or q["before_model_sha256"]==last["model_sha256"])
+            and (last is None or q["trace"][:prev]==last["trace"]),
+            "chain identity")
+        prev=t;last=q
+    return prev,last
+
+def problem(ids,reg,seed):
+    s=reg["spec"];return task(ids,reg["objective"],reg["prefix"],seed,reg["rounds"])
+
+@torch.no_grad()
+def evaluate(model,dev,reg,device):
+    total=0;sum_ce=0.
+    for i in range(len(dev)):
+        ids=torch.as_tensor(dev[i:i+1].copy(),device=device,dtype=torch.long)
+        _,ce,n=forward(model,problem(ids,reg,reg["spec"]["seed"]+1000003+i))
+        total+=n;sum_ce+=float(ce)*n
+    return dict(target_tokens=total,ce_nats=sum_ce/total,
+        perplexity=math.exp(sum_ce/total) if reg["objective"]=="ar" else None,
+        masked_token_exp_ce=math.exp(sum_ce/total) if reg["objective"]=="block" else None,
+        same_corruption_schedule=True)
+
+def main_run(a):
+    spec=a.spec.resolve();s=strict_json(spec.read_bytes());assets=admission(s,spec.parent)
+    require(s["initialization"]=="warm" and s.get("train_scope","all_active")=="all_active",
+            "warm all-active source; explicit new registration")
+    require(s["mode"] in ("student","deployed"),"active source mode")
+    src=source_identity(ROOT,s["source_head"]);gpu=assert_gpu();gpu["torch"]=str(gpu["torch"])
+    require(str(gpu["architecture"]).startswith("gfx803"),"native gfx803")
+    donor=load_model(assets["teacher"],assets.get("config"))
+    require(donor.cfg.moe_guarded_ffn==(s["mode"]=="student"),
+            "strict student-only guarded or teacher-free deployed source")
+    tr,dev,tok=validate_data(donor,assets,s)
+    require(a.rounds>=1 and a.sigma>0 and math.isfinite(a.sigma)
+            and (a.objective=="ar" or 0<=a.prefix<tr.shape[1]),"objective budget")
+    probe=torch.as_tensor(tr[:1,:min(8,tr.shape[1])].copy(),dtype=torch.long)
+    model,transfer=transplant(donor,a.geometry,probe,"cuda:0");del donor
+    model,mode=initialise(model,s);model.eval()
+    require(model.cfg.moe_route_geometry=="c2_c3_residual","coherent C3 deployment lane")
+    reg=dict(schema=SCHEMA,spec=s,source=src,runtime=gpu,objective=a.objective,
+        method=a.method,prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,geometry=a.geometry,
+        initial_model_sha256=model_digest(model),transfer=transfer,execution=mode,
+        trainable=[n for n,p in model.named_parameters() if p.requires_grad],
+        schedule=list(range(s["chunk_steps"],s["steps"],s["chunk_steps"]))+[s["steps"]],
+        objective_includes_resonance=s["lambda_geo"]>0,dropout_and_ste_disabled=True,
+        original_optimizer_resume=False,release_admitted=False)
+    d=a.output.resolve();mp=d/"registration.json"
+    if mp.exists():require(strict_json(mp.read_bytes())==reg,"registration changed")
+    else:
+        require(a.action in ("train","eval") and (not d.exists() or not any(d.iterdir())),
+                "register new run with train/eval")
+        d.mkdir(parents=True,exist_ok=True);exclusive_json(mp,reg)
+    step,last=chain(d,reg)
+    saved=None
+    if step:
+        saved=torch.load(d/f"step_{step:06d}.pt",map_location="cpu",weights_only=True)
+        require(saved["registration_sha256"]==file_sha256(mp) and saved["step"]==step
+            and saved["trace"]==last["trace"] and saved["config"]==dataclasses.asdict(model.cfg),
+            "resume payload")
+        model.load_state_dict(saved["model_state_dict"],strict=True)
+        require(model_digest(model)==last["model_sha256"],"resume model")
+    if a.action=="federation":
+        from scripts.x369_local_geometric_federation import compare
+        groups=[list(range(i,model.cfg.moe_experts,a.workers)) for i in range(a.workers)]
+        require(2<=a.workers<=model.cfg.moe_experts,"worker count")
+        ids=torch.as_tensor(dev[:1,:min(8,dev.shape[1])].copy(),dtype=torch.long)
+        if a.objective=="block":
+            x,_,attn,mask=task(ids,"block",min(a.prefix,ids.shape[1]-1),s["seed"],a.rounds)
+            result=compare(model,x,groups,"cuda:0",attention_mask=attn.cuda(),denoise_mask=mask.cuda(),**kwargs(model))
+        else:result=compare(model,ids,groups,"cuda:0",**kwargs(model))
+        result.update(step=step,registration_sha256=file_sha256(mp),release_admitted=False)
+        exclusive_json(d/f"federation_{step:06d}_{a.workers}.json",result)
+        print(json.dumps(result,allow_nan=False));return
+    model.to("cuda:0")
+    if a.action=="train":
+        if step==s["steps"]:print(json.dumps(dict(status="complete",step=step)));return
+        opt=None
+        if a.method=="adamw":
+            opt=torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],lr=s["learning_rate"])
+            if saved:_optimizer_state_compatible(opt,saved["optimizer_state_dict"]);_restore_rng(saved["rng_state"])
+        elif saved:require(saved["optimizer_state_dict"] is None,"unexpected reverse optimizer state")
+        end=next(t for t in reg["schedule"] if t>step);trace=[] if last is None else list(last["trace"])
+        before=model_digest(model);torch.cuda.reset_peak_memory_stats()
+        for t in range(step+1,end+1):
+            rows=deterministic_indices(len(tr),s["batch"],t,s["seed"])
+            ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
+            pr=problem(ids,reg,s["seed"]+t)
+            torch.cuda.synchronize();tic=time.perf_counter()
+            if opt is None:
+                q=geometric_step(model,pr,t,s["learning_rate"],a.sigma)
+            else:
+                opt.zero_grad(set_to_none=True);v,ce,n=forward(model,pr)
+                require(bool(torch.isfinite(v)),"nonfinite objective");v.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(),s["grad_clip"],error_if_nonfinite=True)
+                opt.step()
+                q=dict(train_ce_before=float(ce.detach()),target_tokens=n,backward_calls=1)
+            torch.cuda.synchronize();secs=time.perf_counter()-tic
+            require(all(bool(torch.isfinite(p).all()) for p in model.parameters()),"nonfinite model")
+            q.update(step=t,row_indices=rows,seconds=secs,tokens_per_second=q["target_tokens"]/max(secs,1e-12),
+                peak_bytes=torch.cuda.max_memory_allocated())
+            trace.append(q);print(json.dumps(q,allow_nan=False),flush=True)
+        require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
+        h=model_digest(model);cp=d/f"step_{end:06d}.pt"
+        require(not cp.exists(),"checkpoint exists")
+        atomic_torch(cp,dict(model_state_dict=to_cpu_tree(model.state_dict()),config=dataclasses.asdict(model.cfg),
+            registration_sha256=file_sha256(mp),step=end,trace=trace,
+            optimizer_state_dict=None if opt is None else to_cpu_tree(opt.state_dict()),rng_state=_capture_rng()))
+        reopened=load_model(cp)
+        require(model_digest(reopened)==h,"saved model reopen")
+        exclusive_json(d/f"receipt_{end:06d}.json",dict(registration_sha256=file_sha256(mp),
+            start_step=step,step=end,trace=trace,model_sha256=h,before_model_sha256=before,
+            checkpoint_sha256=file_sha256(cp),release_admitted=False))
+    elif a.action=="eval":
+        q=evaluate(model,dev,reg,"cuda:0");q.update(step=step,model_sha256=model_digest(model),
+            registration_sha256=file_sha256(mp),release_admitted=False)
+        out=d/f"dev_{step:06d}.json"
+        if out.exists():require(strict_json(out.read_bytes())==q,"eval changed")
+        else:exclusive_json(out,q)
+        print(json.dumps(q,allow_nan=False))
+    elif a.action=="generate":
+        require(a.prompt is not None and 0<a.max_tokens<model.cfg.block_size,"generation budget")
+        if a.objective=="ar":q=ar_generate(model,tok,a.prompt,a.max_tokens,kwargs(model),"cuda:0")
+        else:
+            ids=list(tok.encode(a.prompt)) or [tok.bos_id()]
+            require(all(0<=v<model.cfg.vocab_size for v in ids),"prompt tokens")
+            ids=ids[-(model.cfg.block_size-a.max_tokens):]
+            x=torch.tensor([ids],device="cuda:0",dtype=torch.long)
+            y,trace=refine(model,x,a.max_tokens,a.rounds)
+            q=dict(ids=y[0].tolist(),text=tok.decode(y[0].tolist()),refinement=trace)
+        print(json.dumps(q,ensure_ascii=False))
+    else:print(json.dumps(dict(step=step,target=s["steps"],trace=[] if last is None else last["trace"])))
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("action",choices=("train","eval","generate","status","federation"))
+    p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
+    p.add_argument("--objective",choices=("ar","block"),default="ar")
+    p.add_argument("--method",choices=("geometric","adamw"),default="geometric")
+    p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
+    p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
+    p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=8)
+    a=p.parse_args()
+    with run_lock(a.output.resolve()):main_run(a)
+if __name__=="__main__":main()
