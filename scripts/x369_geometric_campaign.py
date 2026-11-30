@@ -14,6 +14,7 @@ from scripts.x369_source_acceptance import source_identity
 from scripts.run_x369_ordered_campaign import exclusive_json
 ROOT=Path(__file__).resolve().parents[1]
 ARMS=("ar_geometric","ar_adamw","block_geometric","block_adamw")
+OPTIONAL_ARMS=("ar_federated","block_federated")
 
 def prepare(a):
     """Rebind an explicitly prepared old-source warm spec, not an old run.
@@ -51,7 +52,8 @@ def invoke(a,arm,action,*extra):
     cmd=[sys.executable,"-m","scripts.x369_geometric_p0",action,
         "--spec",str(a.spec.resolve()),"--output",str((a.output/arm).resolve()),
         "--objective",objective,"--method",method,"--prefix",str(a.prefix),
-        "--rounds",str(a.rounds),"--sigma",str(a.sigma),"--eval-rows",str(a.eval_rows),*extra]
+        "--rounds",str(a.rounds),"--sigma",str(a.sigma),"--eval-rows",str(a.eval_rows),
+        "--workers",str(a.workers),*extra]
     subprocess.run(cmd,cwd=ROOT,check=True,timeout=a.timeout)
 
 def advance(a):
@@ -65,7 +67,7 @@ def advance(a):
     require(n>0,"empty development")
     reg=dict(schema="x369.geometric-campaign.v1",spec_sha256=sha(a.spec),
         source_head=s["source_head"],arms=list(selected),schedule=schedule,milestones=milestones,
-        prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,eval_rows=a.eval_rows,
+        prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,eval_rows=a.eval_rows,workers=a.workers,
         comparison="same AR domain and same masked domain separately",
         heldout_selection=False,release_admitted=False)
     def progress(arm):
@@ -114,9 +116,10 @@ def main():
     z.add_argument("--chunk-steps",type=int,default=1)
     z=sub.add_parser("advance")
     for k in ("spec","output"):z.add_argument("--"+k,type=Path,required=True)
-    z.add_argument("--arm",action="append",choices=ARMS)
+    z.add_argument("--arm",action="append",choices=ARMS+OPTIONAL_ARMS)
     z.add_argument("--prefix",type=int,default=32);z.add_argument("--rounds",type=int,default=4)
     z.add_argument("--sigma",type=float,default=.001);z.add_argument("--eval-rows",type=int,default=4)
+    z.add_argument("--workers",type=int,default=2)
     z.add_argument("--chunks",type=int,default=1);z.add_argument("--every",type=int,default=5)
     z.add_argument("--timeout",type=float,default=90)
     a=p.parse_args();(prepare if a.action=="prepare" else advance)(a)
