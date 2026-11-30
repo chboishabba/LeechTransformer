@@ -181,7 +181,7 @@ def main():
     for k in ("spec","old-checkout","output"):z.add_argument("--"+k,type=Path,required=True)
     z.add_argument("--source-head",required=True);z.add_argument("--steps",type=int,default=20)
     z.add_argument("--chunk-steps",type=int,default=1)
-    z.add_argument("--route-metric",choices=("source_euclidean","fisher384"))
+    z.add_argument("--route-metric",choices=("source_euclidean","fisher384","fisher_hyperfabric"))
     z=sub.add_parser("extend")
     for k in ("spec","old-checkout","parent-run","output"):z.add_argument("--"+k,type=Path,required=True)
     z.add_argument("--parent-step",type=int,required=True);z.add_argument("--source-head",required=True)
