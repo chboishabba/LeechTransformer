@@ -103,12 +103,17 @@ class LeechAttention(nn.Module):
         x: torch.Tensor,
         past_kv: tuple[torch.Tensor, torch.Tensor] | None = None,
         use_cache: bool = False,
+        attention_mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | None]:
         """
         Если use_cache=True, возвращает (out, present_kv).
         past_kv/present_kv: (k, v) в форме [B, H, T, head_dim].
         """
         B, T, _ = x.shape
+        if attention_mask is not None and (use_cache or past_kv is not None or
+                attention_mask.shape != (T,T) or attention_mask.dtype != torch.bool or
+                attention_mask.device != x.device or not bool(attention_mask.any(-1).all())):
+            raise ValueError("explicit block mask requires noncached square boolean attention")
         qkv = self.qkv(x).reshape(B, T, 3, self.n_heads, self.head_dim)
         qkv = qkv.permute(2, 0, 3, 1, 4)
         q, k, v = qkv.unbind(0)  # [B,H,T,hd]
@@ -141,7 +146,8 @@ class LeechAttention(nn.Module):
         else:
             present = None
             scores = (q @ k.transpose(-2, -1)) * self.scale
-            scores = scores.masked_fill(self.causal_mask[:, :, :T, :T] == 0, float("-inf"))
+            mask = self.causal_mask[:, :, :T, :T] != 0 if attention_mask is None else attention_mask
+            scores = scores.masked_fill(~mask, float("-inf"))
 
         attn = F.softmax(scores, dim=-1)
         attn = self.dropout(attn)
@@ -207,6 +213,7 @@ class LeechBlock(nn.Module):
         return_expert_history: bool = False,
         student_only: bool = False,
         dense_only_skip_unused_moe: bool = False,
+        attention_mask: torch.Tensor | None = None,
     ):
         # A separate end-to-end rollout trains every student layer even
         # when its quality-admission gate is still zero. This bypasses the
@@ -217,7 +224,8 @@ class LeechBlock(nn.Module):
                 student_only or self.quality_gate is None or
                 float(self.quality_gate.detach()) != 0.):
             raise ValueError("skip-unused-MoE requires zero-gate dense fallback")
-        attn_out, present = self.attn(self.ln1(x), past_kv=past_kv, use_cache=use_cache)
+        attn_out, present = self.attn(self.ln1(x), past_kv=past_kv, use_cache=use_cache,
+                                      attention_mask=attention_mask)
         x = x + attn_out
         normalized = self.ln2(x)
         if self.moe is None:
@@ -400,6 +408,8 @@ class LeechGPT(nn.Module):
         return_expert_histories: bool = False,
         student_only: bool = False,
         student_only_layers: tuple[int, ...] | None = None,
+        attention_mask: torch.Tensor | None = None,
+        denoise_mask: torch.Tensor | None = None,
     ) -> tuple[
         torch.Tensor,
         torch.Tensor,
@@ -415,6 +425,13 @@ class LeechGPT(nn.Module):
                 raise ValueError("student_only_layers needs unique valid layers and student_only=True")
         b, t = idx.size()
         assert t <= self.cfg.block_size
+        if attention_mask is not None or denoise_mask is not None:
+            if (use_cache or past_key_values is not None or past_expert_histories is not None or
+                    targets is not None or use_resonator or student_only_layers is not None):
+                raise ValueError("block refinement uses fresh histories and external masked objective")
+            if denoise_mask is not None and (denoise_mask.shape!=idx.shape or
+                    denoise_mask.dtype!=torch.bool or denoise_mask.device!=idx.device):
+                raise ValueError("denoise mask shape/device")
 
         if use_cache:
             past_len = 0
@@ -427,7 +444,9 @@ class LeechGPT(nn.Module):
                 )
             x = self.tok_emb(idx) + self.pos_emb[:, past_len : past_len + t, :]
         else:
-            x = self.tok_emb(idx) + self.pos_emb[:, :t, :]
+            emb = self.tok_emb(idx)
+            if denoise_mask is not None:emb = emb.masked_fill(denoise_mask[...,None],0.)
+            x = emb + self.pos_emb[:, :t, :]
 
         moe_enabled = getattr(self.cfg, "moe_experts", 0) >= 2
         if moe_enabled and use_cache and past_key_values is not None and past_expert_histories is None:
@@ -443,7 +462,7 @@ class LeechGPT(nn.Module):
             if moe_enabled:
                 prior_history = None if past_expert_histories is None else past_expert_histories[i]
                 x, present, updated_history = block(
-                    x, past_kv=pkv, use_cache=use_cache,
+                    x, past_kv=pkv, use_cache=use_cache,attention_mask=attention_mask,
                     expert_history=prior_history, return_expert_history=True,
                     student_only=(student_only and
                         (student_only_layers is None or i in student_only_layers)),
@@ -456,7 +475,7 @@ class LeechGPT(nn.Module):
                         float(block.quality_gate.detach()) == 0.))
                 new_expert_histories.append(updated_history)
             else:
-                x, present = block(x, past_kv=pkv, use_cache=use_cache)
+                x, present = block(x, past_kv=pkv, use_cache=use_cache,attention_mask=attention_mask)
             if use_cache:
                 assert present is not None
                 new_past.append(present)
