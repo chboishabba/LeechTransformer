@@ -249,7 +249,7 @@ def route_boundary(model,problem,boundary):
     return base,residual,None if not even else b.even_output_scale*even[0]
 
 @torch.no_grad()
-def route_reweight(model,problem,context):
+def route_reweight(model,problem,context,score_cache=None):
     """Retain all invariant final-block work. Source routes and exact
     expert-ID accumulation order are recomputed; a changed cell refuses.
     Incoming histories stay fixed by induction on prefix sites and by
@@ -260,8 +260,16 @@ def route_reweight(model,problem,context):
     B,T,D=residual.shape;p=T if prefix is None else prefix
     if len(base[5])!=p+int(p<T):raise ValueError("route site count")
     outputs=[];records=[]
-    for ids0,h,h1,_,values,phi,x,signs in base[5]:
-        ids,w=m.select_source_experts(x,h)
+    if score_cache is not None and len(score_cache)!=len(base[5]):
+        raise ValueError("retained score cache site count")
+    for i,(ids0,h,h1,_,values,phi,x,signs) in enumerate(base[5]):
+        if score_cache is None:ids,w=m.select_source_experts(x,h)
+        else:
+            if hasattr(m,"_retained_hyperfabric_features"):
+                raise ValueError("nested hyperfabric score cache")
+            m._retained_hyperfabric_features=(x,h,score_cache[i])
+            try:ids,w=m.select_source_experts(x,h)
+            finally:delattr(m,"_retained_hyperfabric_features")
         if not torch.equal(ids,ids0):raise RouteCellChanged("ordered route IDs")
         result=x.new_zeros(x.shape)
         for e in range(m.num_experts):
