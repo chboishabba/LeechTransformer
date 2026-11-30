@@ -41,6 +41,7 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
     new=dict(s,source_head=a.source_head,steps=a.steps,chunk_steps=a.chunk_steps)
     require(type(a.steps) is int and a.steps>=a.chunk_steps>0,"budget")
     if a.route_metric is not None:new["route_metric"]=a.route_metric
+    if a.hyperfabric_residual is not None:new["hyperfabric_residual"]=a.hyperfabric_residual
     for k,p in assets.items():new[k]=dict(s[k],path=p)
     a.output.mkdir(mode=0o700,parents=True,exist_ok=False)
     exclusive_json(a.output/"spec.json",new)
@@ -182,6 +183,7 @@ def main():
     z.add_argument("--source-head",required=True);z.add_argument("--steps",type=int,default=20)
     z.add_argument("--chunk-steps",type=int,default=1)
     z.add_argument("--route-metric",choices=("source_euclidean","fisher384","fisher_hyperfabric"))
+    z.add_argument("--hyperfabric-residual",choices=("pair","e8"))
     z=sub.add_parser("extend")
     for k in ("spec","old-checkout","parent-run","output"):z.add_argument("--"+k,type=Path,required=True)
     z.add_argument("--parent-step",type=int,required=True);z.add_argument("--source-head",required=True)
