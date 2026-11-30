@@ -40,8 +40,16 @@ def transplant(donor,geometry,probe,device):
     return new,dict(transplant=True,exact_probe=True,probe_shape=list(probe.shape),
         learned_c3_residual_at_initialisation=False)
 
+def segment_start(reg):
+    return reg.get("continuation",{}).get("step",0)
+
+def segment_schedule(start,stop,chunk):
+    require(type(start) is int and type(stop) is int and type(chunk) is int
+            and 0<=start<stop and chunk>0,"segment horizon")
+    return list(range(start+chunk,stop,chunk))+[stop]
+
 def chain(root,reg):
-    prev=0;last=None;gap=False
+    prev=segment_start(reg);last=None;gap=False
     for t in reg["schedule"]:
         cp=root/f"step_{t:06d}.pt";rp=root/f"receipt_{t:06d}.json"
         if not rp.exists():
@@ -56,6 +64,55 @@ def chain(root,reg):
             "chain identity")
         prev=t;last=q
     return prev,last
+
+def continuation(s,src,gpu,mode,model,args):
+    """Immutable parent handoff; only orchestration files may change.
+    Retain absolute cursor, deterministic corruption/coordinate schedule,
+    RNG and (where present) optimizer state. No changed corpus or update
+    rule may be labelled same-rule continuation.
+    """
+    link=s.get("continuation")
+    if link is None:return None,None
+    parent=Path(link["run"]).resolve(strict=True)
+    mp=parent/"registration.json"
+    require(file_sha256(mp)==link["registration_sha256"],"parent registration digest")
+    old=strict_json(mp.read_bytes());t=link["step"]
+    require(type(t) is int and t in old["schedule"] and t<s["steps"],"parent cursor")
+    rp=parent/f"receipt_{t:06d}.json";cp=parent/f"step_{t:06d}.pt"
+    require(file_sha256(rp)==link["receipt_sha256"] and file_sha256(cp)==s["teacher"]["sha256"],
+            "parent committed bytes")
+    end,_=chain(parent,old);require(t<=end,"parent chain")
+    q=strict_json(rp.read_bytes())
+    require(q["checkpoint_sha256"]==s["teacher"]["sha256"] and
+            q["model_sha256"]==model_digest(model),"parent model")
+    # Compare all original model and script bytes, except the runner and
+    # campaign whose changes implement this segment handoff. New scripts
+    # are allowed only as inert additions, not replacing existing owners.
+    allowed={"scripts/x369_geometric_p0.py","scripts/x369_geometric_campaign.py"}
+    require(all(src["files"].get(k)==v for k,v in old["source"]["files"].items() if k not in allowed),
+            "learning source changed; use explicit new warm branch instead")
+    os=old["spec"]
+    for k in ("tokenizer","train_ids","dev_ids"):
+        require(os[k]["sha256"]==s[k]["sha256"],"continuation asset "+k)
+    for k in ("seed","batch","learning_rate","grad_clip","lambda_geo","mode","train_scope","use_resonator"):
+        require(os.get(k)==s.get(k),"continuation setting "+k)
+    for k in ("objective","method","prefix","rounds","sigma","geometry","eval_rows"):
+        require(old[k]==getattr(args,k),"continuation operation "+k)
+    require(old["runtime"]==gpu and old["execution"]==mode and
+        old["trainable"]==[n for n,p in model.named_parameters() if p.requires_grad],
+        "continuation runtime/execution/trainables")
+    groups=None if args.method!="federated" else [
+        list(range(i,model.cfg.moe_experts,args.workers)) for i in range(args.workers)]
+    require(old["training_owner_groups"]==groups,"continuation owner groups")
+    saved=torch.load(cp,map_location="cpu",weights_only=True)
+    require(saved["registration_sha256"]==link["registration_sha256"] and
+            saved["step"]==t and saved["trace"]==q["trace"] and
+            len(saved["trace"])==t and saved["config"]==dataclasses.asdict(model.cfg),
+            "parent state")
+    return dict(step=t,parent_run=str(parent),registration_sha256=link["registration_sha256"],
+        receipt_sha256=link["receipt_sha256"],checkpoint_sha256=s["teacher"]["sha256"],
+        parent_source=old["source"]["head"],same_learning_owners=True,
+        absolute_cursor_preserved=True),saved
 
 def problem(ids,reg,seed):
     s=reg["spec"];return task(ids,reg["objective"],reg["prefix"],seed,reg["rounds"])
@@ -94,31 +151,39 @@ def main_run(a):
     if a.method=="federated":
         require(2<=a.workers<=model.cfg.moe_experts,"training worker count")
         training_groups=[list(range(i,model.cfg.moe_experts,a.workers)) for i in range(a.workers)]
+    cont,parent_saved=continuation(s,src,gpu,mode,model,a)
+    start=0 if cont is None else cont["step"]
     reg=dict(schema=SCHEMA,spec=s,source=src,runtime=gpu,objective=a.objective,
         training_owner_groups=training_groups,
         method=a.method,prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,geometry=a.geometry,eval_rows=a.eval_rows,
         initial_model_sha256=model_digest(model),transfer=transfer,execution=mode,
         trainable=[n for n,p in model.named_parameters() if p.requires_grad],
-        schedule=list(range(s["chunk_steps"],s["steps"],s["chunk_steps"]))+[s["steps"]],
+        schedule=segment_schedule(start,s["steps"],s["chunk_steps"]),
         objective_includes_resonance=s["lambda_geo"]>0,dropout_and_ste_disabled=True,
         original_optimizer_resume=False,release_admitted=False)
+    if cont is not None:reg["continuation"]=cont
     d=a.output.resolve();mp=d/"registration.json"
+    if cont is not None:
+        parent=Path(cont["parent_run"])
+        require(d!=parent and not d.is_relative_to(parent) and not parent.is_relative_to(d),"separate continuation directory")
     if mp.exists():require(strict_json(mp.read_bytes())==reg,"registration changed")
     else:
         require(a.action in ("train","eval") and (not d.exists() or not any(d.iterdir())),
                 "register new run with train/eval")
         d.mkdir(parents=True,exist_ok=True);exclusive_json(mp,reg)
     step,last=chain(d,reg)
-    saved=None
-    if step:
+    saved=parent_saved
+    if last is not None:
         saved=torch.load(d/f"step_{step:06d}.pt",map_location="cpu",weights_only=True)
         require(saved["registration_sha256"]==file_sha256(mp) and saved["step"]==step
             and saved["trace"]==last["trace"] and saved["config"]==dataclasses.asdict(model.cfg),
             "resume payload")
         model.load_state_dict(saved["model_state_dict"],strict=True)
-        require(model_digest(model)==last["model_sha256"] and len(saved["trace"])==step and
-            all(v["step"]==i+1 and v["row_indices"]==deterministic_indices(len(tr),s["batch"],i+1,s["seed"])
-                for i,v in enumerate(saved["trace"])),"resume model and sampler")
+        require(model_digest(model)==last["model_sha256"],"resume model")
+    if saved is not None:
+        require(len(saved["trace"])==step and all(v["step"]==i+1 and v["row_indices"]==deterministic_indices(len(tr),s["batch"],i+1,s["seed"])
+                for i,v in enumerate(saved["trace"])),"resume sampler")
+        if parent_saved is not None:require(saved["trace"][:start]==parent_saved["trace"],"parent trace changed")
     if a.action=="federation":
         from scripts.x369_local_geometric_federation import compare
         require(2<=a.workers<=model.cfg.moe_experts,"worker count")
@@ -154,7 +219,7 @@ def main_run(a):
             opt=torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],lr=s["learning_rate"])
             if saved:_optimizer_state_compatible(opt,saved["optimizer_state_dict"])
         elif saved:require(saved["optimizer_state_dict"] is None,"unexpected reverse optimizer state")
-        end=next(t for t in reg["schedule"] if t>step);trace=[] if last is None else list(last["trace"])
+        end=next(t for t in reg["schedule"] if t>step);trace=[] if saved is None else list(saved["trace"])
         before=model_digest(model);torch.cuda.reset_peak_memory_stats()
         for t in range(step+1,end+1):
             rows=deterministic_indices(len(tr),s["batch"],t,s["seed"])
@@ -262,7 +327,7 @@ def main_run(a):
                  registration_sha256=file_sha256(mp),release_admitted=False)
         if a.generation_receipt is not None:exclusive_json(a.generation_receipt,q)
         print(json.dumps(q,ensure_ascii=False,allow_nan=False))
-    else:print(json.dumps(dict(step=step,target=s["steps"],trace=[] if last is None else last["trace"])))
+    else:print(json.dumps(dict(step=step,target=s["steps"],trace=[] if saved is None else saved["trace"])))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
