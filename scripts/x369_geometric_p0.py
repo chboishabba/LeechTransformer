@@ -17,7 +17,7 @@ from scripts.train_lila_dense_gpu_smoke import (assert_gpu,deterministic_indices
 from scripts.x369_p0_learner import run_lock
 from scripts.run_x369_ordered_campaign import exclusive_json
 from models.x369_fair_c3_residual import clone_c2_with_zero_c3_residual
-from scripts.x369_geometric_learning import task,forward,geometric_step,refine,kwargs,block_mask
+from scripts.x369_geometric_learning import task,forward,geometric_step,refine,kwargs,prefix_state,suffix_hidden
 
 ROOT=Path(__file__).resolve().parents[1]
 SCHEMA="x369.geometric-p0.v1"
@@ -61,13 +61,13 @@ def problem(ids,reg,seed):
     s=reg["spec"];return task(ids,reg["objective"],reg["prefix"],seed,reg["rounds"])
 
 @torch.no_grad()
-def evaluate(model,dev,reg,device):
+def evaluate(model,dev,reg,device,start,end):
     total=0;sum_ce=0.
-    for i in range(len(dev)):
+    for i in range(start,end):
         ids=torch.as_tensor(dev[i:i+1].copy(),device=device,dtype=torch.long)
         _,ce,n=forward(model,problem(ids,reg,reg["spec"]["seed"]+1000003+i))
         total+=n;sum_ce+=float(ce)*n
-    return dict(target_tokens=total,ce_nats=sum_ce/total,
+    return dict(start=start,end=end,loss_sum=sum_ce,target_tokens=total,ce_nats=sum_ce/total,
         perplexity=math.exp(sum_ce/total) if reg["objective"]=="ar" else None,
         masked_token_exp_ce=math.exp(sum_ce/total) if reg["objective"]=="block" else None,
         same_corruption_schedule=True)
@@ -84,14 +84,14 @@ def main_run(a):
             "strict student-only guarded or teacher-free deployed source")
     tr,dev,tok=validate_data(donor,assets,s)
     require(a.rounds>=1 and a.sigma>0 and math.isfinite(a.sigma)
-            and (a.objective=="ar" or 0<=a.prefix<tr.shape[1]),"objective budget")
+            and 1<=a.eval_rows<=128 and (a.objective=="ar" or 0<=a.prefix<tr.shape[1]),"objective budget")
     probe=torch.as_tensor(tr[:1,:min(8,tr.shape[1])].copy(),dtype=torch.long)
     model,transfer=transplant(donor,a.geometry,probe,"cuda:0");del donor
     model,mode=initialise(model,s);model.eval()
     require(model.cfg.moe_route_geometry=="c2_c3_residual" and not model.cfg.moe_shared_e8_history,
             "coherent C3 independent-history deployment lane")
     reg=dict(schema=SCHEMA,spec=s,source=src,runtime=gpu,objective=a.objective,
-        method=a.method,prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,geometry=a.geometry,
+        method=a.method,prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,geometry=a.geometry,eval_rows=a.eval_rows,
         initial_model_sha256=model_digest(model),transfer=transfer,execution=mode,
         trainable=[n for n,p in model.named_parameters() if p.requires_grad],
         schedule=list(range(s["chunk_steps"],s["steps"],s["chunk_steps"]))+[s["steps"]],
@@ -129,6 +129,15 @@ def main_run(a):
         print(json.dumps(result,allow_nan=False));return
     model.to("cuda:0")
     if a.action=="train":
+        if not step:
+            # Actual source prefix/suffix equality on fixed first fit window.
+            ids=torch.as_tensor(tr[:1].copy(),device="cuda:0",dtype=torch.long)
+            pr=problem(ids,reg,s["seed"])
+            x,_,attn,mask,prefix=pr
+            with torch.no_grad():
+                h=model(x,attention_mask=attn,denoise_mask=mask,refinement_prefix=prefix,**kwargs(model))[1]
+                j=len(model.blocks)//2
+                require(torch.equal(h,suffix_hidden(model,pr,j,prefix_state(model,pr,j))),"native suffix factorization")
         if step==s["steps"]:print(json.dumps(dict(status="complete",step=step)));return
         opt=None
         if saved:_restore_rng(saved["rng_state"])
@@ -168,11 +177,31 @@ def main_run(a):
             start_step=step,step=end,trace=trace,model_sha256=h,before_model_sha256=before,
             checkpoint_sha256=file_sha256(cp),release_admitted=False))
     elif a.action=="eval":
-        q=evaluate(model,dev,reg,"cuda:0");q.update(step=step,model_sha256=model_digest(model),
-            registration_sha256=file_sha256(mp),release_admitted=False)
-        out=d/f"dev_{step:06d}.json"
-        if out.exists():require(strict_json(out.read_bytes())==q,"eval changed")
-        else:exclusive_json(out,q)
+        identity=dict(step=step,model_sha256=model_digest(model),registration_sha256=file_sha256(mp),
+                      ids_sha256=s["dev_ids"]["sha256"])
+        root=d/f"dev_shards_{step:06d}";root.mkdir(exist_ok=True)
+        parts=[];executed=False
+        for start in range(0,len(dev),a.eval_rows):
+            end=min(start+a.eval_rows,len(dev));out=root/f"rows_{start:06d}.json"
+            if not out.exists():
+                if executed:break
+                q=evaluate(model,dev,reg,"cuda:0",start,end);q.update(identity=identity)
+                require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
+                exclusive_json(out,q);executed=True
+            q=strict_json(out.read_bytes())
+            require(q["identity"]==identity and q["start"]==start and q["end"]==end and
+                    q["target_tokens"]>0 and math.isfinite(q["loss_sum"]),"dev shard")
+            parts.append(q)
+        complete=bool(parts) and parts[-1]["end"]==len(dev)
+        if complete:
+            n=sum(q["target_tokens"] for q in parts);ce=math.fsum(q["loss_sum"] for q in parts)/n
+            q=dict(identity=identity,complete=True,target_tokens=n,ce_nats=ce,
+                perplexity=math.exp(ce) if a.objective=="ar" else None,
+                masked_token_exp_ce=math.exp(ce) if a.objective=="block" else None,release_admitted=False)
+            out=d/f"dev_{step:06d}.json"
+            if out.exists():require(strict_json(out.read_bytes())==q,"eval changed")
+            else:exclusive_json(out,q)
+        else:q=dict(identity=identity,complete=False,rows_done=parts[-1]["end"],rows_total=len(dev))
         print(json.dumps(q,allow_nan=False))
     elif a.action=="generate":
         require(a.prompt is not None and 0<a.max_tokens<model.cfg.block_size,"generation budget")
@@ -196,6 +225,7 @@ def main():
     p.add_argument("--method",choices=("geometric","adamw"),default="geometric")
     p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
+    p.add_argument("--eval-rows",type=int,default=4)
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=8)
     a=p.parse_args()
     with run_lock(a.output.resolve()):main_run(a)
