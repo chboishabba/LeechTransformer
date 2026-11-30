@@ -169,3 +169,19 @@ class GeometricP0(unittest.TestCase):
             try:
                 with self.assertRaises(RouteCellChanged):route_reweight(m,pr,ctx)
             finally:delattr(b.moe,"select_source_experts")
+
+    def test_total_objective_route_credit(self):
+        from scripts.x369_geometric_learning import final_route_observe,final_route_credit,resonance_credit
+        m=fixture();m.cfg.lambda_geo=.01
+        ids=torch.tensor([[1,2,3,4],[4,3,2,1]])
+        for kind in ("ar","block"):
+            pr=task(ids,kind,2,41,3)
+            j=len(m.blocks)-1;h=prefix_state(m,pr,j)
+            obs=final_route_observe(m,pr,h)
+            actual=final_route_credit(m,pr,obs,include_resonance=True)
+            objective,_,_=forward(m,pr)
+            expected=torch.autograd.grad(objective,m.blocks[-1].moe.c3_residual_weight)[0]
+            torch.testing.assert_close(actual,expected,atol=2e-6,rtol=1e-4)
+        h=torch.randn(1,3,m.cfg.d_model,requires_grad=True)
+        expected=torch.autograd.grad(m.resonance_loss_fn(h),h)[0]
+        torch.testing.assert_close(resonance_credit(m,h),expected,atol=2e-6,rtol=1e-4)
