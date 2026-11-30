@@ -232,10 +232,11 @@ def final_route_step(model,problem,lr,sigma=None):
     norm=float(grad.norm())
     old=p.clone();accepted=False;cell=False;changed=False
     # Existing sigma is a radius in coefficient space, not a learning
-    # rate. The raw gradient step remains one of the candidates.
+    # rate. The gradient step is clipped to the declared radius.
     scales=[lr]
     if sigma is not None and norm>0:
-        scales+= [sigma/norm, sigma/(2*norm), sigma/(4*norm)]
+        radius_scale=sigma/norm
+        scales=[min(lr,radius_scale),radius_scale,radius_scale/2,radius_scale/4]
     scales=sorted(set(scales))
     if not all(math.isfinite(v) and v>0 for v in scales):
         raise ValueError("route scale")
