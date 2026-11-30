@@ -121,7 +121,8 @@ def main_run(a):
         ids=torch.as_tensor(dev[:1,:min(8,dev.shape[1])].copy(),dtype=torch.long)
         if a.objective=="block":
             x,_,attn,mask,prefix=task(ids,"block",min(a.prefix,ids.shape[1]-1),s["seed"],a.rounds)
-            result=compare(model,x,groups,"cuda:0",attention_mask=attn.cuda(),denoise_mask=mask.cuda(),refinement_prefix=prefix,**kwargs(model))
+            result=compare(model,x,groups,"cuda:0",refinement=(ids[:,:prefix],ids.shape[1]-prefix,a.rounds),
+                attention_mask=attn.cuda(),denoise_mask=mask.cuda(),refinement_prefix=prefix,**kwargs(model))
         else:result=compare(model,ids,groups,"cuda:0",**kwargs(model))
         result.update(step=step,registration_sha256=file_sha256(mp),release_admitted=False)
         exclusive_json(d/f"federation_{step:06d}_{a.workers}.json",result)
