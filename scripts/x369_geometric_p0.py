@@ -136,7 +136,7 @@ def main_run(a):
             "warm all-active source; explicit new registration")
     require(s["mode"] in ("student","deployed"),"active source mode")
     route_metric=s.get("route_metric","source_euclidean")
-    require(route_metric in ("source_euclidean","fisher384"),"route metric")
+    require(route_metric in ("source_euclidean","fisher384","fisher_hyperfabric"),"route metric")
     require(route_metric=="source_euclidean" or a.method!="adamw","metric is a geometric optimizer rule")
     src=source_identity(ROOT,s["source_head"]);gpu=assert_gpu();gpu["torch"]=str(gpu["torch"])
     require(str(gpu["architecture"]).startswith("gfx803"),"native gfx803")
@@ -233,9 +233,9 @@ def main_run(a):
             if parts is not None and t%4==2:
                 layer=len(parts)-1-((t//4)%len(parts))
                 q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
-            elif opt is None and route_metric=="fisher384" and t%(2*len(model.blocks))==1:
+            elif opt is None and route_metric in ("fisher384","fisher_hyperfabric") and t%(2*len(model.blocks))==1:
                 from scripts.x369_route_geometry384 import metric_route_step
-                q=metric_route_step(model,pr,s["learning_rate"],a.sigma)
+                q=metric_route_step(model,pr,s["learning_rate"],a.sigma,solver_chart=route_metric)
             elif opt is None:
                 # Odd steps touch source C3 router + head; fourth steps
                 # touch final even affine, neither is worker-owned.
