@@ -121,13 +121,33 @@ def candidates(model):
     if not out:raise ValueError("no block parameters")
     return out
 
-def final_raw_credit(model,raw,z,y,mask,n):
-    """Exact-real CE differential at final pre-LayerNorm state."""
+def resonance_credit(model,h):
+    """Selected-cosine differential on the actual source resonance basis.
+    At max ties use the source torch.max first-index branch; at the norm
+    clamp boundary use the native clamp convention. Away from these
+    boundaries this is the ordinary real derivative.
+    """
+    v=h.reshape(*h.shape[:2],h.shape[-1]//24,24)
+    norm=torch.linalg.vector_norm(v,dim=-1,keepdim=True)
+    eps=1e-12 # F.normalize default in LeechResonanceLoss
+    denom=norm.clamp_min(eps);u=v/denom
+    basis=F.normalize(model.resonance_loss_fn.basis,dim=-1)
+    scores=u@basis.T
+    winners=scores.max(-1).indices
+    selected=basis[winners]
+    radial=u*(u*selected).sum(-1,keepdim=True)
+    g=-(selected-torch.where(norm>=eps,radial,torch.zeros_like(radial)))/denom
+    return (g/(v.numel()//24)).reshape_as(h)
+
+def final_raw_credit(model,raw,z,y,mask,n,include_resonance=False):
+    """Final pre-LayerNorm CE, optionally actual resonance differential."""
     prob=z.softmax(-1)
     prob.scatter_add_(-1,y[...,None],-torch.ones_like(y[...,None],dtype=prob.dtype))
     if mask is not None:prob=prob.masked_fill(~mask[...,None],0.)
     v=(prob@model.head.weight)/n
     ln=model.final_norm
+    if include_resonance and model.cfg.lambda_geo>0:
+        v=v+model.cfg.lambda_geo*resonance_credit(model,ln(raw))
     g=v*ln.weight if ln.weight is not None else v
     c=raw-raw.mean(-1,keepdim=True)
     inv=(c.square().mean(-1,keepdim=True)+ln.eps).rsqrt()
@@ -192,10 +212,10 @@ def final_route_observe(model,problem,boundary,retained=None):
     return raw,z,base,ce,n,records
 
 @torch.no_grad()
-def final_route_credit(model,problem,observed):
+def final_route_credit(model,problem,observed,include_resonance=False):
     raw,z,_,_,n,records=observed
     _,y,_,mask,prefix=problem
-    g=final_raw_credit(model,raw,z,y,mask,n)
+    g=final_raw_credit(model,raw,z,y,mask,n,include_resonance)
     B,T,D=g.shape
     p=T if prefix is None else prefix
     groups=[g[:,i] for i in range(p)]
@@ -276,7 +296,7 @@ def final_route_step(model,problem,lr,sigma=None):
     replay=route_reweight(model,problem,context)
     if not all(torch.equal(x,y) for x,y in zip(base[:4],replay[:4])):
         raise ValueError("native retained route replay differs from source")
-    grad=final_route_credit(model,problem,base)
+    grad=final_route_credit(model,problem,base,include_resonance=True)
     if not bool(torch.isfinite(grad).all()):raise ValueError("nonfinite route credit")
     norm=float(grad.norm())
     old=p.clone();accepted=False;cell=False;changed=False
@@ -335,8 +355,8 @@ def final_route_step(model,problem,lr,sigma=None):
 def final_affine_step(model,problem,lr):
     """Contract the complete final even affine CE derivative from the
     observed boundary, no model backward and no per-coordinate probes.
-    Resonance is included in actual accept/reject, not in the proposal
-    derivative. Real identities; native full last-block replay governs.
+    Both CE and source resonance contribute to the proposal differential.
+    Real piecewise identities; native full last-block replay governs.
     """
     b=model.blocks[-1];j=len(model.blocks)-1
     if b.even_student is None or not b.even_student[-1].weight.requires_grad:
@@ -351,7 +371,7 @@ def final_affine_step(model,problem,lr):
     if len(captured)!=1:raise ValueError("final affine occurrence")
     a=captured[0];norm=model.final_norm(raw);z=model.head(norm)
     base,ce,n=loss(model,norm,z,y,mask)
-    dr=final_raw_credit(model,raw,z,y,mask,n)*b.even_output_scale
+    dr=final_raw_credit(model,raw,z,y,mask,n,include_resonance=True)*b.even_output_scale
     dw=dr.flatten(0,1).T@a.flatten(0,1)
     db=dr.sum((0,1))
     if not bool(torch.isfinite(dw).all() and torch.isfinite(db).all()):
@@ -374,7 +394,7 @@ def final_affine_step(model,problem,lr):
         layer=j,parameter="even_student.final_affine",affine_accepted=accepted,
         affine_gradient_norm=float(dw.norm()),prefix_blocks=j,suffix_blocks=2,
         backward_calls=0,full_gradient_claimed=False,
-        proposal="exact-real CE local differential; resonance checked by actual replay")
+        proposal="piecewise real CE+resonance local differential; native replay")
 
 @torch.no_grad()
 def geometric_step(model,problem,step,lr,sigma):
