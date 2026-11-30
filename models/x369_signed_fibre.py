@@ -77,3 +77,19 @@ def consumer_descends(fibres,consumer):
             if value!=other:return False,(old,f)
         else:seen[f.support]=(f,value)
     return True,None
+
+
+def two_reads(fibre):
+    """Current and next support under the DECLARED original C3 successor."""
+    return fibre.support,cycle(fibre,range(len(fibre.support))).support
+
+def reopen_two_reads(current,following):
+    """Exact reverse of two_reads, not a generic learned-history decoder.
+    The pair (False,False) is impossible for this transition.
+    """
+    current,following=tuple(current),tuple(following)
+    if len(current)!=len(following) or any(type(b) is not bool for b in current+following):
+        raise ValueError("matched support words required")
+    if any(not a and not b for a,b in zip(current,following)):
+        raise ValueError("two reads incompatible with original C3 successor")
+    return encode((1 if b else -1) if a else 0 for a,b in zip(current,following))
