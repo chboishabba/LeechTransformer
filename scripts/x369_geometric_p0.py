@@ -95,6 +95,7 @@ def continuation(s,src,gpu,mode,model,args):
     for k in ("tokenizer","train_ids","dev_ids"):
         require(os[k]["sha256"]==s[k]["sha256"],"continuation asset "+k)
     require(os.get("route_metric","source_euclidean")==s.get("route_metric","source_euclidean"),"continuation metric")
+    require(os.get("hyperfabric_residual")==s.get("hyperfabric_residual"),"continuation residual")
     for k in ("seed","batch","learning_rate","grad_clip","lambda_geo","mode","train_scope","use_resonator"):
         require(os.get(k)==s.get(k),"continuation setting "+k)
     for k in ("objective","method","prefix","rounds","sigma","geometry","eval_rows"):
@@ -148,6 +149,13 @@ def main_run(a):
             and 1<=a.eval_rows<=128 and 0<=a.prefix<tr.shape[1],"objective budget")
     probe=torch.as_tensor(tr[:1,:min(8,tr.shape[1])].copy(),dtype=torch.long)
     model,transfer=transplant(donor,a.geometry,probe,"cuda:0");del donor
+    kind=s.get("hyperfabric_residual")
+    require(kind in (None,"pair","e8"),"explicit hyperfabric residual")
+    require(route_metric!="fisher_hyperfabric" or model.cfg.d_model==384,"hyperfabric metric width")
+    if kind is not None or model.cfg.moe_hyperfabric_residual is not None:
+        from scripts.x369_hyperfabric_learning import transplant_hyperfabric
+        model,weld=transplant_hyperfabric(model,kind,probe,"cuda:0")
+        transfer.update(weld)
     model,mode=initialise(model,s);model.eval()
     require(model.cfg.moe_route_geometry=="c2_c3_residual" and not model.cfg.moe_shared_e8_history,
             "coherent C3 independent-history deployment lane")
@@ -233,6 +241,9 @@ def main_run(a):
             if parts is not None and t%4==2:
                 layer=len(parts)-1-((t//4)%len(parts))
                 q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
+            elif opt is None and kind is not None and t%(2*len(model.blocks))==3:
+                from scripts.x369_hyperfabric_learning import hyperfabric_step
+                q=hyperfabric_step(model,pr,s["learning_rate"],a.sigma)
             elif opt is None and route_metric in ("fisher384","fisher_hyperfabric") and t%(2*len(model.blocks))==1:
                 from scripts.x369_route_geometry384 import metric_route_step
                 q=metric_route_step(model,pr,s["learning_rate"],a.sigma,solver_chart=route_metric)
