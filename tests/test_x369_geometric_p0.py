@@ -98,3 +98,23 @@ class GeometricP0(unittest.TestCase):
         src=dict(part.source.named_parameters())[q["parameter"]]
         dst=dict(part.workers[q["owner"]].named_parameters())[q["parameter"]]
         self.assertTrue(torch.equal(src,dst))
+
+    def test_final_route_credit(self):
+        from scripts.x369_geometric_learning import final_route_observe,final_route_credit,final_route_step
+        m=fixture();ids=torch.tensor([[1,2,3,4],[4,3,2,1]])
+        for kind in ("ar","block"):
+            pr=task(ids,kind,2,41,3)
+            h=prefix_state(m,pr,len(m.blocks)-1)
+            obs=final_route_observe(m,pr,h)
+            credit=final_route_credit(m,pr,obs)
+            x,y,a,mask,p=pr
+            z=m(x,attention_mask=a,denoise_mask=mask,refinement_prefix=p,**kwargs(m))[0]
+            ce=torch.nn.functional.cross_entropy(z.flatten(0,1) if mask is None else z[mask],
+                y.flatten() if mask is None else y[mask])
+            w=m.blocks[-1].moe.c3_residual_weight
+            expected=torch.autograd.grad(ce,w)[0]
+            torch.testing.assert_close(credit,expected,atol=2e-6,rtol=1e-4)
+            q=final_route_step(m,pr,3e-5)
+            self.assertLessEqual(q["objective_after"],q["objective_before"])
+            if q["route_accepted"]:self.assertTrue(q["route_cell_retained"])
+            self.assertFalse(hasattr(m.blocks[-1].moe,"_selected_credit_observer"))
