@@ -71,8 +71,9 @@ def face_vertices(face):
     """
     if len(face)!=4 or any(type(v) is not int or v not in (-1,0,1) for v in face):
         raise ValueError("four signed face coordinates")
-    return tuple(i for i in range(16) if all(v==0 or (1 if i&(1<<k) else -1)==v
-                                              for k,v in enumerate(face)))
+    from models.x369_signed_fibre import corner_from_storage,reopen
+    return tuple(i for i in range(2**len(face))
+        if all(v==0 or v==t for v,t in zip(face,reopen(corner_from_storage(i,len(face))))))
 
 def face_split(x,face):
     _check(x);inside=face_vertices(face);outside=tuple(i for i in range(16) if i not in inside)
@@ -190,6 +191,51 @@ def score_features(x,h,kind):
     """
     if kind=="pair":
         z=invariant_features(x,h).reshape(*x.shape[:-1],-1,3)
-        return z[...,1:].reshape(x.shape)
+        dot,wedge=z[...,1],z[...,2]
+        return join_pair_score(dot,wedge)
     if kind=="e8":return e8_features(x,h)
     raise ValueError("unknown hyperfabric residual kind")
+
+
+def split_pair_score(features):
+    """Conjugation-even dot and conjugation-odd oriented wedge.
+    Neither a scalar sign nor a support bit substitutes for the payload.
+    """
+    if features.shape[-1]%2:raise ValueError("paired score layout")
+    return features[...,0::2],features[...,1::2]
+
+def join_pair_score(dot,wedge):
+    if dot.shape!=wedge.shape:raise ValueError("even and oriented residual")
+    return torch.stack((dot,wedge),dim=-1).flatten(-2)
+
+def conjugate_pair_score(features):
+    dot,wedge=split_pair_score(features)
+    return join_pair_score(dot,-wedge)
+
+def conjugate_spatial_chart(x):
+    """Actual Fourier conjugation on every inner pair, lifted through
+    the original native hyperfabric chart. Not a learned-network symmetry.
+    """
+    z=hyper_chart(x)
+    a,b=split_pair_score(z)
+    return hyper_reopen(join_pair_score(a,-b))
+
+@torch.no_grad()
+def pair_orientation_receipt(design,weight,probability):
+    """Observed relative design. Preserve both even and odd channels.
+    Binary/conjugation-even-only score can erase the signed consumer;
+    measure the actual odd term and cross-coupling without altering it.
+    """
+    d,r=split_pair_score(design);a,b=split_pair_score(weight)
+    a=a.reshape(-1);b=b.reshape(-1)
+    if design.ndim!=2 or probability.shape!=(design.shape[0],) or a.shape!=(d.shape[1],):
+        raise ValueError("relative design and coefficient layout")
+    even=d@a;odd=r@b
+    coupling=d.T@(probability[:,None]*r)
+    return dict(even_relative_score_norm=float(even.norm()),
+        oriented_relative_score_norm=float(odd.norm()),
+        reflection_relative_score_change_max=float((2*odd).abs().max()),
+        even_only_relative_score_error_max=float(odd.abs().max()),
+        cross_fisher_frobenius=float(coupling.norm()),
+        observed_rows=design.shape[0],orientation_discarded=False,
+        universal_consumer_descent_claimed=False)
