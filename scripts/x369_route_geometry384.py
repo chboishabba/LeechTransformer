@@ -99,7 +99,7 @@ def fisher_direction(design,weights,g,damping=1e-3,iters=32,tolerance=1e-5):
         actual_rank_certified=False)
 
 @torch.no_grad()
-def metric_route_step(model,problem,lr,sigma):
+def metric_route_step(model,problem,lr,sigma,solver_chart="fisher384"):
     """New optional optimizer, separate warm registration. Retained
     whole-block trust trials; original source replay is authority.
     Refuse a nonconverged metric solve; no fabricated update or fallback.
@@ -117,13 +117,24 @@ def metric_route_step(model,problem,lr,sigma):
     D,w=relative_design(base)
     # Solve in the actual tensor chart with native-Euclidean metric.
     # D and g transform together; reopen and verify the source system.
-    z,solve=fisher_direction(metric_chart(D),w,metric_chart(g))
-    delta=metric_reopen(z)
+    if solver_chart=="fisher_hyperfabric":
+        from models.x369_binary_hyperfabric import hyper_chart,hyper_reopen,degree_energy
+        A=hyper_chart(D);v=hyper_chart(g)
+        z,solve=fisher_direction(A,w,v)
+        delta=hyper_reopen(z)
+        solve["degree_gradient_energy"]=degree_energy(v)
+        solve["degree_proposal_energy"]=degree_energy(z)
+        # Full observed Fisher, including all cross-degree couplings.
+        solve["degree_truncation"]=False
+    elif solver_chart=="fisher384":
+        z,solve=fisher_direction(metric_chart(D),w,metric_chart(g))
+        delta=metric_reopen(z)
+    else:raise ValueError("unknown metric chart")
     gn=float(g.norm())
     native_residual=float((D.T@(w*(D@delta))+solve["ridge"]*delta-g).norm())/gn if gn else 0.
     solve["native_residual_relative"]=native_residual
     solve["converged"]=solve["converged"] and math.isfinite(native_residual) and native_residual<=2e-5
-    solve["solver_chart"]="orthogonal_C3_and_metric_corrected_puncture8"
+    solve["solver_chart"]=solver_chart
     old=p.clone();accepted=False;full=False;trials=[];best=None;chosen=None
     norm=float(delta.norm())
     if solve["converged"] and norm>0:
