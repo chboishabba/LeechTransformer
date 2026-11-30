@@ -175,7 +175,31 @@ def geometric_step(model,problem,step,lr,sigma):
         full_gradient_claimed=False)
 
 @torch.no_grad()
-def refine(model,prefix_ids,block,rounds):
+def committed_prefix(model,ids):
+    if model.training or ids.ndim!=2 or ids.shape[1]<1:
+        raise ValueError("nonempty immutable eval prefix")
+    q=model(ids,use_cache=True,return_expert_histories=True,**kwargs(model))
+    return q[3],q[4],ids.shape[1]
+
+@torch.no_grad()
+def candidate_logits(model,ids,mask,context):
+    kv,hist,p=context
+    B,T=ids.shape
+    if (model.training or mask.shape!=ids.shape or mask.dtype!=torch.bool or
+        p+T>model.cfg.block_size or len(kv)!=len(model.blocks) or len(hist)!=len(model.blocks)):
+        raise ValueError("candidate boundary")
+    h=model.tok_emb(ids).masked_fill(mask[...,None],0.)+model.pos_emb[:,p:p+T]
+    attn=torch.ones((T,p+T),device=ids.device,dtype=torch.bool)
+    for i,b in enumerate(model.blocks):
+        if kv[i][0].shape[2]!=p or kv[i][1].shape[2]!=p or hist[i].shape[0]!=B:
+            raise ValueError("prefix history/KV mismatch")
+        h,_,_=b(h,past_kv=kv[i],use_cache=True,expert_history=hist[i],
+                return_expert_history=True,student_only=model.cfg.moe_guarded_ffn,
+                attention_mask=attn,refinement_prefix=0)
+    return model.head(model.final_norm(h))
+
+@torch.no_grad()
+def refine(model,prefix_ids,block,rounds,cached=False):
     """Monotone absorbing-mask reverse refinement, not AR relabeling.
     Each round predicts every still-masked position from the same
     revision; commit the most confident fixed number. Fresh histories
@@ -188,13 +212,18 @@ def refine(model,prefix_ids,block,rounds):
     model.eval();ids=torch.cat((prefix_ids,prefix_ids.new_zeros(1,block)),1)
     mask=torch.zeros_like(ids,dtype=torch.bool);mask[:,p:]=True
     attn=block_mask(n,p,ids.device);trace=[]
+    context=committed_prefix(model,prefix_ids) if cached else None
     for i in range(min(rounds,block)):
-        logits=model(ids,attention_mask=attn,denoise_mask=mask,refinement_prefix=p,**kwargs(model))[0]
+        if cached:
+            z=candidate_logits(model,ids[:,p:],mask[:,p:],context)
+            logits=torch.cat((z.new_zeros((1,p,z.shape[-1])),z),1)
+        else:logits=model(ids,attention_mask=attn,denoise_mask=mask,refinement_prefix=p,**kwargs(model))[0]
         prob=logits.softmax(-1);conf,choices=prob.max(-1)
         if not bool(torch.isfinite(conf).all()):raise ValueError("nonfinite refinement")
         remaining=int(mask.sum());k=math.ceil(remaining/(min(rounds,block)-i))
         pos=conf[0].masked_fill(~mask[0],-1).topk(k).indices
         ids[0,pos]=choices[0,pos];mask[0,pos]=False
-        trace.append(dict(round=i+1,committed=k,remaining=int(mask.sum())))
+        trace.append(dict(round=i+1,committed=k,remaining=int(mask.sum()),
+                          positions=pos.tolist(),ids=ids[0,pos].tolist()))
     if bool(mask.any()):raise AssertionError("incomplete refinement")
     return ids[:,p:],trace
