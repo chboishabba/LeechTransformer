@@ -1,0 +1,183 @@
+# X369 P0 — integrated coherent C3 forward-only block/federated learner
+30 Nov 2026. Controlling extension of X369_P0_READY_TO_USE_20261129.md.
+Original Leech-LILA: Anatolii Kornienko (DOI 10.5281/zenodo.18784424).
+Dust: Dahal, Mandal, Gülbahar, Vegesna. DASHI/JMD geometric constructions
+retain their original attribution and distinct types.
+
+## Disposition and actual starting state
+
+Primary deployment is our recovered geometric language model, not a fresh
+original dense run. Prior operator-accepted 0df360a source and runs stay
+immutable. Stable 3e-5 step10 PPL 139.6212 vs warm 146.9854 (same old dev);
+top1 declined. Native AR synchronized cache probe 7.96–9.14x on two prompts/
+checkpoints, not an original-vs-DASHI benchmark. Expanded 1024/64/128 Agda
+windows preflight accepted; actual extended training results not supplied.
+Do not interrupt ongoing accepted AR learning or inspect holdout.
+
+Actual accepted route was c2_invariant, not fitted C3 merely because
+formal DASHI is 369. Reuse exact zero-coefficient R4 coherent C3 transplant
+(models/x369_fair_c3_residual.py) preserving all old tensors/caps; native
+initial logits, hidden and histories must match exactly on fit probe.
+If a genuine already-fitted coherent C3 checkpoint is available use it
+explicitly; no selection by heldout. C2 sign remains and C3 adds relational
+phase, not an asserted learned semantic group action or C3^2/E8 equivalence.
+New source and objective require a separate warm registration; old
+optimizer and cursor not transplanted. New-run continuation is exact
+registered model/optimizer/RNG/cursor reopening within its fixed horizon.
+
+## Reuse / reverse-solve ledger
+
+| Endpoint | Existing owner | New source weld | Outstanding native/analytic boundary |
+|---|---|---|---|
+| C3 language | original R4 zero transplant and fitted-delta restorer | coherent C3 target in actual learner | native initial parity, nonzero learned phase, actual quality |
+| Forward-only affine | DustFinitePopulationCovarianceExact, C3 charts, ConsumerFibreRepairExact, shared unary score gauge | exact-real readout CE contraction, complete final even-affine CE differential (LayerNorm) and full objective replay | native parity, actual learning efficiency, resonance analytic derivative optional |
+| Hidden forward-only | original Dust/SPSA comparison, R4 relative-score and route-capacity exact proofs | retained boundary + signed rank-one triad coordinate, no unary gauge, late-first schedule | general whole-network efficient local credit, embeddings/positions, observed route-cell changes and residuals; scalar exploration not full gradient |
+| Block denoiser | FederatedStreamingBlockRefinementFiniteExact, original LeechGPT attention/history | real masked-token objective, causal committed prefix, bidirectional candidate block, independent history fan-out | trained quality, schedule calibration; no claim full general diffusion convergence |
+| Cached block | prior synchronized AR KV/history owner | immutable prefix KV and history reused across all candidate revisions, candidate-only rectangular attention | native full vs cached trace/ID parity and FP error bounds |
+| Same-card owners | PR4 execute_selected_subset, exact selected-history transport and weighted rejoin | multiple allocated worker modules with disjoint ownership, actual whole recurrent and multi-round ABBA comparison | same-device throughput/memory, CPU/GPU and independent-process RPC later |
+| Local learning | prior signed residual/consumer rejoin and PR4 selected-only execution | worker coordinate proposal, actual source replay, accepted revision rejoin, alternating source C3 and local owner updates | native learning/continuation parity, multi-worker concurrent proposals, durable authenticated commit/retry/failover |
+| Comparative efficiency | earlier Dust comparison, teacher-free export and warmed ABBA owner | same warm model AR/block x geometric/AdamW, optional two owner arms | empirical matched quality/time/memory/bytes, independent original author comparator later |
+
+Previously inspected master owners: ConsumerDescentMinimalObserverExact,
+ConsumerFibreRepairExact, DustFinitePopulationCovarianceExact,
+FederatedStreamingBlockRefinementFiniteExact; PR4 7a94a79 selected executor;
+PR5 R4 source, affine/phase and punctured-pair relative score constructions;
+DASHI PR1550 X369ForwardOnlyBlockRefinementExact. No universal hidden
+Jacobian, arbitrary-word sufficiency or WAN convergence inferred.
+
+## Actual source semantics
+
+scripts/x369_geometric_learning.py: no backward on geometric arm.
+Untied head CE derivative (P-Y)^T H/N from observed values; no perturbation.
+Final even affine uses explicit real LayerNorm differential on final
+residual and affine input, whole W/b proposal (CE derivative only),
+actual CE+resonance acceptance through last block replay. Other steps
+probe signed C3 rank-one coordinates on frozen full prefix boundary,
+not a truncated magnitude chart; C3 relational half only (unary ideal
+score gauge excluded), late-first, retain DC and both signed phase
+components. Source hidden operations are nonlinear; coordinate probes
+are not an exact full hidden gradient, and optimizer does not update
+embeddings/position tensors. Source head and affine use deterministic
+eval mode, no dropout or orientation STE; AdamW control uses same eval
+objective. Measured fit-objective nonincrease does not imply dev progress.
+For p earlier blocks and s affected blocks, four-probe block count
+p+4s vs 4(p+s), saved 3p. Final affine p+2s (s=1) plus direct contractions.
+No native speed claim from counts.
+
+Block objective masks actual token embedding to zero AND erases the
+token ID, no new vocabulary. Explicit fixed prefix and absorbing-mask
+corruption levels; predict actual masked target positions, no AR
+label shift. Prefix attends causally only to prefix; candidates attend
+prefix and all candidate positions. At each layer, candidate histories
+fork independently from the same committed prefix history; never
+advance source with speculative history. This is an explicit new
+denoiser semantics, not equivalence with original AR. Fixed positive
+confidence commits decrease remaining mask count to zero; no remasking
+convergence claim. Full refinement recomputes prefix; cached refinement
+retains immutable prefix KV and histories, computes candidate-only
+rectangular attention and reopens histories each round. R rounds save
+(R-1)*prefix positions per layer of prefix computation, not all attention
+FLOPs or wall time. Native FP grouping may differ. Full reference remains.
+
+scripts/x369_local_geometric_federation.py: logical owner instances
+with disjoint selected experts/transitions, source-only routing and
+mixture weights, independent histories, expert-ID reduction order,
+whole recurrent rollout, warmed ABBA single-rollout timing plus
+multi-round candidate output/trace comparison. Owners are modules in one
+process on one GPU, not physical nodes; model and owner copies coexist.
+Actual owner-local learning probes an active selected expert parameter
+on owner, evaluates suffix, proposes signed direction; source replays
+and commits only strictly improving fit objective, otherwise both revert.
+Owner/source tensor equality required. Alternating schedule: odd source
+C3 relational coordinate + head, t mod4=2 actual active expert owner,
+t mod4=0 final even affine. Owner copies recreated at process restart
+from committed source. No worker reverse-mode graph; not FedAvg, no WAN
+network or durable commit claim. Default two logical workers, later 4
+where actual expert count permits, then physical CPU/GPU with PR4 RPC.
+
+scripts/x369_geometric_p0.py: native new checkpoint owner, no CPU
+fallback; eval and train branches from same source, fixed sampler,
+full checkpoint/trace/optimizer (None for geometric/federated)/RNG,
+SHA chain and reopen; per-action immutable receipts. AR and block eval
+domains separate, both available for every arm. Masked exp(CE) is NOT
+autoregressive perplexity. Eval shards one per invocation, cumulative
+full dev only. AR and block full/cached/probe inference. Registration
+pins method/objective/source/prefix/rounds/seed/sigma/shard size, training
+owner groups for federated arm. No horizon extension, no F5.
+
+## Native validation / campaign order
+
+Run in a NEW clean current PR checkout, same native gfx803 environment.
+Do not change accepted old run spec or source. Obtain explicit warm
+spec by existing stability planner from chosen accepted checkpoint
+(e.g. stable step10, no best-score search), --lr-scale 1 to preserve
+actual 3e-5, --scope all_active; optionally use already admitted expanded
+corpus and provenance. Preserve prior run and optimizer. Then prepare
+new source-bound spec with actual clean HEAD, absolute asset paths.
+
+```sh
+# NEW_CHECKOUT current PR, OLD_CHECKOUT accepted pinned old source.
+# WARM_SPEC is NEW, already receipt-bound by x369_p0_stability.py.
+cd "$NEW_CHECKOUT"
+python -m unittest tests.test_x369_geometric_p0
+python -m scripts.x369_geometric_campaign prepare \
+  --spec "$WARM_SPEC" --old-checkout "$OLD_CHECKOUT" \
+  --source-head "$(git rev-parse HEAD)" --steps 20 --chunk-steps 1 \
+  --output "$NEW_SPEC_DIR"
+# Start primary new path alone (one or more fixed arms; immutable selection).
+python -m scripts.x369_geometric_campaign advance \
+  --spec "$NEW_SPEC_DIR/spec.json" --output "$C3_RUNS" \
+  --arm block_federated --prefix 32 --rounds 4 --workers 2 \
+  --sigma .001 --eval-rows 4 --chunks 4 --every 5 --timeout 90
+```
+This initializes full dev AR and block baseline (one bounded child per
+shard), trains four one-step chunks, covering router/readout, actual
+owner, and final affine. Baseline can take many children for 64 rows;
+use predeclared small disjoint dev for initial engineering smoke only,
+then actual expanded domain for learning. No subset reported as full
+expanded dev. Repeat command on same directory to continue, evaluate
+at fixed milestones. Direct per-arm CLI with SAME parameters can
+inspect and generate at any committed step:
+```sh
+timeout 90s python -m scripts.x369_geometric_p0 generate \
+  --spec "$NEW_SPEC_DIR/spec.json" --output "$C3_RUNS/block_federated" \
+  --method federated --objective block --prefix 32 --rounds 4 \
+  --workers 2 --sigma .001 --eval-rows 4 --prompt 'The theorem' \
+  --max-tokens 8 --decode probe
+timeout 90s python -m scripts.x369_geometric_p0 federation \
+  --spec "$NEW_SPEC_DIR/spec.json" --output "$C3_RUNS/block_federated" \
+  --method federated --objective block --prefix 32 --rounds 4 \
+  --workers 2 --sigma .001 --eval-rows 4
+```
+Default compare campaign (new output) includes ar_geometric, ar_adamw,
+block_geometric, block_adamw; optional ar_federated, block_federated
+via --arm. Start with actual user target block_federated; comparative
+arms are not prerequisite to ordinary learner use. Same input rows,
+seed, initial model, steps and fixed dev domains; scored target counts
+differ by corruption, so compare wall/time/target and same-domain
+quality, not masked-vs-AR PPL. No model winner or holdout selection.
+Each native child <=90s; multi-child campaign not 90s total.
+Preserve orphan checkpoints on timeout, do not overwrite. Old source
+strict identity and newer source strict identity each independently.
+Actual CPU regression, native test and Agda kernel still required.
+
+## Proof and validation receipts
+
+DASHI X369ForwardOnlyBlockRefinementExact source-written: full signed
+triad inverse, prefix factorization and candidate consumer transport,
+rank-one affine perturbation identity, operation counts, constructive
+finite first-mask-site termination (actual confidence batch scheduler
+still separately validated). Reuses existing typed consumers and
+finite streaming/revision admission; no universal nonlinear future
+sufficiency. Independent authoring-environment CPU float64 checks
+18/18 direct head/affine/LayerNorm contraction comparisons to autograd
+on small matrices (three widths, masked/unmasked), independent SymPy
+3/3 exact triad inverse checks. NOT execution of repository tests.
+tests/test_x369_geometric_p0.py source fixtures cover C3 transplant,
+prefix factorization, head credit, mask isolation, independent branch
+history, no-AD objective acceptance, cached candidate parity, final
+affine acceptance and source-owner join. All repository regressions
+and Agda kernel unrun in this tranche. No new GPU acceptance, no
+learned diffusion quality, no accepted native owner-training result.
+Do not extrapolate same-card frozen parity to physical network or
+assume current efficiency better than original without matched evidence.
