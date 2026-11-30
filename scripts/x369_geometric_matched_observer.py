@@ -7,7 +7,10 @@ Original Leech-LILA: Anatolii Kornienko; DASHI extensions.
 """
 import argparse,json,math,sys,time
 from pathlib import Path
-from x369_geometric_pinned_observer import context,load_step
+if __package__:
+    from .x369_geometric_pinned_observer import context,load_step
+else:
+    from x369_geometric_pinned_observer import context,load_step
 
 def paired_shard(model,dev,s,reg,start,end,device):
     import torch
@@ -64,6 +67,8 @@ def merge(parts,identity,nrows):
                 for k in ("dc_only","zero_residual")]
             if any(not math.isfinite(x) or x<0 or not 0<=c<=n for x,c in vals):
                 raise ValueError("invalid scores")
+            if any(not math.isfinite(v["interventions"][k]["logit_max_error"]) or v["interventions"][k]["logit_max_error"]<0
+                   for k in ("dc_only","zero_residual")):raise ValueError("invalid logit discrepancy")
             rows.append(v)
     if len(rows)!=nrows:raise ValueError("incomplete development coverage")
     n=sum(v["target_tokens"] for v in rows)
@@ -118,6 +123,7 @@ def decode_probe(model,tok,reg,a):
         quality_equivalent=False,early_ar_eos_possible=True,network_measured=False)
 
 def main():
+    if __package__:raise ValueError("invoke by direct script path for pinned source isolation")
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("action",choices=("phase-shard","phase-merge","decode"))
     for k in ("checkout","spec","run","output"):p.add_argument("--"+k,type=Path,required=True)
