@@ -477,3 +477,136 @@ prerequisite for native tests of the implemented scoped paths. Actual
 route acceptance, quality, memory, parity and cost are empirical.
 No new GPU or kernel acceptance claimed. Earlier full regression
 diagnostics still absent.
+
+
+## CURRENT — 20-step native acceptance and sustained retained-geometry programme
+
+Operator report section 57 (received Dec 1, 2026): 0ed6fd2 old
+block_federated completed all 20 steps, backward_calls=0, peak allocated
+VRAM reported <267 MB (not total card usage). Fixed masked development:
+
+| Step | CE | masked exp(CE) |
+| --- | ---: | ---: |
+| 0 | 6.850057 | 943.9349 |
+| 5 | 6.849815 | 943.7061 |
+| 10 | 6.849619 | 943.5212 |
+| 15 | 6.848669 | 942.6251 |
+| 20 | 6.848099 | 942.0886 |
+
+Observed monotone milestone improvement ~0.196% in masked exp(CE);
+not a theorem of convergence or evidence of generalization. AR minimum
+139.5768 at step10 vs initial 139.6212; no claimed final AR value.
+Step4 phase audit layer10 phase norm .001, 3 nonzero centered
+coordinates, DC norm 0. Four single-expert owners same-process/card
+[[0],[1],[2],[3]] zero observed logits/hidden/history error and
+identical refinement traces. One fixed dev-row DC-only/zero-residual
+intervention CE worsened +1.4305e-6; scoped directional-phase effect,
+not a full-domain or robust generalization result.
+
+f6fd0ab native report: 26/26 regressions PASS in 5.712s.
+Retained-geometry CE+resonance run first 4 steps accepted:
+step1 chosen scale 1.028, objective 6.75618029 -> 6.75617981,
+layer11 centered phase_nonzero=384 (not proof all individual learned
+weights changed or independent directions); 4 candidate trials,
+2 full expert suffix calls, 5 retained reweight calls.
+Per-step compute seconds old/new: 1.582/1.183, 1.811/1.399,
+2.330/1.380, 4.058/1.009. Total 9.781/4.971, observed 1.97x.
+Not controlled isolation of route optimization or equal quality.
+Cached 8-token block generation .287s, 27.85 tok/s, 2.46x vs full
+on same probe with identical IDs and revision trace. Four-owner zero
+error replicated. No native independent-process/network acceptance.
+Raw receipts/binaries local; mirrored to TrueNAS per operator;
+no independent raw receipt replay in authoring environment.
+Agda acceptance not established by this report (no kernel PASS).
+Existing 0ed6fd2 and f6fd0ab source registrations/checkpoints immutable.
+
+### Same-learning-rule continuation beyond fixed horizons
+
+5f19d2e/0710e01 runner and 9f6b5c9 campaign implement immutable
+continuation segments. New explicit absolute horizon and chunk length,
+parent registration/receipt/checkpoint SHA, full parent trace, absolute
+sampler/corruption/coordinate cursor, RNG and AdamW state if applicable.
+For geometric/federated, optimizer state is None; owner copies are
+reconstructed as in the original process-boundary continuation.
+Every original model/script byte except the two changed orchestration
+files must agree; added unrelated scripts permitted. Same runtime,
+training corpus/dev/tokenizer, objective, method, seed, learning rate,
+sigma, prefix, rounds, owner groups and trainable parameters required.
+No silent optimizer or corpus changes. Parent's original source
+attested in original checkout by extend command. First new checkpoint
+links to actual parent model digest; absolute trace must retain parent
+prefix. Output separate directory, no old receipt mutation.
+This is source-level same-rule continuation, not demonstrated
+uninterrupted native bitwise equivalence. New regressions 6fdb9f2 unrun.
+Full trace and repeated chain hashing still incur disk/IO cost. Prefer
+4-step bounded chunks, measure actual end-to-end overhead. 1529a66
+campaign progress reports committed step rate and estimate based on
+observed session work including completed evals; not a guaranteed ETA.
+
+Use f6fd0ab retained campaign as preferred existing learner. Can
+continue its own fixed horizon first without these new changes, or
+extend from explicit committed step4 to absolute step200 directly.
+No score-based parent choice. In a NEW clean current PR checkout:
+
+```sh
+python -m unittest tests.test_x369_geometric_segments tests.test_x369_geometric_matched_observer
+python -m scripts.x369_geometric_campaign extend \
+  --spec "$RETAINED_SPEC" --old-checkout "$F6_CHECKOUT" \
+  --parent-run "$RETAINED_RUN" --parent-step 4 \
+  --source-head "$(git rev-parse HEAD)" --steps 200 --chunk-steps 4 \
+  --output "$EXTENDED_SPEC_DIR"
+python -m scripts.x369_geometric_campaign advance \
+  --spec "$EXTENDED_SPEC_DIR/spec.json" --output "$EXTENDED_RUNS" \
+  --arm block_federated --prefix 32 --rounds 4 --workers 2 \
+  --sigma .001 --eval-rows 4 --chunks 5 --every 5 --timeout 90
+```
+The extend command prints actual parent settings; use them if different
+from example. Step4 is a committed parent; substitute another committed
+step if explicitly chosen for lineage, not best-dev selection.
+First segment milestones 4,24,44,...,200. Repeats continue same spec and
+directory; preserve all original ancestors. Actual first new chunk is
+steps5–8; on timeout preserve artifacts, do not overwrite. For expanded
+1024-row Agda or mixed corpus, use separately prepared warm registration
+with new data identity/cursor; not same-rule continuation. Set horizon
+>=1024 at batch1 for one full pass, actual memory/deadline permitting.
+Prior accepted original learner and old 20-step run remain intact.
+
+### Full-domain phase and matched inference observer
+
+1f80b51/da0a120 adds direct-path scripts/x369_geometric_matched_observer.py.
+Uses actual pinned old checkout and model, full development paired
+full/DC-only/zero residual on identical corruption schedule; one shard
+per bounded invocation. Token-weighted merge refuses incomplete
+coverage; reports per-row signs and maximum logit discrepancy, no
+heldout or optimizer decision. Model restored exactly. 84d3639 adds
+aggregation regressions. Use distinct output dirs per objective and step.
+Example on retained step4 with 32 dev rows and shard_rows=4 (read actual
+array row count; adjust loop if different):
+```sh
+for start in 0 4 8 12 16 20 24 28; do
+  timeout 90s python "$NEW_CHECKOUT/scripts/x369_geometric_matched_observer.py" phase-shard \
+    --checkout "$F6_CHECKOUT" --spec "$RETAINED_SPEC" --run "$RETAINED_RUN" \
+    --step 4 --objective block --shard-rows 4 --start "$start" --output "$PAIRED_DIR" || break
+done
+timeout 90s python "$NEW_CHECKOUT/scripts/x369_geometric_matched_observer.py" phase-merge \
+  --checkout "$F6_CHECKOUT" --spec "$RETAINED_SPEC" --run "$RETAINED_RUN" \
+  --step 4 --objective block --shard-rows 4 --output "$PAIRED_DIR"
+timeout 90s python "$NEW_CHECKOUT/scripts/x369_geometric_matched_observer.py" decode \
+  --checkout "$F6_CHECKOUT" --spec "$RETAINED_SPEC" --run "$RETAINED_RUN" \
+  --step 4 --prompt 'Once upon a time' --max-tokens 8 --output "$MATCHED_DECODE"
+```
+Decode warms both cached AR/block then ABBA on same model/prompt/budget;
+reports actual generated token counts (AR may stop early), times,
+outputs and full-block reference ID comparison. Same checkpoint
+does not mean equal-quality generations; no latency advantage
+inferred until run. Full-domain paired phase effect can remain
+small or reverse. No original author model training prerequisite.
+Matched comparative learning via existing arms on same warm weights,
+common objective-specific development domains, target counts and
+compute budgets remains necessary for efficiency claims. Independent
+process/CPU-GPU federation and teacher-free export later.
+
+Native execution frontier: sustain actual retained learner, measure
+same-domain learning and ablations, then compare resource costs and
+expand corpus. New continuation/observer tests and native run unrun.
+No CI, no new Agda kernel receipt. All changes committed.
