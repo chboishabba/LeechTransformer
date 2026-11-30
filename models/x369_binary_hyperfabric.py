@@ -52,7 +52,7 @@ def face_reopen(inside,outside,face):
     return z[...,order,:].reshape(*z.shape[:-2],384)
 
 def face_children(face,axis):
-    face_vertices(face)
+    face=tuple(face);face_vertices(face)
     if type(axis) is not int or not 0<=axis<4 or face[axis]!=0:raise ValueError("refine free axis")
     return tuple(face[:axis]+(v,)+face[axis+1:] for v in (-1,1))
 
@@ -120,3 +120,40 @@ def gram_cross_degree(design,weights):
     parts=[z[:,[i for i in range(16) if i.bit_count()==k],:].reshape(z.shape[0],-1)
            for k in range(5)]
     return [[float((a.T@(weights[:,None]*b)).square().sum()) for b in parts] for a in parts]
+
+
+def face_translate(face,mask):
+    face_vertices(face)
+    if type(mask) is not int or not 0<=mask<16:raise ValueError("binary translation")
+    return tuple(-v if mask&(1<<i) else v for i,v in enumerate(face))
+
+def coarse_fine(x,axis):
+    """Binary coarsening plus retained signed detail. Orthogonal pair
+    transform, not a mean-only quotient. Axis is the native bit index.
+    """
+    _check(x)
+    if type(axis) is not int or not 0<=axis<4:raise ValueError("binary axis")
+    ids=[i for i in range(16) if not i&(1<<axis)]
+    z=x.reshape(*x.shape[:-1],16,24)
+    a=z[...,ids,:];b=z[...,[i^(1<<axis) for i in ids],:]
+    return (a+b)*2**-.5,(a-b)*2**-.5
+
+def reopen_coarse_fine(coarse,detail,axis):
+    if coarse.shape!=detail.shape or coarse.shape[-2:]!=(8,24) or type(axis) is not int or not 0<=axis<4:
+        raise ValueError("coarse and detail retained")
+    ids=[i for i in range(16) if not i&(1<<axis)]
+    order=ids+[i^(1<<axis) for i in ids]
+    z=torch.cat(((coarse+detail)*2**-.5,(coarse-detail)*2**-.5),dim=-2)
+    return z[...,sorted(range(16),key=order.__getitem__),:].reshape(*z.shape[:-2],384)
+
+def score_features(x,h,kind):
+    """A new explicitly registered additive SCORE residual, not a
+    replacement for existing C3 features. Each compact pair supplies
+    dot/wedge; the shared unary energy is a common-logit gauge.
+    E8 feature branch is separate (expensive root observation).
+    """
+    if kind=="pair":
+        z=invariant_features(x,h).reshape(*x.shape[:-1],-1,3)
+        return z[...,1:].reshape(x.shape)
+    if kind=="e8":return e8_features(x,h)
+    raise ValueError("unknown hyperfabric residual kind")
