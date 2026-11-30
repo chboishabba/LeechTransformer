@@ -110,10 +110,11 @@ class LeechAttention(nn.Module):
         past_kv/present_kv: (k, v) в форме [B, H, T, head_dim].
         """
         B, T, _ = x.shape
-        if attention_mask is not None and (use_cache or past_kv is not None or
-                attention_mask.shape != (T,T) or attention_mask.dtype != torch.bool or
+        past_len = past_kv[0].shape[2] if past_kv is not None else 0
+        if attention_mask is not None and ((past_kv is not None and not use_cache) or
+                attention_mask.shape != (T,T+past_len) or attention_mask.dtype != torch.bool or
                 attention_mask.device != x.device or not bool(attention_mask.any(-1).all())):
-            raise ValueError("explicit block mask requires noncached square boolean attention")
+            raise ValueError("explicit block mask requires valid query/key dimensions")
         qkv = self.qkv(x).reshape(B, T, 3, self.n_heads, self.head_dim)
         qkv = qkv.permute(2, 0, 3, 1, 4)
         q, k, v = qkv.unbind(0)  # [B,H,T,hd]
@@ -136,7 +137,9 @@ class LeechAttention(nn.Module):
             T_k = k.size(2)
             # если T == 1 и кэш используется, "будущих" ключей нет -> маска не нужна
             scores = (q @ k.transpose(-2, -1)) * self.scale  # [B,H,T,T_k]
-            if T > 1:
+            if attention_mask is not None:
+                scores = scores.masked_fill(~attention_mask, float("-inf"))
+            elif T > 1:
                 # On resumed multi-token chunks, query row 0 is at
                 # past_len, not position zero. Zero-offset slicing
                 # mistakenly masks all earlier keys in such chunks.
@@ -251,15 +254,22 @@ class LeechBlock(nn.Module):
             # Branch each candidate position from the same committed prefix
             # history. Candidate histories do NOT advance the source revision.
             # This exposes one batched selected-expert request per layer/round.
-            if (not isinstance(self.moe,HistoryOrbitMoE) or expert_history is not None or
-                    use_cache or not 0<=refinement_prefix<normalized.shape[1]):
-                raise ValueError("independent block candidates require fresh source histories")
+            # A cached candidate-only call retains immutable committed
+            # prefix KV/history. All candidate histories fork from it.
+            cached_branch = use_cache and past_kv is not None and expert_history is not None
+            if (not isinstance(self.moe,HistoryOrbitMoE) or
+                    not 0<=refinement_prefix<normalized.shape[1] or
+                    (cached_branch and (self.training or refinement_prefix!=0 or
+                     attention_mask is None or not bool(attention_mask.all()))) or
+                    (not cached_branch and (use_cache or expert_history is not None or past_kv is not None))):
+                raise ValueError("invalid independent candidate history boundary")
             B,T,D=normalized.shape;p=refinement_prefix
             if p:
                 prefix_out,new_history,_,_,_=self.moe(normalized[:,:p],train_sign=self.training)
             else:
                 prefix_out=normalized[:,:0]
-                new_history=normalized.new_zeros(B,self.moe.num_experts,D)
+                new_history=(expert_history if cached_branch else
+                    normalized.new_zeros(B,self.moe.num_experts,D))
             n=T-p
             branch=new_history[:,None].expand(B,n,self.moe.num_experts,D).reshape(B*n,self.moe.num_experts,D)
             values,_,_,_,_=self.moe.step(normalized[:,p:].reshape(B*n,D),branch,train_sign=self.training)
