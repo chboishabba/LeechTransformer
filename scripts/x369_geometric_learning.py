@@ -189,7 +189,7 @@ def refine(model,prefix_ids,block,rounds):
     mask=torch.zeros_like(ids,dtype=torch.bool);mask[:,p:]=True
     attn=block_mask(n,p,ids.device);trace=[]
     for i in range(min(rounds,block)):
-        logits=model(ids,attention_mask=attn,denoise_mask=mask,**kwargs(model))[0]
+        logits=model(ids,attention_mask=attn,denoise_mask=mask,refinement_prefix=p,**kwargs(model))[0]
         prob=logits.softmax(-1);conf,choices=prob.max(-1)
         if not bool(torch.isfinite(conf).all()):raise ValueError("nonfinite refinement")
         remaining=int(mask.sum());k=math.ceil(remaining/(min(rounds,block)-i))
