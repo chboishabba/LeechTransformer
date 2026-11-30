@@ -66,7 +66,7 @@ def hyperfabric_step(model,problem,lr,sigma):
     groups=[g[:,i] for i in range(pre)]
     if pre<T:groups.append(g[:,pre:].reshape(B*(T-pre),D))
     if len(groups)!=len(records):raise ValueError("source observation count")
-    cache=[];ds=[];ws=[];grad=g.new_zeros(D)
+    cache=[];ds=[];ws=[];cs=[];grad=g.new_zeros(D)
     for a,(ids,h,_,w,values,_,x,_) in zip(groups,records):
         if w.shape[1]!=2:raise ValueError("top-two relative credit required")
         all_f=score_features(x[:,None,:].expand_as(h),h,core.hyperfabric_residual)
@@ -76,13 +76,16 @@ def hyperfabric_step(model,problem,lr,sigma):
         v=(values*a[:,None,:]).sum(-1)
         credit=w*(v-(w*v).sum(-1,keepdim=True))
         grad+=(credit[...,None]*f).sum((0,1))
-        ds.append(f[:,0]-f[:,1]);ws.append(w[:,0]*w[:,1])
+        ds.append(f[:,0]-f[:,1]);ws.append(w[:,0]*w[:,1]);cs.append(v[:,0]-v[:,1])
     # The feature coefficients are ALREADY in the outer/inner invariant
     # chart (not native triads). Do not apply the hidden chart a second time.
     replay=route_reweight(model,problem,ctx,score_cache=cache)
     if not all(torch.equal(a,b) for a,b in zip(base[:4],replay[:4])):
         raise ValueError("hyperfabric retained baseline differs")
-    D=torch.cat(ds);w=torch.cat(ws);delta,solve=fisher_direction(D,w,grad)
+    D=torch.cat(ds);w=torch.cat(ws)
+    if core.hyperfabric_residual=="pair":
+        delta,solve=signed_pair_fisher(D,w,torch.cat(cs),grad)
+    else:delta,solve=fisher_direction(D,w,grad)
     old=p.clone();best=None;chosen=None;accepted=False;full=False;trials=[]
     norm=float(delta.norm())
     if solve["converged"] and norm>0:
@@ -107,11 +110,65 @@ def hyperfabric_step(model,problem,lr,sigma):
         finally:
             if not accepted:p.copy_(old)
     q=actual if accepted else base
+    orientation=None
+    if core.hyperfabric_residual=="pair":
+        from models.x369_binary_hyperfabric import pair_orientation_receipt
+        orientation=pair_orientation_receipt(D,p,w)
     return dict(train_ce_before=float(base[3]),train_ce_after=float(q[3]),target_tokens=n,
         objective_before=float(base[2]),objective_after=float(q[2]),layer=j,
         parameter="moe.hyperfabric_weight",hyperfabric_kind=core.hyperfabric_residual,
         route_accepted=accepted,route_trials=trials,metric_solve=solve,
+        orientation_observation=orientation,
         route_parameter_delta_norm=float((p-old).norm()),selected_route_scale=chosen if accepted else None,
         full_source_replay=full,full_expert_suffix_calls=1+int(full),
         retained_reweight_calls=1+sum(t.get("changed",False) for t in trials),
         all_expert_feature_cache_sites=len(cache),backward_calls=0,full_gradient_claimed=False)
+
+
+@torch.no_grad()
+def signed_pair_fisher(D,w,contrast,g,damping=1e-3,iters=32,tolerance=1e-5):
+    """Solve the full even+oriented relative feature system.
+
+    For exact top2 local credit g=D^T diag(w) contrast, let
+    A=diag(sqrt(w))D, b=diag(sqrt(w))contrast. The identity
+    (A^T A+ridge I)^-1 A^T = A^T (A A^T+ridge I)^-1
+    lets us solve on the observed rows, NOT the ambient feature width.
+    The even and oriented contributions both enter AA^T. The original
+    gradient expression and original ridge remain authority: rounding,
+    zero/nonpositive direction or poor residual triggers an explicit
+    primal fallback, not sign loss. No CPU solver or backwards call.
+    """
+    from scripts.x369_route_geometry384 import fisher_direction
+    if (D.ndim!=2 or D.shape[1]%2 or not D.shape[0] or
+        w.shape!=(D.shape[0],) or contrast.shape!=w.shape or g.shape!=(D.shape[1],)
+        or not math.isfinite(damping) or damping<=0 or not all(bool(torch.isfinite(x).all())
+        for x in (D,w,contrast,g)) or bool((w<0).any())):
+        raise ValueError("signed relative system")
+    norm=float(g.norm())
+    attempt=None
+    if D.shape[0]<D.shape[1] and norm>0:
+        ridge=max(float((w[:,None]*D.square()).sum(0).mean())*damping,1e-8)
+        A=w.sqrt()[:,None]*D;b=w.sqrt()*contrast
+        # A retains both even and signed columns; do not use |D|.
+        rhs_error=float((A.T@b-g).norm())/norm
+        # Only enter the reduced solver when the actual differential
+        # agrees with the exact-real row-space credit within tolerance.
+        attempt=dict(rhs_relative_error=rhs_error,rows=D.shape[0],
+                     full_width=D.shape[1],ridge=ridge,converged=False)
+        if math.isfinite(rhs_error) and rhs_error<=tolerance:
+            y,info=fisher_direction(A.T,torch.ones_like(g),b,iters=iters,
+                                    tolerance=tolerance,ridge_override=ridge)
+            delta=A.T@y
+            residual=float((D.T@(w*(D@delta))+ridge*delta-g).norm())/norm
+            accepted=info["converged"] and math.isfinite(residual) and residual<=tolerance and bool(torch.isfinite(delta).all()) and float(delta@g)>0
+            attempt.update(iterations=info["iterations"],native_residual_relative=residual,
+                           converged=accepted)
+            if accepted:
+                return delta,dict(converged=True,iterations=info["iterations"],ridge=ridge,
+                    residual_relative=residual,solver="signed_row_dual",dual_attempt=attempt,
+                    observed_rows=D.shape[0],parameter_width=D.shape[1],
+                    rank_upper_bound=min(D.shape),actual_rank_certified=False,
+                    orientation_retained=True)
+    x,info=fisher_direction(D,w,g,damping=damping,iters=iters,tolerance=tolerance)
+    info.update(solver="full_signed_primal",dual_attempt=attempt,orientation_retained=True)
+    return x,info
