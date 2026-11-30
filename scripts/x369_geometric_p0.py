@@ -58,7 +58,7 @@ def chain(root,reg):
         require(not gap and cp.exists(),"noncontiguous checkpoint chain")
         q=strict_json(rp.read_bytes())
         require(q["registration_sha256"]==file_sha256(root/"registration.json") and
-            q["start_step"]==prev and q["step"]==t and q["checkpoint_sha256"]==file_sha256(cp)
+            q["start_step"]==prev and q["step"]==t and len(q["trace"])==t and q["checkpoint_sha256"]==file_sha256(cp)
             and q["before_model_sha256"]==(reg["initial_model_sha256"] if last is None else last["model_sha256"])
             and (last is None or q["trace"][:prev]==last["trace"]),
             "chain identity")
@@ -248,6 +248,10 @@ def main_run(a):
                 worker_parameter_bytes=0 if parts is None else sum(p.worker_parameter_bytes for p in parts))
             trace.append(q);print(json.dumps(q,allow_nan=False),flush=True)
         require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
+        if cont is not None:
+            parent=Path(cont["parent_run"]);t=cont["step"]
+            require(file_sha256(parent/"registration.json")==cont["registration_sha256"] and
+                file_sha256(parent/f"receipt_{t:06d}.json")==cont["receipt_sha256"],"parent identity changed")
         h=model_digest(model);cp=d/f"step_{end:06d}.pt"
         require(not cp.exists(),"checkpoint exists")
         atomic_torch(cp,dict(model_state_dict=to_cpu_tree(model.state_dict()),config=dataclasses.asdict(model.cfg),
