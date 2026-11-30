@@ -32,7 +32,9 @@ def load_model(path,config=None):
     # The non-tensor runtime settings of a checkpoint are not inferable
     # from shapes. Require a full explicit configuration for active use.
     declared={**saved,**extra}
-    require(fields<=set(declared),"active checkpoint requires complete saved/explicit LeechConfig")
+    # Only the new, explicitly default-off residual field is optional
+    # for historical complete configurations. Tensor layout stays strict.
+    require(fields-{"moe_hyperfabric_residual"}<=set(declared),"active checkpoint requires complete saved/explicit LeechConfig")
     require(all(k not in saved or saved[k]==v for k,v in extra.items()),
             "explicit config contradicts saved configuration")
     cfg=infer_config(weights,saved,config)
