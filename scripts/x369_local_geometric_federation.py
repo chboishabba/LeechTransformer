@@ -72,7 +72,7 @@ def attach(partitions):
         for m in attached:delattr(m,"step")
 
 @torch.no_grad()
-def compare(model,ids,owners,device,**kwargs):
+def compare(model,ids,owners,device,refinement=None,**kwargs):
     """Actual entire recurrent rollout, not just zero-history rows.
     Multiple independently allocated expert instances on one native card.
     Same source checkpoint for both; retain actual FP residual.
@@ -88,6 +88,16 @@ def compare(model,ids,owners,device,**kwargs):
     with attach(parts):
         sync();tic=time.perf_counter()
         b=model(ids,return_expert_histories=True,**kwargs);sync();elapsed=time.perf_counter()-tic
+    round_result=None
+    if refinement is not None:
+        from scripts.x369_geometric_learning import refine
+        prefix,block,rounds=refinement
+        prefix=prefix.to(device)
+        local,local_trace=refine(model,prefix,block,rounds)
+        with attach(parts):remote,remote_trace=refine(model,prefix,block,rounds)
+        round_result=dict(exact_tokens=torch.equal(local,remote),same_round_counts=local_trace==remote_trace,
+            local_tokens=local.cpu().tolist(),partitioned_tokens=remote.cpu().tolist(),
+            local_trace=local_trace,partitioned_trace=remote_trace)
     def err(x,y):return float((x.double()-y.double()).abs().max())
     return dict(logit_max_error=err(a[0],b[0]),hidden_max_error=err(a[1],b[1]),
         history_max_error=max(err(x,y) for x,y in zip(a[4],b[4])),
@@ -97,5 +107,5 @@ def compare(model,ids,owners,device,**kwargs):
         local_seconds=base,partitioned_seconds=elapsed,
         worker_parameter_bytes=sum(p.worker_parameter_bytes for p in parts),
         calls_by_layer=[p.calls for p in parts],owner_groups=owners,
-        physical_devices=1,independent_processes=False,network_measured=False,
+        refinement=round_result,physical_devices=1,independent_processes=False,network_measured=False,
         same_card_speedup_causally_established=False)
