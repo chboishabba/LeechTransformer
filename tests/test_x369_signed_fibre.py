@@ -85,3 +85,10 @@ class SignedFibreTests(unittest.TestCase):
         self.assertEqual(q["solver"],"full_signed_primal")
         self.assertTrue(q["converged"])
         torch.testing.assert_close(H@x,g,atol=1e-8,rtol=1e-8)
+
+    def test_temporal_reverse(self):
+        from models.x369_signed_fibre import two_reads,reopen_two_reads
+        for depth in range(7):
+            for f in atlas(depth):
+                self.assertEqual(reopen_two_reads(*two_reads(f)),f)
+        with self.assertRaises(ValueError):reopen_two_reads((False,),(False,))
