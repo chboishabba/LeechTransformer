@@ -1,0 +1,63 @@
+"""Small CPU source contracts, not native performance acceptance."""
+import unittest
+import torch
+from models.model import LeechConfig,LeechGPT
+from scripts.x369_geometric_p0 import transplant
+from scripts.x369_geometric_learning import (
+    task,forward,prefix_state,suffix_hidden,head_credit,geometric_step,refine,kwargs)
+from scripts.x369_local_geometric_federation import compare
+
+def fixture():
+    torch.manual_seed(41)
+    cfg=LeechConfig(vocab_size=16,d_model=24,n_layers=2,n_heads=1,block_size=8,
+        dropout=0.,lambda_geo=.01,moe_experts=2,moe_top_k=2,moe_expert_width=12,
+        moe_guarded_ffn=True,moe_deployed_parity=True,moe_route_geometry="c2_invariant")
+    source=LeechGPT(cfg).eval()
+    return transplant(source,"c2_c3_residual",torch.tensor([[1,2,3]]),"cpu")[0]
+
+class GeometricP0(unittest.TestCase):
+    def test_prefix_and_head(self):
+        m=fixture();ids=torch.tensor([[1,2,3,4]])
+        for kind in ("ar","block"):
+            pr=task(ids,kind,2,41,3);x,y,attn,mask,p=pr
+            z,h,_,_=m(x,attention_mask=attn,denoise_mask=mask,refinement_prefix=p,**kwargs(m))
+            for i in range(3):
+                q=suffix_hidden(m,pr,i,prefix_state(m,pr,i))
+                torch.testing.assert_close(q,h,rtol=0,atol=0)
+            g=head_credit(m,h,y,mask)
+            ce=torch.nn.functional.cross_entropy(z.flatten(0,1) if mask is None else z[mask],
+                y.flatten() if mask is None else y[mask])
+            grad=torch.autograd.grad(ce,m.head.weight)[0]
+            torch.testing.assert_close(g,grad,atol=1e-6,rtol=1e-5)
+    def test_mask_and_branch(self):
+        m=fixture();ids=torch.tensor([[1,2,3,4,5]])
+        x,y,a,mask,p=task(ids,"block",2,41,1)
+        self.assertTrue(bool(mask[:,2:].all()))
+        with torch.no_grad():
+            q=m(x,attention_mask=a,denoise_mask=mask,refinement_prefix=p,
+                return_expert_histories=True,**kwargs(m))
+            alternate=x.masked_fill(mask,9)
+            r=m(alternate,attention_mask=a,denoise_mask=mask,refinement_prefix=p,
+                return_expert_histories=True,**kwargs(m))
+            self.assertTrue(torch.equal(q[0],r[0]))
+            base=m(ids[:,:2],return_expert_histories=True,**kwargs(m))
+            for h,k in zip(q[4],base[4]):torch.testing.assert_close(h,k,atol=1e-5,rtol=1e-5)
+        tokens,trace=refine(m,ids[:,:2],3,2)
+        self.assertEqual(tokens.shape,(1,3));self.assertEqual(trace[-1]["remaining"],0)
+        self.assertEqual(sum(t["committed"] for t in trace),3)
+    def test_no_ad_update(self):
+        m=fixture();pr=task(torch.tensor([[1,2,3,4]]),"ar",2,41,3)
+        q=geometric_step(m,pr,1,3e-5,.001)
+        self.assertEqual(q["backward_calls"],0)
+        self.assertEqual(q["parameter"],"moe.c3_residual_weight")
+        self.assertLessEqual(q["objective_after"],q["objective_before"]+1e-6)
+        self.assertTrue(all(p.grad is None for p in m.parameters()))
+    def test_federated_round(self):
+        m=fixture();ids=torch.tensor([[1,2,3,4]])
+        x,_,a,mask,p=task(ids,"block",2,41,2)
+        q=compare(m,x,[[0],[1]],"cpu",refinement=(ids[:,:2],2,2),
+            attention_mask=a,denoise_mask=mask,refinement_prefix=p,**kwargs(m))
+        self.assertLessEqual(q["logit_max_error"],1e-5)
+        self.assertTrue(q["same_argmax"])
+        self.assertTrue(q["refinement"]["exact_tokens"])
+        self.assertTrue(all("step" not in b.moe.__dict__ for b in m.blocks))
