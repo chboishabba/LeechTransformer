@@ -84,7 +84,7 @@ def main_run(a):
             "strict student-only guarded or teacher-free deployed source")
     tr,dev,tok=validate_data(donor,assets,s)
     require(a.rounds>=1 and a.sigma>0 and math.isfinite(a.sigma)
-            and 1<=a.eval_rows<=128 and (a.objective=="ar" or 0<=a.prefix<tr.shape[1]),"objective budget")
+            and 1<=a.eval_rows<=128 and 0<=a.prefix<tr.shape[1],"objective budget")
     probe=torch.as_tensor(tr[:1,:min(8,tr.shape[1])].copy(),dtype=torch.long)
     model,transfer=transplant(donor,a.geometry,probe,"cuda:0");del donor
     model,mode=initialise(model,s);model.eval()
@@ -177,15 +177,18 @@ def main_run(a):
             start_step=step,step=end,trace=trace,model_sha256=h,before_model_sha256=before,
             checkpoint_sha256=file_sha256(cp),release_admitted=False))
     elif a.action=="eval":
+        eval_kind=a.eval_objective or a.objective
+        evalreg=dict(reg,objective=eval_kind)
         identity=dict(step=step,model_sha256=model_digest(model),registration_sha256=file_sha256(mp),
-                      ids_sha256=s["dev_ids"]["sha256"])
-        root=d/f"dev_shards_{step:06d}";root.mkdir(exist_ok=True)
+                      ids_sha256=s["dev_ids"]["sha256"],objective=eval_kind)
+        label=f"{eval_kind}_{step:06d}"
+        root=d/f"dev_shards_{label}";root.mkdir(exist_ok=True)
         parts=[];executed=False
         for start in range(0,len(dev),a.eval_rows):
             end=min(start+a.eval_rows,len(dev));out=root/f"rows_{start:06d}.json"
             if not out.exists():
                 if executed:break
-                q=evaluate(model,dev,reg,"cuda:0",start,end);q.update(identity=identity)
+                q=evaluate(model,dev,evalreg,"cuda:0",start,end);q.update(identity=identity)
                 require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
                 exclusive_json(out,q);executed=True
             q=strict_json(out.read_bytes())
@@ -196,9 +199,9 @@ def main_run(a):
         if complete:
             n=sum(q["target_tokens"] for q in parts);ce=math.fsum(q["loss_sum"] for q in parts)/n
             q=dict(identity=identity,complete=True,target_tokens=n,ce_nats=ce,
-                perplexity=math.exp(ce) if a.objective=="ar" else None,
-                masked_token_exp_ce=math.exp(ce) if a.objective=="block" else None,release_admitted=False)
-            out=d/f"dev_{step:06d}.json"
+                perplexity=math.exp(ce) if eval_kind=="ar" else None,
+                masked_token_exp_ce=math.exp(ce) if eval_kind=="block" else None,release_admitted=False)
+            out=d/f"dev_{label}.json"
             if out.exists():require(strict_json(out.read_bytes())==q,"eval changed")
             else:exclusive_json(out,q)
         else:q=dict(identity=identity,complete=False,rows_done=parts[-1]["end"],rows_total=len(dev))
@@ -206,8 +209,21 @@ def main_run(a):
     elif a.action=="generate":
         require(a.prompt is not None and 0<a.max_tokens<model.cfg.block_size,"generation budget")
         if a.objective=="ar":
-            require(a.decode=="full","cached AR remains existing pinned inference owner")
-            q=ar_generate(model,tok,a.prompt,a.max_tokens,kwargs(model),"cuda:0")
+            from scripts.x369_p0_cache_probe import generate as ar_cached
+            ids=list(tok.encode(a.prompt)) or [tok.bos_id()]
+            require(all(0<=v<model.cfg.vocab_size for v in ids),"prompt tokens")
+            ids=ids[-(model.cfg.block_size-a.max_tokens):]
+            def decode_ar(cached):
+                torch.cuda.synchronize();tic=time.perf_counter()
+                q=ar_cached(model,ids,a.max_tokens,tok.eos_id(),kwargs(model),"cuda:0",cached)
+                torch.cuda.synchronize();secs=time.perf_counter()-tic
+                return dict(q,text=tok.decode(q["ids"]),seconds=secs,
+                    tokens_per_second=len(q["ids"])/max(secs,1e-12),cached=cached)
+            if a.decode=="probe":
+                full=decode_ar(False);cached=decode_ar(True)
+                q=dict(full=full,cached=cached,same_ids=full["ids"]==cached["ids"] and full["stop"]==cached["stop"],
+                    universal_equivalence_certified=False,timing_order_controlled=False)
+            else:q=decode_ar(a.decode=="cached")
         else:
             ids=list(tok.encode(a.prompt)) or [tok.bos_id()]
             require(all(0<=v<model.cfg.vocab_size for v in ids),"prompt tokens")
@@ -241,6 +257,7 @@ def main():
     p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
     p.add_argument("--eval-rows",type=int,default=4)
+    p.add_argument("--eval-objective",choices=("ar","block"))
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=8)
     p.add_argument("--decode",choices=("full","cached","probe"),default="full")
     p.add_argument("--generation-receipt",type=Path)
