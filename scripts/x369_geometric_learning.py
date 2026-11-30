@@ -1,0 +1,178 @@
+"""Geometric forward-only and masked block learning on actual LeechGPT.
+
+Kornienko original Leech-LILA; DASHI signed/C3 extensions. Dust activation
+credit: Dahal, Mandal, Gulbahar, Vegesna. The coordinate line search here
+is NOT literal Dust or an unbiased full gradient estimator.
+"""
+import math
+import torch
+from torch.nn import functional as F
+from models.trialectic_wave_prior import unwave3
+
+def block_mask(length,prefix,device):
+    if not 0<=prefix<length:raise ValueError("nonempty refinement block")
+    i=torch.arange(length,device=device)
+    return (i[None,:]<=i[:,None]) | ((i[:,None]>=prefix)&(i[None,:]>=prefix))
+
+def corrupt(ids,prefix,seed,rounds):
+    if not 0<=prefix<ids.shape[1] or rounds<1:raise ValueError("corruption")
+    g=torch.Generator(device="cpu").manual_seed(seed)
+    # Explicit discrete absorbing-mask forward process; uniform noise level.
+    level=int(torch.randint(1,rounds+1,(),generator=g))
+    n=ids.shape[1]-prefix;k=max(1,math.ceil(n*level/rounds))
+    mask=torch.zeros(ids.shape,dtype=torch.bool)
+    for row in mask:
+        row[prefix+torch.randperm(n,generator=g)[:k]]=True
+    return mask.to(ids.device),level
+
+def task(ids,kind,prefix,seed,rounds):
+    if kind=="ar":
+        return ids[:,:-1].contiguous(),ids[:,1:].contiguous(),None,None
+    if kind!="block":raise ValueError("objective")
+    mask,_=corrupt(ids,prefix,seed,rounds)
+    # Erase target token IDs at masked sites as well as their embeddings.
+    return ids.masked_fill(mask,0),ids,block_mask(ids.shape[1],prefix,ids.device),mask
+
+def loss(model,hidden,logits,targets,mask):
+    y=logits.flatten(0,1) if mask is None else logits[mask]
+    t=targets.flatten() if mask is None else targets[mask]
+    ce=F.cross_entropy(y,t)
+    objective=ce+model.cfg.lambda_geo*model.resonance_loss_fn(hidden) if model.cfg.lambda_geo>0 else ce
+    return objective,ce,t.numel()
+
+def kwargs(model):
+    return dict(student_only=model.cfg.moe_guarded_ffn,use_resonator=False)
+
+def forward(model,problem):
+    x,y,attn,mask=problem
+    logits,h,_,_=model(x,attention_mask=attn,denoise_mask=mask,**kwargs(model))
+    return loss(model,h,logits,y,mask)
+
+@torch.no_grad()
+def prefix_state(model,problem,layer):
+    """Exact source block-boundary factorization for frozen earlier blocks.
+    No dropout, cache, stale history or parameter update in the prefix.
+    Retain complete hidden field (not a lossy Fourier magnitude).
+    """
+    if model.training or not 0<=layer<=len(model.blocks):raise ValueError("eval prefix")
+    x,_,attn,mask=problem
+    h=model.tok_emb(x)
+    if mask is not None:h=h.masked_fill(mask[...,None],0.)
+    h=h+model.pos_emb[:,:x.shape[1]]
+    for b in model.blocks[:layer]:
+        h,_,_=b(h,return_expert_history=True,student_only=model.cfg.moe_guarded_ffn,
+                attention_mask=attn)
+    return h
+
+@torch.no_grad()
+def suffix(model,problem,layer,h):
+    _,y,attn,mask=problem
+    for b in model.blocks[layer:]:
+        h,_,_=b(h,return_expert_history=True,student_only=model.cfg.moe_guarded_ffn,
+                attention_mask=attn)
+    h=model.final_norm(h);z=model.head(h)
+    return loss(model,h,z,y,mask)
+
+@torch.no_grad()
+def head_credit(model,h,targets,mask):
+    """Exact real CE derivative via forward sufficient statistics.
+    No backprop; resonance loss is independent of this untied head.
+    """
+    if model.head.weight is model.tok_emb.weight:raise ValueError("tied head")
+    x=h.reshape(-1,h.shape[-1]) if mask is None else h[mask]
+    y=targets.flatten() if mask is None else targets[mask]
+    p=torch.softmax(model.head(x),-1)
+    p.scatter_add_(1,y[:,None],-torch.ones_like(y[:,None],dtype=p.dtype))
+    return p.T@x/len(y)
+
+def axis(n,index,ref):
+    """Complete orthogonal C3 triad chart; retain DC and signed phase.
+    Nontriadic dimensions use original coordinate axes.
+    """
+    q=ref.new_zeros(n);q[index%n]=1
+    return unwave3(q) if n%3==0 else q
+
+def direction(p,index):
+    if p.ndim==1:return axis(p.numel(),index,p)
+    if p.ndim==2:
+        a=axis(p.shape[0],index%p.shape[0],p)
+        b=axis(p.shape[1],index//p.shape[0],p)
+        return a[:,None]*b[None,:]
+    raise ValueError("unsupported parameter geometry")
+
+def candidates(model):
+    """All affine/vector parameters in active blocks, excluding frozen
+    gates/teacher and source-frozen parameters. Embeddings and positions
+    are not part of this restricted forward-only coordinate optimizer.
+    """
+    out=[]
+    for i,b in enumerate(model.blocks):
+        for name,p in b.named_parameters():
+            if p.requires_grad and p.ndim in (1,2) and not name.startswith("ffn.") and name!="quality_gate":
+                out.append((i,name,p))
+    if not out:raise ValueError("no block parameters")
+    return out
+
+@torch.no_grad()
+def geometric_step(model,problem,step,lr,sigma):
+    """One exact head update + one deterministic signed C3 coordinate
+    line search on a source block. Recompute affected suffix only.
+    Objective acceptance uses fit batch alone; no dev selection.
+    """
+    model.eval()
+    if lr<=0 or sigma<=0:raise ValueError("update budget")
+    x,y,_,mask=problem
+    h=model.final_norm(prefix_state(model,problem,len(model.blocks)))
+    z=model.head(h);base,ce,n=loss(model,h,z,y,mask)
+    old=model.head.weight.clone()
+    grad=head_credit(model,h,y,mask)
+    model.head.weight.copy_(old-lr*grad)
+    trial,_,_=loss(model,h,model.head(h),y,mask)
+    head_accept=bool(torch.isfinite(trial) and trial<=base)
+    if not head_accept:model.head.weight.copy_(old)
+    arms=candidates(model);layer,name,p=arms[(step-1)%len(arms)]
+    u=direction(p,(step-1)//len(arms));old=p.clone()
+    boundary=prefix_state(model,problem,layer)
+    baseline,_,_=suffix(model,problem,layer,boundary)
+    best=float(baseline);chosen=0
+    try:
+        for sign in (-1,1):
+            p.copy_(old+sign*sigma*u)
+            v,_,_=suffix(model,problem,layer,boundary)
+            if bool(torch.isfinite(v)) and float(v)<best:best=float(v);chosen=sign
+    finally:p.copy_(old)
+    if chosen:p.copy_(old+chosen*sigma*u)
+    final,final_ce,_=suffix(model,problem,layer,boundary)
+    if not bool(torch.isfinite(final)) or float(final)>float(baseline):
+        p.copy_(old);raise ValueError("line search replay failed")
+    return dict(train_ce_before=float(ce),train_ce_after=float(final_ce),
+        objective_before=float(base),objective_after=float(final),target_tokens=n,
+        head_accepted=head_accept,layer=layer,parameter=name,coordinate=(step-1)//len(arms),
+        accepted_sign=chosen,prefix_blocks=len(model.blocks)+layer,
+        suffix_blocks=4*(len(model.blocks)-layer),backward_calls=0,
+        full_gradient_claimed=False)
+
+@torch.no_grad()
+def refine(model,prefix_ids,block,rounds):
+    """Monotone absorbing-mask reverse refinement, not AR relabeling.
+    Each round predicts every still-masked position from the same
+    revision; commit the most confident fixed number. Fresh histories
+    from complete current revision; no stale autoregressive KV reuse.
+    """
+    if prefix_ids.ndim!=2 or prefix_ids.shape[0]!=1 or block<1 or rounds<1:
+        raise ValueError("single block refinement")
+    p=prefix_ids.shape[1];n=p+block
+    if n>model.cfg.block_size:raise ValueError("block budget")
+    model.eval();ids=torch.cat((prefix_ids,prefix_ids.new_zeros(1,block)),1)
+    mask=torch.zeros_like(ids,dtype=torch.bool);mask[:,p:]=True
+    attn=block_mask(n,p,ids.device);trace=[]
+    for i in range(min(rounds,block)):
+        logits=model(ids,attention_mask=attn,denoise_mask=mask,**kwargs(model))[0]
+        prob=logits.softmax(-1);conf,choices=prob.max(-1)
+        if not bool(torch.isfinite(conf).all()):raise ValueError("nonfinite refinement")
+        remaining=int(mask.sum());k=math.ceil(remaining/(min(rounds,block)-i))
+        pos=conf[0].masked_fill(~mask[0],-1).topk(k).indices
+        ids[0,pos]=choices[0,pos];mask[0,pos]=False
+        trace.append(dict(round=i+1,committed=k,remaining=int(mask.sum())))
+    if bool(mask.any()):raise AssertionError("incomplete refinement")
+    return ids[:,p:],trace
