@@ -739,3 +739,134 @@ coefficient delta; failure is explicit refusal. Then sustained same
 domain learning and matched cost; do not restart accepted branch or
 gate it on B4/E8/math. Use 90s native children, no CI. No new
 native/kernel acceptance; all source bodies committed.
+
+
+## CURRENT — positive zero-mode / first-Tits / E8 / B4 action weld (Dec 1)
+
+User requested the actual commuting maps, not just cardinality no-gos.
+Original owners reopened: FiniteThreeCycleTorusExact,
+IITCubeFirstTitsSL3TranslationIntersectionExact (row/column order3
+determinant-one cycles), Ternary27FirstTitsAlbertExact (sector,row,column),
+X369OriginalSignedSiteOrderBidiExact, X369OriginalTorusGroupLawExact,
+X369OriginalTorusSpectralBasisExact, X369OriginalPointedEightSlotBidiExact,
+C3FourierConjugationExact, Monster3BZeroZetaSquaredC3SeparationExact,
+ExceptionalE8Order3ZetaPhaseExact, exceptional_e8_order3_quotient.py,
+ZetaIrrationalFibreCommutingSquareBidiExact and the original B4 audit.
+Original authors: Kornienko Leech-LILA; Terras finite Fourier, classical
+Weyl group and first-Tits algebra; DASHI source proofs retain their owners.
+No analytic zeta, Monster or Leech-lattice glue identification claimed.
+
+### Positive construction (corrects the overly restrictive 384 interpretation)
+
+384 = 16*3*(9-1) is a linear nonconstant-mode space, NOT a translation
+closed 384-point regular group orbit. Complete to 16*27 = 432 by retaining
+48 independent DC values. This is 16 first-Tits three-sector matrices,
+with each sector a 3x3 original torus. Sector cycle is native rotate3;
+row and column translations are original two C3 factors, with 27-element
+combined group. All commute. 128 channel DC coordinates of the previous
+triad chart are NOT the missing 48 spatial DC modes. Both can coexist.
+Scalar zero, exponent-zero character 1, zero amplitude, missing spatial
+origin and retained DC are distinct. Arbitrary completed fields retain
+48 independent means; original 384-vector alone is embedded with a
+declared zero-mean gauge, not a claim about unknown physical amplitudes.
+Pointed spatial centre c is not the mean; under a translate it changes,
+while DC stays fixed. For pullback f(x+t), offsets d'=d(x+t)-d(t),
+centre c'=c+d(t). Python full_sheet_translate uses f(x-t), i.e. opposite
+displacement convention. Same source indexing, no hidden sign swap.
+
+Leech model owner models/x369_completed_torus_e8.py f120178/cce769a/
+05cfa31: actual original source 9-site order, four Fourier pairs,
+primal completed/pointed maps with inverse, metric-corrected native
+384 chart (prior solver chart), E8 orthonormal frame, actual root
+reflection products, 432 completion BIDI and native C3^3 action.
+For each nonzero frequency pair k=(1,0),(0,1),(1,1),(1,-1), choose
+one of four mutually orthogonal E8 A2 root planes (actual roots from
+existing e8_roots, doubled integer tuples in A2_ROOT_PAIRS).
+For roots a,b, ||a||²=||b||²=2, a·b=-1, use orthonormal columns
+a/sqrt2, (a+2b)/sqrt6. W_k = S_a S_b is +120 degrees; W(t) =
+product_k W_k^(k·t mod3). This is an actual faithful C3² subgroup of
+W(E8), not a mere dimension match. Nonidentity t has one fixed A2
+plane and rotates three: trace=-1, real fixed dimension 2, no common
+fixed subspace over all t. On 48 lanes trace=-48. Thus no permutation
+matrix on 384 labels can represent those same nonidentity torus
+operators (permutation trace nonnegative); the 432 completed site
+representation has trace zero for nontrivial spatial translation.
+The 48 trivial representations omitted explain the negative trace.
+B4 cannot contain C3²; that is irrelevant to this linear Weyl action.
+
+Commuting squares: full translation P_t B=B R_t (B=9x8 real Fourier
+basis); E8 W_t U=U R_t (U=8x8 actual A2 frame); native metric chart
+Q with inverse and complete_native/reopen_native_completed (include
+three independent spatial sector means per block). Native source
+sector cycle commutes with spatial torus action. All four oriented
+pair dot/wedge/energy consumers invariant under simultaneous shifts.
+Actual original E8 root invariant consumer also invariant under
+these Weyl actions. Actual source linear scores transport BOTH
+covector and feature through orthogonal chart. Actual recurrent
+selected expert consumer reopened via transported_source_step:
+full source activation/history, source route IDs, signs, mixture,
+output and next history; no quotient payload substituted. Numerical
+source parity must be measured; a conjugated arbitrary network is
+not thereby equivariant under W_t. Existing C2/C3 residual is not
+silently replaced or claimed torus invariant. New invariant feature
+residual and its training would require explicitly zero-initialized
+source extension and actual native parity, separate new registration.
+
+B4 positive repair: original coset chart preserves group structure
+but mismatches old site projection; cyclic_native_codec in DASHI
+scripts/check_x369_b4_384_coset_weld.py (732948e) uses 128 free
+left-R orbits and indexes phase by R^{-c}. Native pullback c->c+1
+now exactly matches left regular R pullback. Both inverse maps
+explicit; old site labels NOT claimed unchanged. All B4 regular
+actions can be transported on this chart, selected C3 generator
+commutes with torus via native sector action; arbitrary B4 elements
+not claimed to commute. Do not conflate this representation with
+four-dimensional B4 reflection representation or E8 root action.
+
+Formal owner DASHI/Cognition/PNF/X369CompletedTorusZeroZetaWeldExact.agda
+77c92a8/37ebc99: actual source torus <-> first-Tits slot at fixed sector
+BIDI, row/column and sector squares, sector cube and commuting laws,
+actual original character StageCommutingSquare, scalar zero != phase0,
+moving-centre integer regauge, A2 integer-coordinate order3, norm,
+dot/area and torus action composition. Source written; Agda kernel
+unrun. Actual radical matrices/root membership checked independently
+on CPU (not claimed Agda proof of arbitrary E8 root lattice gluing).
+
+Executed independent local exact SymPy audit:
+Fourier B^T B=I, BB^T=I-J/9, corrected Q orthogonal, A2 frame U
+orthogonal; 9/9 Fourier and 9/9 E8 matrix intertwining identities;
+2160/2160 root images, 81/81 compositions, 9 distinct matrices.
+Independent integer signed-permutation B4 orbit audit 384 labels,
+768 inverse checks and 384 generator commuting squares. Separate
+float64 independent 432 completion fixture two roundtrips and 27/27
+combined action squares max abs 6.22e-15. These are local independent
+checks, not execution of committed source. Reproducible exact script
+scripts/certify_x369_completed_torus_e8.py 9b1f630 consumes actual
+source root enumeration and frequency/site order. Runtime regressions
+tests/test_x369_completed_torus_e8.py 7164042/20fa8f4 cover all actions,
+zero/DC non-descent, score and selected history source conjugacy,
+actual original E8 consumer, full 432 BIDI. Repository suite, actual
+trained checkpoint and native performance remain unrun here.
+
+### Validation / next actual consumer weld
+
+Keep previously accepted native learner and continuation intact.
+In new clean checkout run:
+  timeout 90s python -m scripts.certify_x369_completed_torus_e8
+  timeout 90s python -m unittest tests.test_x369_completed_torus_e8
+In DASHI exact-head checkout run:
+  timeout 90s python scripts/check_x369_b4_384_coset_weld.py
+  selected Agda 2.9 checker on X369CompletedTorusZeroZetaWeldExact
+(use existing local check wrapper; no CI). Resolve actual kernel errors
+before promotion. Native audit can be run on gfx803 with
+audit(device="cuda:0",dtype=torch.float32) and source_consumer_probe
+on pinned model state; compare actual finite precision residuals,
+route IDs and signs without changing checkpoint. The positive group
+and chart identities do not require learning experiments to discover.
+Remaining empirical gates: actual checkpoint transport parity,
+zero-residual C3²/E8 additive router feature integration and matched
+learning benefit. Remaining mathematical gates: arbitrary learned
+operator action equivariance, E8-to-Leech glue, other B4 generators
+versus torus, formal root-matrix lift and kernel. No need to run new
+learning before these source/regression checks, no change to prior
+fisher384 or existing continuous run.
