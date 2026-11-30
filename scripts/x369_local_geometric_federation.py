@@ -83,19 +83,36 @@ def compare(model,ids,owners,device,refinement=None,**kwargs):
     model.to(device);ids=ids.to(device)
     def sync():
         if ids.is_cuda:torch.cuda.synchronize()
-    sync();tic=time.perf_counter()
-    a=model(ids,return_expert_histories=True,**kwargs);sync();base=time.perf_counter()-tic
-    with attach(parts):
-        sync();tic=time.perf_counter()
-        b=model(ids,return_expert_histories=True,**kwargs);sync();elapsed=time.perf_counter()-tic
+    def run(partitioned):
+        from contextlib import nullcontext
+        with (attach(parts) if partitioned else nullcontext()):
+            sync();tic=time.perf_counter()
+            out=model(ids,return_expert_histories=True,**kwargs)
+            sync();return out,time.perf_counter()-tic
+    # Warm each path; then ABBA order on the same card, no network.
+    run(False);run(True)
+    for p in parts:p.calls=[0]*len(p.calls)
+    samples=[[],[]];a=b=None
+    for partitioned in (False,True,True,False):
+        out,seconds=run(partitioned);samples[int(partitioned)].append(seconds)
+        if partitioned:b=out
+        else:a=out
+    base=sum(samples[0])/len(samples[0]);elapsed=sum(samples[1])/len(samples[1])
     round_result=None
     if refinement is not None:
         from scripts.x369_geometric_learning import refine
         prefix,block,rounds=refinement
         prefix=prefix.to(device)
+        sync();tic=time.perf_counter()
         local,local_trace=refine(model,prefix,block,rounds)
-        with attach(parts):remote,remote_trace=refine(model,prefix,block,rounds)
-        round_result=dict(exact_tokens=torch.equal(local,remote),same_round_counts=local_trace==remote_trace,
+        sync();full_seconds=time.perf_counter()-tic
+        with attach(parts):
+            sync();tic=time.perf_counter()
+            remote,remote_trace=refine(model,prefix,block,rounds)
+            sync();partitioned_seconds=time.perf_counter()-tic
+        round_result=dict(exact_tokens=torch.equal(local,remote),
+            same_revision_trace=local_trace==remote_trace,
+            local_seconds=full_seconds,partitioned_seconds=partitioned_seconds,
             local_tokens=local.cpu().tolist(),partitioned_tokens=remote.cpu().tolist(),
             local_trace=local_trace,partitioned_trace=remote_trace)
     def err(x,y):return float((x.double()-y.double()).abs().max())
@@ -104,7 +121,8 @@ def compare(model,ids,owners,device,refinement=None,**kwargs):
         exact_logits=torch.equal(a[0],b[0]),
         exact_histories=all(torch.equal(x,y) for x,y in zip(a[4],b[4])),
         same_argmax=torch.equal(a[0].argmax(-1),b[0].argmax(-1)),
-        local_seconds=base,partitioned_seconds=elapsed,
+        local_seconds=base,partitioned_seconds=elapsed,abba_seconds=samples,
+        worker_rows_include_two_timed_rollouts_and_optional_refinement=True,
         worker_parameter_bytes=sum(p.worker_parameter_bytes for p in parts),
         calls_by_layer=[p.calls for p in parts],owner_groups=owners,
         refinement=round_result,physical_devices=1,independent_processes=False,network_measured=False,
