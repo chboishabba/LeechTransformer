@@ -94,3 +94,23 @@ class BinaryHyperfabric(unittest.TestCase):
                 new=load_model(cp)
                 self.assertEqual(new.cfg.moe_hyperfabric_residual,kind)
                 self.assertTrue(torch.equal(new.blocks[-1].moe.hyperfabric_weight,m.blocks[-1].moe.hyperfabric_weight))
+
+    def test_recursive_binary_fibres(self):
+        from models.x369_binary_hyperfabric import binary_fibre_transform
+        for depth in range(1,7):
+            x=torch.arange(2**depth,dtype=torch.float64).reshape((2,)*depth)
+            axes=tuple(range(depth))
+            a=binary_fibre_transform(x,axes,normalization="average")
+            self.assertTrue(torch.equal(binary_fibre_transform(a,axes,normalization="average",inverse=True),x))
+            q=binary_fibre_transform(x,axes)
+            torch.testing.assert_close(binary_fibre_transform(q,axes,inverse=True),x,atol=1e-12,rtol=1e-12)
+            torch.testing.assert_close(q.norm(),x.norm(),atol=1e-12,rtol=1e-12)
+        x=self.x.reshape(2,16,24)
+        for axis in (0,1,2):
+            y=x.movedim(1,axis)
+            z=y.movedim(axis,-1);shape=z.shape
+            for bit in range(4):
+                stride=1<<bit
+                a,b=z.reshape(*shape[:-1],16//(2*stride),2,stride).unbind(-2)
+                z=torch.stack((a+b,a-b),dim=-2).reshape(shape)
+            self.assertTrue(torch.equal(walsh16(y,axis),(z*.25).movedim(-1,axis)))
