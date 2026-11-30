@@ -870,3 +870,145 @@ operator action equivariance, E8-to-Leech glue, other B4 generators
 versus torus, formal root-matrix lift and kernel. No need to run new
 learning before these source/regression checks, no change to prior
 fisher384 or existing continuous run.
+
+
+## CURRENT — binary outer 369 hyperfabric and additive source learning (Dec 1)
+
+User: apply the actual base-2 hyperfabric to the OUTER sixteen
+T27 blocks. Reopened Base369BinaryTernaryRefinement, original
+BinaryBalancedTernarySubcarrierExact / BalancedTritBitFibre,
+Base369ZeroFibre, IndexedCubeMaskSignInstanceExact and generic
+GovernedIndexedResidualCubeExact, #1291 roadmap (head c68b44f),
+original Subset4 Boolean four-cube and Walsh character/inversion
+owners. YM files unchanged, their finite algebra reused only.
+Original Leech-LILA Kornienko, classical Boolean Fourier O'Donnell,
+original DASHI owners preserved. No physical Wilson analogy promoted.
+
+Completed address carrier (C2)^4 x (C3)^3, N(4,3)=432.
+Native vector is R^16 tensor (R^3 tensor nonconstant spatial R^8),
+dimension 384. This is not a regular 384-point permutation action
+of all seven axes. Outer binary actions XOR block IDs; inner
+sector/row/column actions commute. Retain 48 arbitrary spatial
+means for full completion. Outer Walsh constant sector is 24D,
+not the missing spatial DC; remaining 15x24=360. Walsh degree
+counts 1,4,6,4,1 times 24, no spectral degree dropped. Outer
+signed faces use -1/+1 fixed endpoints and free axis typed as 0,
+not absent or scalar-zero block. 81 faces, dimensions 0..4 counts
+16,32,24,8,1. Binary refinement produces both children; face
+split retains exact complementary blocks. Binary coarsening retains
+signed detail, reconstructs both children. Time/history/authority
+indices remain separate, not identified with one of four spatial
+binary index bits.
+
+Positive B4 correction: actual W(B4) = diagonal sign C2^4
+semidirect S4, not the prior nonabelian D4h subgroup of order16.
+B4 label code g = D(s) P_i R^c, eight right-C3 orbits of the 24
+permutation matrices; state bits embed false -> -1, true -> +1.
+Left diagonal toggle mask acts as b xor mask, right R multiplication
+increments c; both commute (left/right regular actions). This
+identifies the actual B4 sign subgroup AND native sector cycle on
+the same 384 labels, preserving site i for these actions. Other
+B4 elements do not automatically commute with the torus. S4
+permutation labels are not the spatial nine-site torus. Implemented
+in existing DASHI check_x369_b4_384_coset_weld.py (8c16e18).
+Independent local integer enumeration: 768 inverse, 6144 outer
+sign, 384 right-cycle, 6144 left/right commute checks PASS.
+
+models/x369_binary_hyperfabric.py d8ea03b/f73aff3: exact face
+codec, binary pair coarse/detail, orthogonal four-stage Walsh
+butterflies, full mixed action and 432 completion, pair/E8
+feature producers. Walsh degree eigenvalues of outer cube
+Laplacian 0,2,4,6,8; E=sum_edges ||x_b-x_c||^2 equals sum
+2*degree*sector energy. Full chart = outer Walsh tensor the
+existing metric-corrected inner chart; inverse and primal/dual
+score pairing preserved. Independent local NumPy integer checks:
+256 Walsh matrix entries, exact H H^T=16I, 16 XOR-character
+matrix squares, Laplacian eigenrelation, 81 face addresses, 108
+child refinements, 216 two-axis refinement endpoint squares,
+1296 face-translation squares PASS. No repo execution inferred.
+
+7ade82a/0d9fb68/0ff59f3: optional fisher_hyperfabric route metric
+solves the existing selected-relative Fisher system in the whole
+mixed chart, native original residual rechecked. Full off-degree
+couplings retained; degree-resolved gradient/proposal energies
+recorded. Orthogonal rechart alone does not guarantee faster CG;
+different diagonal preconditioning is an actual numerical choice.
+No truncation or universal invariance of sampled Fisher inferred.
+
+Actual additive source router (a634cc0/396e9e5/af28401/91bc281/
+041667f/9c5fabd/f978451/906a288/5677297): optional config
+moe_hyperfabric_residual = None/pair/e8, default-off legacy field.
+Only missing default-off config field is newly permitted in strict
+legacy load; tensor key/dtype/shape checks retained. Independent
+native384 coherent C3 only. Original C2/C3 learned parameters and
+feature meaning unchanged. New raw 1x384 coefficient per layer
+starts exactly zero; no-grad zero branch bypasses feature work.
+Pair score = actual Walsh/inner wave dot/wedge after common unary
+gauge removed. E8 arm = original root invariants on same transformed
+lanes, separate cost. Both invariant under simultaneous outer XOR
+and spatial torus actions, not arbitrary sector-C3 component
+rotation or whole learned network equivariance. Full original
+activation/history retained; old route computation still runs.
+Source-only router authority: worker copies omit new score weights
+(2aeeab1). Warm clone admits only one new zero tensor per layer and
+bitwise native AR/block logits, normalized hidden and all histories
+on fixed probe. No-grad zero path exactly reuses original code.
+No universal native parity claim until test. Explicit new spec
+hyperfabric_residual; old source cannot silently load/train new
+weights or continue same rule. For default 12 layers adds 4608
+parameters. Step 3 modulo 24 uses new relative feature Fisher credit
+from actual total CE+resonance final raw credit; old C3 route step1
+continues (optional mixed chart). Reuse retained source boundary,
+all expert score features (including unselected, for top2 guard)
+computed once per site, source router cache keyed by actual incoming
+x/history, cleared in finally. Retained proposal must preserve
+ordered route IDs; full uncached source replay of winning update,
+identical logits/objective and strict fit improvement required.
+Nonconverged metric or no accepted improvement -> restore.
+No backward calls in this path; actual quality/cost unmeasured.
+
+Agda X369BinaryOuterT27HyperfabricExact 4d9ed42/d0069ca: original
+Subset4 BIDI and XOR law; source mixed-depth counts, actual
+outer/row/column/sector squares, instantiated six-face theorem
+with binary mask/row/sector, arbitrary downstream consumer
+agreement; source Walsh inversion at each original first-Tits slot,
+explicit index retention. Kernel unrun. New source regression
+tests/test_x369_binary_hyperfabric.py f5e7722 exercises all faces,
+coarse/detail, Walsh, all 432 mixed action squares, pair/E8
+consumer, old checkpoint loading, new config roundtrip and actual
+small 384 model zero-residual transplant and forward-only step.
+New and prior repo regressions not executed here. Independent
+finite checks are not GPU or kernel receipts.
+
+### Native handoff and remaining precise gates
+
+Keep old accepted 0ed6fd2 / f6fd0ab native checkouts and their
+registrations intact. The new actual model and learning files
+change source identity, so old same-rule continuation uses its
+previous orchestration-only checkout; do NOT extend it on this
+new head under same-rule label. New pair/E8 arms are separately
+registered warm experiments from explicitly chosen own checkpoint,
+prepared with existing stability warm-spec mechanism. First:
+  timeout 90s python -m unittest tests.test_x369_binary_hyperfabric
+  timeout 90s python -m unittest tests.test_x369_completed_torus_e8
+  timeout 90s python -m unittest tests.test_x369_route_geometry384
+Run old/new regression suites separately with exact diagnostics.
+DASHI selected Agda 2.9 checker for
+X369BinaryOuterT27HyperfabricExact and completed torus weld;
+timeout 90s python scripts/check_x369_b4_384_coset_weld.py.
+No CI. New source may need correction from actual diagnostics.
+Prepare new campaign with --route-metric fisher_hyperfabric
+--hyperfabric-residual pair --steps 20 --chunk-steps 1 and actual
+new HEAD, same donor/corpus, original fixed sigma/rate/objective.
+Then block_federated 4 chunks initially, inspect step1 mixed metric
+residual, step3 added-score route trials and actual coefficient
+delta; step0 native transplant must pass. E8 alternative separate
+new registration, not simultaneous parameter addition. Native
+bitwise source replay, actual comparative compute, sustained fixed
+dev and retained phase utility remain empirical. Pair vs E8 are
+matched in added coefficient count, not feature rank or FLOPs.
+No physical cross-process federation, arbitrary learned equivariance,
+Leech glue or earlier nonlinear credit closure claimed. The whole
+outer and inner carrier/address/score geometry is now explicit and
+integrated into actual source; continue accepted existing training
+independently of new kernel/regression gates.
