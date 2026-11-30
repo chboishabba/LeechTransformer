@@ -610,3 +610,132 @@ Native execution frontier: sustain actual retained learner, measure
 same-domain learning and ablations, then compare resource costs and
 expand corpus. New continuation/observer tests and native run unrun.
 No CI, no new Agda kernel receipt. All changes committed.
+
+
+## CURRENT — actual 384-dimensional geometry, dual score chart and observed Fisher weld (Dec 1)
+
+Re-audited master, PR1550 current, prior PRs 1291/1217/1265/1094,
+Paper9 PR1546, Leech PR5 actual current source. Do not re-invent
+the existing 384/24/3/8 architecture. Canonical owners:
+- Docs/LeechLILAPrimePuncturedNineJWaveMaxCut20261101.md and
+  Reasoning/LeechPuncturedNineArithmeticExact,
+  Leech369TrialecticWaveLearningArchitectureBidiExact,
+  LeechPuncturedNineLearningBridgeExact, LeechE8PriorStrataBidiExact.
+- models/trialectic_wave_prior.py actual native contiguous ordered
+  triple, directed self/cyclic/reverse correlation channels.
+- models/punctured_nine_wave_prior.py actual pointed non-DC F3^2
+  basis, independent centre gauge, eight spatial vs eight dual modes.
+- X369PuncturedPairRouteConsumerExact, X369CompositeR4FeatureMetricExact,
+  X369R4SharedScoreConsumerWeldExact, prior exact relative design rank
+  owner scripts/x369_route_capacity_exact.py.
+- Master docs/tetragonal_b4_a2_t9_t18_crosspollination.md and
+  scripts/tetragonal_b4_a2_trialectic_bridge_audit.py. Classical B4
+  signed permutations and actual D4h = W(B2) x W(A1) subgroup.
+  Matching 384 labels is not a neural action identification.
+Original Leech-LILA Kornienko; DASHI geometry and classical mathematical
+owners retained. No ESD changes. No inference of semantic face from sign.
+
+384 = 16*24 = 16*8*3 = 8*48. Native contiguous triad layout is
+[block,site,channel], while the original puncture owner consumes
+contiguous eight-position lanes. Explicit transpose [block,channel,site]
+is a BIDI chart; do not silently substitute the old lane action for
+the conjugated one. Each C3 feature triple has one DC and two phase
+coordinates: 128+256, not 384 independent phase DOFs. Operator report
+phase_nonzero=384 counted native centered coordinates, not independent
+phase dimension. B4 coset labels D4h(16) -> B3(48) -> B4(384)
+can be indexed by block/lane/site with explicit representatives;
+not the same group action. An actual order3 signed permutation
+fixes site projection on 96 labels and moves it on 288; native
+lane cycle fixes all sites. 9 does not divide 384, hence B4 cannot
+contain C3 x C3. Puncture points, Fourier characters, E8 roots and
+Leech-valid actions distinct.
+
+0660f0e/2aea023 adds scripts/x369_route_geometry384.py:
+explicit primal and contragredient dual chart; retain actual dot
+product exactly over reals. Pointed Fourier F=B[1:] is not orthogonal:
+FF^T=I-J/9; (I+J/4)F is orthogonal, since J^2=8J.
+Use this metric-corrected 3x8 chart for solver only; do not assert
+that the translation action is unchanged after metric correction.
+Native trust radius retained, no dropped DC/phase/frequency mode.
+For actual selected top2 score differences D_i=phi1-phi2 and
+s_i=w1*w2, selected distribution Fisher = D^T diag(s) D.
+Rank <= min(number of observed rows,384); actual finite rank and
+future sufficiency not certified. The common unary gauge is removed.
+This is not the full language objective Hessian. CE+resonance
+credit remains actual source-derived. Matrix-free native damped
+CG in corrected chart, diagonal preconditioning, max 32 iterations;
+reopen and check original native residual <=2e-5 and positive
+direction; no CPU fallback or invented solve acceptance. A failed
+solve gives no proposal. Trust radius trials reuse retained whole
+block, source route cell and independent native full replay; strictly
+improving fit objective required. New optional spec route_metric
+fisher384 (e7d8643/a651d86). Default source_euclidean unchanged,
+including same-rule continuation of f6fd0ab via f17fa5d or later
+orchestration-only source. Change metric only in explicit new warm
+registration. New optimizer performance not yet measured.
+
+49d51f3 adds native-layout, primal/dual, metric norm, synthetic
+rank-deficient Fisher and actual small-model step regression.
+DASHI X369Source384ChartMetricExact (cfa46b6/e96f574): index BIDI,
+128+256, DC correlation, relative bilinear, top2 Fisher variance,
+constant-axis metric coefficients. Reuses existing signed triad
+and pair scaled inverses. DASHI check_x369_b4_384_coset_weld.py
+(7533c58): explicit 384 group elements, inverse and action check.
+Independent local SymPy 6 exact matrix identities + top2 polynomial
+PASS; independent compact signed-permutation enumeration 384 labels,
+768 inverse checks, 6144 generator-pair composition checks PASS.
+These are independent checks, not execution of committed Python
+regressions, native training or Agda kernel.
+
+### Whole endpoint / remaining welds (coarse then fine)
+
+G0 native language, warm checkpoint, source C3 route, no-AD
+block objective, same-card four-owner execution: accepted by prior
+operator receipts. G1 finite source geometry: explicit index/dual
+metric and conditional Fisher source bodies now written. G2 observed
+rank/cell: derive relative design on actual native rows, compare
+metric solve admission, accepted coefficient displacement and same
+domain dev/compute; do not infer future nullspace from finite design.
+G3 earlier hidden layers: retained prefix and suffix source owner,
+Dust finite covariance, C3 directed displacement and fixed-route
+selected-history credit already exist. Remaining exact weld is
+downstream consumer credit through nonlinear suffix and history
+recurrence; fixed-route contraction at final layer is not a theorem
+for arbitrary earlier-layer nonlinear paths. Need local JVP/adjoint
+contraction or bounded row-space forward probes plus full replay,
+route-boundary crossing with explicit recomputation, embeddings/
+positions and efficient whole-network update. G4 C3²: existing
+puncture Fourier and pair dot/wedge inverse, same-width residual
+transplant; retain current learned C3 and centre/site action types,
+new residual starts zero, compare actual source logits/history,
+not replace old prior by equal count. G5 E8/Leech: existing rank8
+root enumeration, shared-history owner and Leech move certificates;
+explicit chart/source action and carry, future consumer parity.
+Do not conflate E8 root action with punctured F3². G6 B4/typed
+hyperfabric: finite label BIDI now constructed, actual commuting
+action and consumer-compatible chart only where proved; incompatible
+unchanged action refuted above. G7 distributed refinement: existing
+selected executor and revision/finite block owners; same-card parity
+accepted, independent-process concurrent proposal join/commit and
+heterogeneous CPU/GPU transport still unpaid, no WAN claim.
+G8 sustained learning: same-rule continuation and full-dev paired
+observer from previous tranche; actual expanded corpus/holdout
+discipline and matched learning/time/VRAM original/AdamW still
+empirical. G9 formal: kernel check exact modules and Dust failures
+with actual diagnostics, no promotion from finite checks.
+
+### Execution boundary
+
+Existing accepted retained learner can continue from f17fa5d using
+previous continuation commands; no need to change its optimizer
+contract. For new geometry branch, use actual chosen warm donor spec
+with campaign prepare --route-metric fisher384 (new output, actual
+clean source head), then block_federated, 2 owners, 32 prefix, 4
+rounds, .001 radius, established learning rate, 1-step chunks initially.
+Run python -m unittest tests.test_x369_route_geometry384 and existing
+geometric suite first. Compare first-step metric_solve, observed
+rows/rank upper bound, native residual, actual source replay and
+coefficient delta; failure is explicit refusal. Then sustained same
+domain learning and matched cost; do not restart accepted branch or
+gate it on B4/E8/math. Use 90s native children, no CI. No new
+native/kernel acceptance; all source bodies committed.
