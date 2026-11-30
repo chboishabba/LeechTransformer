@@ -64,7 +64,7 @@ def relative_design(observed):
         ps.append(w[:,0]*w[:,1])
     return torch.cat(ds),torch.cat(ps)
 
-def fisher_direction(design,weights,g,damping=1e-3,iters=32,tolerance=1e-5):
+def fisher_direction(design,weights,g,damping=1e-3,iters=32,tolerance=1e-5,*,ridge_override=None):
     """Damped selected-score Fisher contraction, matrix-free native CG.
     H = D^T diag(w1*w2) D + damping I. This is the selected router
     distribution metric, NOT the full language-loss Hessian.
@@ -78,7 +78,8 @@ def fisher_direction(design,weights,g,damping=1e-3,iters=32,tolerance=1e-5):
     if not design.shape[0]:raise ValueError("empty design")
     D=design;w=weights;d=D.shape[1]
     diagonal=(w[:,None]*D.square()).sum(0)
-    ridge=max(float(diagonal.mean())*damping,1e-8)
+    ridge=max(float(diagonal.mean())*damping,1e-8) if ridge_override is None else float(ridge_override)
+    if not math.isfinite(ridge) or ridge<=0:raise ValueError("Fisher ridge")
     def matvec(v):return D.T@(w*(D@v))+ridge*v
     norm=float(g.norm())
     if norm==0:return g.clone(),dict(converged=True,iterations=0,residual_relative=0.,ridge=ridge)
