@@ -23,7 +23,7 @@ class HistoryOrbitMoE(nn.Module):
                  top_k: int = 2, expert_width: int | None = None,
                  temperature: float = 1.0, route_geometry: str = "raw",
                  transition_rank: int | None = None,
-                 router_selection: str = "topk"):
+                 router_selection: str = "topk", hyperfabric_residual: str | None = None):
         super().__init__()
         if d_model < 1 or num_experts < 2 or not 1 <= top_k <= num_experts:
             raise ValueError("invalid expert configuration")
@@ -49,6 +49,11 @@ class HistoryOrbitMoE(nn.Module):
         self.router_selection = router_selection
         self.route_geometry = route_geometry
         self.transition_rank = transition_rank
+        if hyperfabric_residual not in (None,"pair","e8") or (hyperfabric_residual is not None and (d_model!=384 or route_geometry!="c2_c3_residual")):
+            raise ValueError("hyperfabric residual requires native384 coherent C3")
+        self.hyperfabric_residual=hyperfabric_residual
+        if hyperfabric_residual is not None:
+            self.hyperfabric_weight=nn.Parameter(torch.zeros(1,d_model))
         # Config-owned and nonpersistent; historical state dict unchanged.
         self.history_cap: float | None = None
         width = expert_width or (4 * d_model // top_k)
@@ -221,6 +226,15 @@ class HistoryOrbitMoE(nn.Module):
         if self.route_geometry in ("c2_c2_residual", "c2_c3_residual", "c2_c3_mixed_null_residual"):
             logits = logits + torch.nn.functional.linear(
                 c3_residual_features, self.c3_residual_weight).squeeze(-1)
+        if self.hyperfabric_residual is not None:
+            # A zero extension under no-grad follows the ORIGINAL byte
+            # path. Do not evaluate a potentially costly inactive prior.
+            # With AD enabled, retain its differentiable zero-weight path.
+            if torch.is_grad_enabled() or bool(torch.count_nonzero(self.hyperfabric_weight)):
+                from models.x369_binary_hyperfabric import score_features
+                v=score_features(features[...,:self.d_model],features[...,self.d_model:],
+                                 self.hyperfabric_residual)
+                logits=logits+torch.nn.functional.linear(v,self.hyperfabric_weight).squeeze(-1)
         if self.router_selection == "topk":
             values, ids = torch.topk(logits,self.top_k,dim=-1)
         else:
