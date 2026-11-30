@@ -1,0 +1,96 @@
+"""CPU source contracts; native gfx803 timing and acceptance separate."""
+import itertools,unittest,dataclasses,tempfile
+from pathlib import Path
+import torch
+from models.x369_binary_hyperfabric import (walsh16,outer_shift,face_vertices,
+    face_split,face_reopen,face_children,face_translate,coarse_fine,
+    reopen_coarse_fine,hyper_chart,hyper_reopen,degree_energy,edge_energy,
+    mixed_action,complete,completed_action,invariant_features,e8_features)
+from models.x369_completed_torus_e8 import reopen_native_completed
+from models.model import LeechConfig,LeechGPT
+
+class BinaryHyperfabric(unittest.TestCase):
+    def setUp(self):
+        self.x=torch.randn(2,384,generator=torch.Generator().manual_seed(369),dtype=torch.float64)
+
+    def test_faces_and_residuals(self):
+        counts=[0]*5;refinements=0;translations=0
+        for face in itertools.product((-1,0,1),repeat=4):
+            v=set(face_vertices(face));d=face.count(0);counts[d]+=1
+            self.assertEqual(len(v),2**d)
+            self.assertTrue(torch.equal(face_reopen(*face_split(self.x,face),face),self.x))
+            for k in range(4):
+                if face[k]:continue
+                a,b=map(lambda f:set(face_vertices(f)),face_children(face,k))
+                self.assertEqual(a|b,v);self.assertFalse(a&b);refinements+=1
+            for m in range(16):
+                self.assertEqual({i^m for i in v},set(face_vertices(face_translate(face,m))))
+                translations+=1
+        self.assertEqual(counts,[16,32,24,8,1])
+        self.assertEqual((refinements,translations),(108,1296))
+        for k in range(4):
+            torch.testing.assert_close(reopen_coarse_fine(*coarse_fine(self.x,k),k),
+                self.x,rtol=1e-12,atol=1e-12)
+
+    def test_walsh_and_full_metric(self):
+        H=torch.tensor([[(-1)**((i&j).bit_count()) for j in range(16)] for i in range(16)],dtype=torch.float64)
+        self.assertTrue(torch.equal(H@H,16*torch.eye(16,dtype=H.dtype)))
+        z=self.x.reshape(2,16,24);w=walsh16(z)
+        torch.testing.assert_close(w,H@z/4,atol=1e-12,rtol=1e-12)
+        for m in range(16):
+            t=walsh16(outer_shift(self.x,m).reshape(z.shape))
+            torch.testing.assert_close(t,w*H[:,m,None],atol=1e-12,rtol=1e-12)
+        q=hyper_chart(self.x)
+        torch.testing.assert_close(hyper_reopen(q),self.x,atol=1e-12,rtol=1e-12)
+        torch.testing.assert_close(q.norm(),self.x.norm(),atol=1e-12,rtol=1e-12)
+        self.assertAlmostEqual(float(edge_energy(self.x)),sum(2*k*e for k,e in enumerate(degree_energy(q))),places=8)
+
+    def test_full_completion_and_consumer(self):
+        x=self.x[:1];h=self.x[1:]
+        mu=torch.randn(1,16,3,1,dtype=x.dtype)
+        full=complete(x,mu);xx,mm=reopen_native_completed(full)
+        torch.testing.assert_close(xx,x,atol=1e-12,rtol=1e-12)
+        torch.testing.assert_close(mm,mu,atol=1e-12,rtol=1e-12)
+        for b,s,t,u in itertools.product(range(16),range(3),range(3),range(3)):
+            z=mixed_action(x,b,s,(t,u))
+            means=mu[...,[i^b for i in range(16)],:,:].roll(-s,dims=-2)
+            torch.testing.assert_close(complete(z,means),completed_action(full,b,s,(t,u)),
+                atol=1e-11,rtol=1e-11)
+        for b,t,u in [(1,1,0),(7,0,2),(15,2,1)]:
+            a=mixed_action(x,b,0,(t,u));c=mixed_action(h,b,0,(t,u))
+            torch.testing.assert_close(invariant_features(a,c),invariant_features(x,h),atol=1e-10,rtol=1e-10)
+            torch.testing.assert_close(e8_features(a,c),e8_features(x,h),atol=1e-10,rtol=1e-10)
+
+    def test_legacy_and_actual_zero_transplant(self):
+        from scripts.x369_p0_active import load_model
+        from scripts.x369_hyperfabric_learning import transplant_hyperfabric,hyperfabric_step
+        from scripts.x369_geometric_learning import task
+        cfg=LeechConfig(vocab_size=16,d_model=384,n_layers=1,n_heads=8,block_size=8,
+            dropout=0.,lambda_geo=.01,moe_experts=2,moe_top_k=2,moe_expert_width=12,
+            moe_even_width=12,moe_guarded_ffn=True,moe_deployed_parity=True,
+            moe_route_geometry="c2_c3_residual")
+        source=LeechGPT(cfg).eval()
+        with tempfile.TemporaryDirectory() as td:
+            cp=Path(td)/"legacy.pt";old=dataclasses.asdict(cfg);del old["moe_hyperfabric_residual"]
+            torch.save(dict(config=old,model_state_dict=source.state_dict()),cp)
+            source=load_model(cp)
+            self.assertIsNone(source.cfg.moe_hyperfabric_residual)
+        ids=torch.tensor([[1,2,3,4]])
+        for kind in ("pair","e8"):
+            m,q=transplant_hyperfabric(source,kind,ids,"cpu")
+            self.assertTrue(q["ar_block_logits_hidden_history_bitwise"])
+            old=m.blocks[-1].moe.c3_residual_weight.clone()
+            receipt=hyperfabric_step(m,task(ids,"block",2,41,2),3e-5,.001)
+            self.assertEqual(receipt["backward_calls"],0)
+            self.assertLessEqual(receipt["objective_after"],receipt["objective_before"])
+            self.assertTrue(torch.equal(old,m.blocks[-1].moe.c3_residual_weight))
+            self.assertFalse(hasattr(m.blocks[-1].moe,"_retained_hyperfabric_features"))
+            if receipt["route_accepted"]:
+                self.assertTrue(receipt["full_source_replay"])
+                self.assertGreater(receipt["route_parameter_delta_norm"],0)
+            with tempfile.TemporaryDirectory() as td:
+                cp=Path(td)/"new.pt"
+                torch.save(dict(config=dataclasses.asdict(m.cfg),model_state_dict=m.state_dict()),cp)
+                new=load_model(cp)
+                self.assertEqual(new.cfg.moe_hyperfabric_residual,kind)
+                self.assertTrue(torch.equal(new.blocks[-1].moe.hyperfabric_weight,m.blocks[-1].moe.hyperfabric_weight))
