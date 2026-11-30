@@ -214,6 +214,7 @@ class LeechBlock(nn.Module):
         student_only: bool = False,
         dense_only_skip_unused_moe: bool = False,
         attention_mask: torch.Tensor | None = None,
+        refinement_prefix: int | None = None,
     ):
         # A separate end-to-end rollout trains every student layer even
         # when its quality-admission gate is still zero. This bypasses the
@@ -244,7 +245,25 @@ class LeechBlock(nn.Module):
             if return_expert_history:
                 return x, present, expert_history
             return x, present
-        expert_out, new_history, _, _, _ = self.moe(normalized, expert_history, train_sign=self.training)
+        if refinement_prefix is None:
+            expert_out, new_history, _, _, _ = self.moe(normalized, expert_history, train_sign=self.training)
+        else:
+            # Branch each candidate position from the same committed prefix
+            # history. Candidate histories do NOT advance the source revision.
+            # This exposes one batched selected-expert request per layer/round.
+            if (not isinstance(self.moe,HistoryOrbitMoE) or expert_history is not None or
+                    use_cache or not 0<=refinement_prefix<normalized.shape[1]):
+                raise ValueError("independent block candidates require fresh source histories")
+            B,T,D=normalized.shape;p=refinement_prefix
+            if p:
+                prefix_out,new_history,_,_,_=self.moe(normalized[:,:p],train_sign=self.training)
+            else:
+                prefix_out=normalized[:,:0]
+                new_history=normalized.new_zeros(B,self.moe.num_experts,D)
+            n=T-p
+            branch=new_history[:,None].expand(B,n,self.moe.num_experts,D).reshape(B*n,self.moe.num_experts,D)
+            values,_,_,_,_=self.moe.step(normalized[:,p:].reshape(B*n,D),branch,train_sign=self.training)
+            expert_out=torch.cat((prefix_out,values.reshape(B,n,D)),dim=1)
         student_delta = expert_out
         if self.even_student is not None:
             # The independent even channel is essential: signed experts
@@ -410,6 +429,7 @@ class LeechGPT(nn.Module):
         student_only_layers: tuple[int, ...] | None = None,
         attention_mask: torch.Tensor | None = None,
         denoise_mask: torch.Tensor | None = None,
+        refinement_prefix: int | None = None,
     ) -> tuple[
         torch.Tensor,
         torch.Tensor,
@@ -425,13 +445,21 @@ class LeechGPT(nn.Module):
                 raise ValueError("student_only_layers needs unique valid layers and student_only=True")
         b, t = idx.size()
         assert t <= self.cfg.block_size
-        if attention_mask is not None or denoise_mask is not None:
+        if attention_mask is not None or denoise_mask is not None or refinement_prefix is not None:
             if (use_cache or past_key_values is not None or past_expert_histories is not None or
                     targets is not None or use_resonator or student_only_layers is not None):
                 raise ValueError("block refinement uses fresh histories and external masked objective")
             if denoise_mask is not None and (denoise_mask.shape!=idx.shape or
                     denoise_mask.dtype!=torch.bool or denoise_mask.device!=idx.device):
                 raise ValueError("denoise mask shape/device")
+            if refinement_prefix is not None:
+                p=refinement_prefix
+                if (type(p) is not int or not 0<=p<t or attention_mask is None or denoise_mask is None
+                        or bool(denoise_mask[:,:p].any())):
+                    raise ValueError("invalid block refinement boundary")
+                i=torch.arange(t,device=idx.device)
+                expected=(i[None,:]<=i[:,None]) | ((i[:,None]>=p)&(i[None,:]>=p))
+                if not torch.equal(attention_mask,expected):raise ValueError("refinement attention boundary")
 
         if use_cache:
             past_len = 0
@@ -463,7 +491,7 @@ class LeechGPT(nn.Module):
                 prior_history = None if past_expert_histories is None else past_expert_histories[i]
                 x, present, updated_history = block(
                     x, past_kv=pkv, use_cache=use_cache,attention_mask=attention_mask,
-                    expert_history=prior_history, return_expert_history=True,
+                    refinement_prefix=refinement_prefix,expert_history=prior_history, return_expert_history=True,
                     student_only=(student_only and
                         (student_only_layers is None or i in student_only_layers)),
                     dense_only_skip_unused_moe=(
@@ -475,7 +503,8 @@ class LeechGPT(nn.Module):
                         float(block.quality_gate.detach()) == 0.))
                 new_expert_histories.append(updated_history)
             else:
-                x, present = block(x, past_kv=pkv, use_cache=use_cache,attention_mask=attention_mask)
+                x, present = block(x, past_kv=pkv, use_cache=use_cache,attention_mask=attention_mask,
+                                   refinement_prefix=refinement_prefix)
             if use_cache:
                 assert present is not None
                 new_past.append(present)
