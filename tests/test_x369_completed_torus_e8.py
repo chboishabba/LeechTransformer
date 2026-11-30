@@ -34,3 +34,20 @@ class CompletedTorusE8(unittest.TestCase):
         x,c=pointed_translate(off,sheet[:1],(1,0))
         self.assertNotEqual(float(c),float(sheet[0]))
         torch.testing.assert_close(torch.cat((c,x+c)),full_sheet_translate(sheet,(1,0)),atol=0,rtol=0)
+
+    def test_full_432_completion_and_three_axes(self):
+        from itertools import product
+        from models.x369_completed_torus_e8 import (complete_native,reopen_native_completed,
+            completed_action,native_action)
+        g=torch.Generator().manual_seed(369)
+        x=torch.randn(2,384,generator=g,dtype=torch.float64)
+        m=torch.randn(2,16,3,1,generator=g,dtype=torch.float64)
+        sheet=complete_native(x,m)
+        self.assertEqual(sheet.shape,(2,16,3,9))
+        a,b=reopen_native_completed(sheet)
+        torch.testing.assert_close(a,x,atol=1e-12,rtol=1e-12)
+        torch.testing.assert_close(b,m,atol=1e-12,rtol=1e-12)
+        for s,t,u in product(range(3),repeat=3):
+            full=completed_action(sheet,s,(t,u))
+            expected=complete_native(native_action(x,s,(t,u)),m.roll(-s,dims=-2))
+            torch.testing.assert_close(full,expected,atol=1e-11,rtol=1e-11)
