@@ -252,3 +252,82 @@ optimizer remain unchanged. New model source changed, so restore any
 historical R4 delta in its original source checkout before binding a
 full compatible language checkpoint; do not bypass original fingerprint.
 All new regression modules unrun here. No new GPU or Agda kernel claim.
+
+
+## CURRENT — first native C3 block-federated operational acceptance (30 Nov)
+
+Operator report section 56, executed pinned 0ed6fd2. Raw local receipts
+and full error logs are not accessible in authoring environment.
+Warm donor stable step10. Baseline AR dev 2016 targets CE 4.938933,
+PPL 139.6212 (matches prior stable baseline to reported precision).
+Block dev 688 masked targets CE 6.850057, exp(CE) 943.9349. These are
+different scoring domains; do not compare as the same perplexity.
+
+| Step | Actual forward-only mechanism | Reported observation |
+|---|---|---|
+| 1 | Final C3 route head | fixed ordered route/history cell retained, gradient norm 2.44e-4, objective 6.756180 unchanged at reported precision |
+| 2 | Owner1 expert1 first affine | proposal accepted, fit CE 5.579581 -> 5.579575 |
+| 3 | Layer10 C3 coordinate plus readout | head accepted, fit CE 7.440268 -> 7.437623, objective delta -0.002645 |
+| 4 | Final even affine | accepted, gradient norm 0.53489, fit CE 6.549729 -> 6.549719 |
+
+All backward_calls=0; peak allocated GPU memory <267 MB (not whole-card
+physical VRAM usage). Nonzero gradient and unchanged displayed objective
+on step1 do NOT establish route_accepted or an actual C3 tensor update.
+Step3 head acceptance is not coordinate acceptance; read the actual
+accepted_sign/route_accepted and tensor digests before claiming learned
+C3 phase. Different fit batches/corruptions: do not plot these four
+CE values as a common-domain learning curve. No post-training dev
+measurement in report. No original-vs-DASHI training efficiency claim.
+
+Native step4 generation: 8 tokens, 4 rounds, full 1.010s (7.92 tok/s),
+cached 0.465s (17.22 tok/s), same IDs and complete revision trace,
+2.17x observed probe speedup. Not warmed ABBA end-to-end diffusion
+vs AR comparison, nor universal cache equivalence/quality.
+Native step4 two same-card owners {0,2}/{1,3}: zero reported logits,
+hidden, history discrepancy, same argmax and identical refinement
+trace. Actual owner proposal accepted in step2. No independent-process,
+physical network or durable distributed transaction acceptance.
+Specs/receipts mirrored to TrueNAS per report; binaries untracked;
+original YM changes preserved. No new local execution by author.
+
+### Regression / proof disposition
+
+Operator's Agda checks exited 42, including DustTwoProbeCenteringExact,
+DustHeadBatchCenteringExact and the integrated module. Full/P0 unit-test
+invocations include cancellation and exit1; no complete PASS receipt.
+Exact failing diagnostics absent from supplied report, so no root cause
+or specific unit failures inferred. DASHI 2830956 removes unused
+Repair/Dust/Stream imports from X369ForwardOnlyBlockRefinementExact:
+the actual integer ring bodies and prefix consumer sufficiency use only
+their real dependencies. Independent rational Dust owners retained,
+not marked accepted or bypassed as satisfied. Recheck isolated proof
+module and separately repair/test Dust using actual error output.
+No Agda acceptance from import cleanup. Do not touch original YM tree.
+
+### Next native action: measure sustained learning, not more tiny probes
+
+Preserve the exact native source checkout 0ed6fd2 and existing campaign
+spec, output and cadence; newer commits are documentation/formal
+source changes, not grounds to reset native source identity or optimizer.
+Continue existing block_federated via same original advance invocation,
+first --chunks 1 (step5 and fixed full AR/block dev), then --chunks 5
+(step10), then toward registered step20, if each gate succeeds.
+All original --arm, --prefix, --rounds, --workers, --sigma, --eval-rows,
+--every and spec/output values remain identical; only invocation chunk
+budget changes. Each native child <=90s. Compare full fixed AR dev to
+4.938933 and masked dev to 6.850057 separately, actual scored tokens,
+accepted/rejected route/owner/affine updates, wall time and memory.
+Do not compare different fit rows/corruptions as a curve. Keep holdout
+unopened. No fresh original LILA run required. Run larger admitted
+Agda/mixed corpus as separate registered warm branch after native
+stability, not silently change current corpus. Existing AR stable run
+remains available. Optional matched block_adamw/block_geometric and
+cached AR controls on common domain/prompt/cost are required for
+comparative claims, not first-use prerequisites.
+
+P0 operational block-federated scope accepted by report; sustained
+development improvement, nonzero C3 learned phase, output usability,
+matched forward-only efficiency, independent processes/CPU-GPU and
+kernel/regression acceptance remain explicit. Native evidence now
+guides geometric refinement; do not gate ongoing accepted AR or
+bounded C3 trials on unrelated Dust or YM proof completion.
