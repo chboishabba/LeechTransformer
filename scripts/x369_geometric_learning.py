@@ -27,11 +27,11 @@ def corrupt(ids,prefix,seed,rounds):
 
 def task(ids,kind,prefix,seed,rounds):
     if kind=="ar":
-        return ids[:,:-1].contiguous(),ids[:,1:].contiguous(),None,None
+        return ids[:,:-1].contiguous(),ids[:,1:].contiguous(),None,None,None
     if kind!="block":raise ValueError("objective")
     mask,_=corrupt(ids,prefix,seed,rounds)
     # Erase target token IDs at masked sites as well as their embeddings.
-    return ids.masked_fill(mask,0),ids,block_mask(ids.shape[1],prefix,ids.device),mask
+    return ids.masked_fill(mask,0),ids,block_mask(ids.shape[1],prefix,ids.device),mask,prefix
 
 def loss(model,hidden,logits,targets,mask):
     y=logits.flatten(0,1) if mask is None else logits[mask]
@@ -44,8 +44,8 @@ def kwargs(model):
     return dict(student_only=model.cfg.moe_guarded_ffn,use_resonator=False)
 
 def forward(model,problem):
-    x,y,attn,mask=problem
-    logits,h,_,_=model(x,attention_mask=attn,denoise_mask=mask,**kwargs(model))
+    x,y,attn,mask,prefix=problem
+    logits,h,_,_=model(x,attention_mask=attn,denoise_mask=mask,refinement_prefix=prefix,**kwargs(model))
     return loss(model,h,logits,y,mask)
 
 @torch.no_grad()
@@ -55,26 +55,26 @@ def prefix_state(model,problem,layer):
     Retain complete hidden field (not a lossy Fourier magnitude).
     """
     if model.training or not 0<=layer<=len(model.blocks):raise ValueError("eval prefix")
-    x,_,attn,mask=problem
+    x,_,attn,mask,prefix=problem
     h=model.tok_emb(x)
     if mask is not None:h=h.masked_fill(mask[...,None],0.)
     h=h+model.pos_emb[:,:x.shape[1]]
     for b in model.blocks[:layer]:
         h,_,_=b(h,return_expert_history=True,student_only=model.cfg.moe_guarded_ffn,
-                attention_mask=attn)
+                attention_mask=attn,refinement_prefix=prefix)
     return h
 
 @torch.no_grad()
 def suffix_hidden(model,problem,layer,h):
-    _,_,attn,_=problem
+    _,_,attn,_,prefix=problem
     for b in model.blocks[layer:]:
         h,_,_=b(h,return_expert_history=True,student_only=model.cfg.moe_guarded_ffn,
-                attention_mask=attn)
+                attention_mask=attn,refinement_prefix=prefix)
     return model.final_norm(h)
 
 @torch.no_grad()
 def suffix(model,problem,layer,h):
-    _,y,_,mask=problem
+    _,y,_,mask,_=problem
     h=suffix_hidden(model,problem,layer,h)
     return loss(model,h,model.head(h),y,mask)
 
@@ -128,8 +128,17 @@ def geometric_step(model,problem,step,lr,sigma):
     """
     model.eval()
     if lr<=0 or sigma<=0 or step<1 or not model.head.weight.requires_grad:raise ValueError("update budget/head")
-    x,y,_,mask=problem
-    arms=candidates(model);layer,name,p=arms[(step-1)%len(arms)]
+    x,y,_,mask,_=problem
+    arms=candidates(model)
+    # Route coordinates first: common activation-only scores cancel.
+    # Alternate actual C3 relational weights with the remaining hidden
+    # operators. Visit late layers first for the smallest causal suffix.
+    routes=[v for v in reversed(arms) if v[1]=="moe.c3_residual_weight"]
+    other=[v for v in reversed(arms) if v[1]!="moe.c3_residual_weight"]
+    selected=routes if step%2 and routes else other
+    if not selected:selected=arms
+    k=(step-1)//2;layer,name,p=selected[k%len(selected)]
+    coordinate=k//len(selected)
     boundary=prefix_state(model,problem,layer)
     h=suffix_hidden(model,problem,layer,boundary)
     z=model.head(h);base,ce,n=loss(model,h,z,y,mask)
@@ -139,7 +148,13 @@ def geometric_step(model,problem,step,lr,sigma):
     trial,_,_=loss(model,h,model.head(h),y,mask)
     head_accept=bool(torch.isfinite(trial) and trial<=base)
     if not head_accept:model.head.weight.copy_(old)
-    u=direction(p,(step-1)//len(arms));old=p.clone()
+    if name=="moe.c3_residual_weight":
+        # Prior exact relative-score weld: remove only common unary gauge.
+        # Keep every signed/DC relational coordinate. Phase axes first.
+        d=p.shape[-1]//2;j=(coordinate+1)%d
+        u=torch.cat((p.new_zeros(d),axis(d,j,p)))[None]
+    else:u=direction(p,coordinate)
+    old=p.clone()
     baseline,_,_=loss(model,h,model.head(h),y,mask)
     best=float(baseline);chosen=0
     try:
@@ -154,7 +169,7 @@ def geometric_step(model,problem,step,lr,sigma):
         p.copy_(old);raise ValueError("line search replay failed")
     return dict(train_ce_before=float(ce),train_ce_after=float(final_ce),
         objective_before=float(base),objective_after=float(final),target_tokens=n,
-        head_accepted=head_accept,layer=layer,parameter=name,coordinate=(step-1)//len(arms),
+        head_accepted=head_accept,layer=layer,parameter=name,coordinate=coordinate,
         accepted_sign=chosen,prefix_blocks=layer,
         suffix_blocks=4*(len(model.blocks)-layer),backward_calls=0,
         full_gradient_claimed=False)
