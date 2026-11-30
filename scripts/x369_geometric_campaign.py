@@ -12,6 +12,7 @@ from scripts.gfx803_moe_gpu_gate import file_sha256 as sha
 from scripts.x369_p0_learner import run_lock
 from scripts.x369_source_acceptance import source_identity
 from scripts.run_x369_ordered_campaign import exclusive_json
+from scripts.x369_geometric_p0 import segment_schedule,segment_start,chain
 ROOT=Path(__file__).resolve().parents[1]
 ARMS=("ar_geometric","ar_adamw","block_geometric","block_adamw")
 OPTIONAL_ARMS=("ar_federated","block_federated")
@@ -36,6 +37,7 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
     require(s["initialization"]=="warm" and s.get("train_scope","all_active")=="all_active",
             "explicit all-active warm spec")
     source_identity(ROOT,a.source_head)
+    require("continuation" not in s,"use explicit extend for continuation; warm reset needs a new spec")
     new=dict(s,source_head=a.source_head,steps=a.steps,chunk_steps=a.chunk_steps)
     require(type(a.steps) is int and a.steps>=a.chunk_steps>0,"budget")
     for k,p in assets.items():new[k]=dict(s[k],path=p)
@@ -46,6 +48,56 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
         warm_asset_sha256=s["teacher"]["sha256"],old_run_changed=False,
         optimizer_reset=True,release_admitted=False))
     print(json.dumps(dict(spec=str(a.output/"spec.json"),source=a.source_head)))
+
+def extend(a):
+    """Prepare a same-rule continuation from a specified committed parent.
+    All paths and the parent revision are bound before creating output.
+    No data/objective changes; a new corpus is a separate warm branch.
+    """
+    parent=a.parent_run.resolve(strict=True);p=a.spec.resolve(strict=True)
+    s=strict_json(p.read_bytes());mp=parent/"registration.json"
+    old=strict_json(mp.read_bytes());t=a.parent_step
+    require(old["spec"]==s and t in old["schedule"] and a.steps>t,"parent and new absolute horizon")
+    require(a.chunk_steps>0,"chunk budget")
+    # Ask the original pinned checkout to attest its exact Python bytes
+    # and resolve the original assets; never import new code in that child.
+    probe="""import json,sys
+from pathlib import Path
+from scripts.x369_p0_active import admission
+from scripts.x369_source_acceptance import source_identity
+from scripts.x369_corpus_admission import strict_json,require
+from scripts.x369_geometric_p0 import chain
+p=Path(sys.argv[1]);d=Path(sys.argv[2]);s=strict_json(p.read_bytes());r=strict_json((d/'registration.json').read_bytes())
+require(r['spec']==s and source_identity(Path.cwd(),s['source_head'])==r['source'],'parent source')
+end,_=chain(d,r)
+print(json.dumps(dict(end=end,assets={k:str(v) for k,v in admission(s,p.parent).items()})))
+"""
+    with run_lock(parent):
+        out=subprocess.run([sys.executable,"-c",probe,str(p),str(parent)],cwd=a.old_checkout.resolve(),
+            capture_output=True,text=True,check=True,timeout=90)
+        q=json.loads(out.stdout);require(t<=q["end"],"committed parent")
+        src=source_identity(ROOT,a.source_head)
+        allowed={"scripts/x369_geometric_p0.py","scripts/x369_geometric_campaign.py"}
+        require(all(src["files"].get(k)==v for k,v in old["source"]["files"].items() if k not in allowed),
+                "learning owner changed")
+        cp=parent/f"step_{t:06d}.pt";rp=parent/f"receipt_{t:06d}.json"
+        receipt=strict_json(rp.read_bytes());h=sha(cp)
+        require(receipt["checkpoint_sha256"]==h and receipt["registration_sha256"]==sha(mp),"parent bytes")
+        new=dict(s,source_head=a.source_head,steps=a.steps,chunk_steps=a.chunk_steps)
+        for k,v in q["assets"].items():new[k]=dict(s[k],path=v)
+        new["teacher"]=dict(path=str(cp),sha256=h);new["config"]=None
+        new["continuation"]=dict(run=str(parent),step=t,registration_sha256=sha(mp),receipt_sha256=sha(rp))
+        d=a.output.resolve()
+        require(d!=parent and not d.is_relative_to(parent) and not parent.is_relative_to(d),"separate output")
+        d.mkdir(mode=0o700,parents=True,exist_ok=False)
+        exclusive_json(d/"spec.json",new)
+        exclusive_json(d/"lineage.json",dict(parent=new["continuation"],parent_source=old["source"]["head"],
+            new_source=a.source_head,absolute_horizon=a.steps,
+            same_learning_owners=True,parent_cursor=t,optimizer_reset=False,release_admitted=False))
+    print(json.dumps(dict(spec=str(d/"spec.json"),start_step=t,target=a.steps,
+        arm=old["objective"]+"_"+old["method"],prefix=old["prefix"],rounds=old["rounds"],
+        sigma=old["sigma"],eval_rows=old["eval_rows"],
+        workers=len(old["training_owner_groups"] or []) or 2)))
 
 def invoke(a,arm,action,*extra):
     objective,method=arm.split("_")
@@ -60,8 +112,13 @@ def advance(a):
     s=strict_json(a.spec.read_bytes());source_identity(ROOT,s["source_head"])
     require(0<a.timeout<=90 and 1<=a.chunks<=100 and 1<=a.eval_rows<=128 and a.every>=1,"budget")
     selected=tuple(a.arm or ARMS);require(len(set(selected))==len(selected),"duplicate arms")
-    schedule=list(range(s["chunk_steps"],s["steps"],s["chunk_steps"]))+[s["steps"]]
-    milestones=[0]+[t for i,t in enumerate(schedule,1) if i%a.every==0 or i==len(schedule)]
+    start=s.get("continuation",{}).get("step",0)
+    schedule=segment_schedule(start,s["steps"],s["chunk_steps"])
+    milestones=[start]+[t for i,t in enumerate(schedule,1) if i%a.every==0 or i==len(schedule)]
+    if start:
+        parent=Path(s["continuation"]["run"])
+        old=strict_json((parent/"registration.json").read_bytes())
+        require(selected==(old["objective"]+"_"+old["method"],),"continuation must retain its original arm")
     dev=np.load((a.spec.parent/s["dev_ids"]["path"]).resolve(),mmap_mode="r",allow_pickle=False)
     n=(len(dev)+a.eval_rows-1)//a.eval_rows
     require(n>0,"empty development")
@@ -72,7 +129,7 @@ def advance(a):
         heldout_selection=False,release_admitted=False)
     def progress(arm):
         root=a.output/arm
-        step=0
+        step=start
         for t in schedule:
             rp=root/f"receipt_{t:06d}.json"
             if not rp.exists():break
@@ -103,7 +160,7 @@ def advance(a):
                 t=progress(arm)
                 if t==s["steps"]:continue
                 invoke(a,arm,"train");end=progress(arm)
-                require(end==(schedule[0] if t==0 else schedule[schedule.index(t)+1]),"unexpected progress")
+                require(end==(schedule[0] if t==start else schedule[schedule.index(t)+1]),"unexpected progress")
                 evaluate(arm,end)
         print(json.dumps(dict(progress={arm:progress(arm) for arm in selected},
             target=s["steps"],milestones=milestones,release_admitted=False)))
@@ -114,6 +171,10 @@ def main():
     for k in ("spec","old-checkout","output"):z.add_argument("--"+k,type=Path,required=True)
     z.add_argument("--source-head",required=True);z.add_argument("--steps",type=int,default=20)
     z.add_argument("--chunk-steps",type=int,default=1)
+    z=sub.add_parser("extend")
+    for k in ("spec","old-checkout","parent-run","output"):z.add_argument("--"+k,type=Path,required=True)
+    z.add_argument("--parent-step",type=int,required=True);z.add_argument("--source-head",required=True)
+    z.add_argument("--steps",type=int,required=True);z.add_argument("--chunk-steps",type=int,default=2)
     z=sub.add_parser("advance")
     for k in ("spec","output"):z.add_argument("--"+k,type=Path,required=True)
     z.add_argument("--arm",action="append",choices=ARMS+OPTIONAL_ARMS)
@@ -122,5 +183,5 @@ def main():
     z.add_argument("--workers",type=int,default=2)
     z.add_argument("--chunks",type=int,default=1);z.add_argument("--every",type=int,default=5)
     z.add_argument("--timeout",type=float,default=90)
-    a=p.parse_args();(prepare if a.action=="prepare" else advance)(a)
+    a=p.parse_args();{"prepare":prepare,"extend":extend,"advance":advance}[a.action](a)
 if __name__=="__main__":main()
