@@ -86,3 +86,15 @@ class GeometricP0(unittest.TestCase):
             self.assertEqual(q["backward_calls"],0)
             self.assertLessEqual(q["objective_after"],q["objective_before"])
             self.assertTrue(all(p.grad is None for p in m.parameters()))
+
+    def test_owner_local_training_join(self):
+        from scripts.x369_local_geometric_federation import Partition,owned_step
+        m=fixture();layer=len(m.blocks)-1
+        part=Partition(m.blocks[layer].moe,[[0],[1]],"cpu")
+        pr=task(torch.tensor([[1,2,3,4]]),"block",2,41,2)
+        q=owned_step(m,pr,part,layer,1,.001)
+        self.assertLessEqual(q["objective_after"],q["objective_before"])
+        self.assertEqual(q["backward_calls"],0)
+        src=dict(part.source.named_parameters())[q["parameter"]]
+        dst=dict(part.workers[q["owner"]].named_parameters())[q["parameter"]]
+        self.assertTrue(torch.equal(src,dst))
