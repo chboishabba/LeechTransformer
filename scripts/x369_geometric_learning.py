@@ -121,6 +121,64 @@ def candidates(model):
     return out
 
 @torch.no_grad()
+def final_affine_step(model,problem,lr):
+    """Contract the complete final even affine CE derivative from the
+    observed boundary, no model backward and no per-coordinate probes.
+    Resonance is included in actual accept/reject, not in the proposal
+    derivative. Real identities; native full last-block replay governs.
+    """
+    b=model.blocks[-1];j=len(model.blocks)-1
+    if b.even_student is None or not b.even_student[-1].weight.requires_grad:
+        raise ValueError("trainable final even affine required")
+    linear=b.even_student[-1];_,y,attn,mask,prefix=problem
+    h=prefix_state(model,problem,j);captured=[]
+    hook=linear.register_forward_pre_hook(lambda _m,args:captured.append(args[0].detach()))
+    try:
+        raw,_,_=b(h,return_expert_history=True,student_only=model.cfg.moe_guarded_ffn,
+                   attention_mask=attn,refinement_prefix=prefix)
+    finally:hook.remove()
+    if len(captured)!=1:raise ValueError("final affine occurrence")
+    a=captured[0];norm=model.final_norm(raw);z=model.head(norm)
+    base,ce,n=loss(model,norm,z,y,mask)
+    # dCE/d(normalised output) = (P-Y)W/N, zero outside scored sites.
+    prob=z.softmax(-1)
+    prob.scatter_add_(-1,y[...,None],-torch.ones_like(y[...,None],dtype=prob.dtype))
+    if mask is not None:prob=prob.masked_fill(~mask[...,None],0.)
+    v=(prob@model.head.weight)/n
+    ln=model.final_norm
+    g=v*ln.weight if ln.weight is not None else v
+    c=raw-raw.mean(-1,keepdim=True)
+    inv=(c.square().mean(-1,keepdim=True)+ln.eps).rsqrt()
+    u=c*inv
+    # LayerNorm differential is the centered projection minus the
+    # normalised radial term, scaled by inverse standard deviation.
+    dr=inv*(g-g.mean(-1,keepdim=True)-u*(g*u).mean(-1,keepdim=True))
+    dr=dr*b.even_output_scale
+    dw=dr.flatten(0,1).T@a.flatten(0,1)
+    db=dr.sum((0,1))
+    if not bool(torch.isfinite(dw).all() and torch.isfinite(db).all()):
+        raise ValueError("nonfinite affine contraction")
+    old=linear.weight.clone();bias=linear.bias
+    oldb=None if bias is None else bias.clone()
+    accepted=False
+    try:
+        linear.weight.copy_(old-lr*dw)
+        if bias is not None and bias.requires_grad:bias.copy_(oldb-lr*db)
+        final,final_ce,_=suffix(model,problem,j,h)
+        accepted=bool(torch.isfinite(final) and final<=base)
+    finally:
+        if not accepted:
+            linear.weight.copy_(old)
+            if bias is not None:bias.copy_(oldb)
+    if not accepted:final,final_ce=base,ce
+    return dict(train_ce_before=float(ce),train_ce_after=float(final_ce),
+        objective_before=float(base),objective_after=float(final),target_tokens=n,
+        layer=j,parameter="even_student.final_affine",affine_accepted=accepted,
+        affine_gradient_norm=float(dw.norm()),prefix_blocks=j,suffix_blocks=2,
+        backward_calls=0,full_gradient_claimed=False,
+        proposal="exact-real CE local differential; resonance checked by actual replay")
+
+@torch.no_grad()
 def geometric_step(model,problem,step,lr,sigma):
     """One exact head update + one deterministic signed C3 coordinate
     line search on a source block. Recompute affected suffix only.
@@ -129,6 +187,8 @@ def geometric_step(model,problem,step,lr,sigma):
     model.eval()
     if lr<=0 or sigma<=0 or step<1 or not model.head.weight.requires_grad:raise ValueError("update budget/head")
     x,y,_,mask,_=problem
+    if step%4==0 and model.blocks[-1].even_student is not None:
+        return final_affine_step(model,problem,lr)
     arms=candidates(model)
     # Route coordinates first: common activation-only scores cancel.
     # Alternate actual C3 relational weights with the remaining hidden
@@ -137,7 +197,8 @@ def geometric_step(model,problem,step,lr,sigma):
     other=[v for v in reversed(arms) if v[1]!="moe.c3_residual_weight"]
     selected=routes if step%2 and routes else other
     if not selected:selected=arms
-    k=(step-1)//2;layer,name,p=selected[k%len(selected)]
+    k=(step-1)//2 if step%2 else (step-2)//4
+    layer,name,p=selected[k%len(selected)]
     coordinate=k//len(selected)
     boundary=prefix_state(model,problem,layer)
     h=suffix_hidden(model,problem,layer,boundary)
