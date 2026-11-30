@@ -90,7 +90,12 @@ def main_run(a):
     model,mode=initialise(model,s);model.eval()
     require(model.cfg.moe_route_geometry=="c2_c3_residual" and not model.cfg.moe_shared_e8_history,
             "coherent C3 independent-history deployment lane")
+    training_groups=None
+    if a.method=="federated":
+        require(2<=a.workers<=model.cfg.moe_experts,"training worker count")
+        training_groups=[list(range(i,model.cfg.moe_experts,a.workers)) for i in range(a.workers)]
     reg=dict(schema=SCHEMA,spec=s,source=src,runtime=gpu,objective=a.objective,
+        training_owner_groups=training_groups,
         method=a.method,prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,geometry=a.geometry,eval_rows=a.eval_rows,
         initial_model_sha256=model_digest(model),transfer=transfer,execution=mode,
         trainable=[n for n,p in model.named_parameters() if p.requires_grad],
@@ -127,6 +132,10 @@ def main_run(a):
         result.update(step=step,registration_sha256=file_sha256(mp),release_admitted=False)
         exclusive_json(d/f"federation_{step:06d}_{a.workers}.json",result)
         print(json.dumps(result,allow_nan=False));return
+    parts=None
+    if a.action=="train" and a.method=="federated":
+        from scripts.x369_local_geometric_federation import Partition,owned_step
+        parts=[Partition(b.moe,training_groups,"cuda:0") for b in model.blocks]
     model.to("cuda:0")
     if a.action=="train":
         if not step:
@@ -152,7 +161,14 @@ def main_run(a):
             ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
             pr=problem(ids,reg,s["seed"]+t)
             torch.cuda.synchronize();tic=time.perf_counter()
-            if opt is None:
+            if parts is not None and t%4==2:
+                layer=len(parts)-1-((t//4)%len(parts))
+                q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
+            elif opt is None:
+                # Odd steps touch source C3 router + head; fourth steps
+                # touch final even affine, neither is worker-owned.
+                if parts is not None and t%4==0 and model.blocks[-1].even_student is None:
+                    raise ValueError("federated schedule requires final even affine")
                 q=geometric_step(model,pr,t,s["learning_rate"],a.sigma)
             else:
                 opt.zero_grad(set_to_none=True);v,ce,n=forward(model,pr)
@@ -163,7 +179,8 @@ def main_run(a):
             torch.cuda.synchronize();secs=time.perf_counter()-tic
             require(all(bool(torch.isfinite(p).all()) for p in model.parameters()),"nonfinite model")
             q.update(step=t,row_indices=rows,seconds=secs,tokens_per_second=q["target_tokens"]/max(secs,1e-12),
-                peak_bytes=torch.cuda.max_memory_allocated())
+                peak_bytes=torch.cuda.max_memory_allocated(),
+                worker_parameter_bytes=0 if parts is None else sum(p.worker_parameter_bytes for p in parts))
             trace.append(q);print(json.dumps(q,allow_nan=False),flush=True)
         require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
         h=model_digest(model);cp=d/f"step_{end:06d}.pt"
@@ -253,7 +270,7 @@ def main():
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
-    p.add_argument("--method",choices=("geometric","adamw"),default="geometric")
+    p.add_argument("--method",choices=("geometric","adamw","federated"),default="geometric")
     p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
     p.add_argument("--eval-rows",type=int,default=4)
