@@ -94,6 +94,7 @@ def continuation(s,src,gpu,mode,model,args):
     os=old["spec"]
     for k in ("tokenizer","train_ids","dev_ids"):
         require(os[k]["sha256"]==s[k]["sha256"],"continuation asset "+k)
+    require(os.get("route_metric","source_euclidean")==s.get("route_metric","source_euclidean"),"continuation metric")
     for k in ("seed","batch","learning_rate","grad_clip","lambda_geo","mode","train_scope","use_resonator"):
         require(os.get(k)==s.get(k),"continuation setting "+k)
     for k in ("objective","method","prefix","rounds","sigma","geometry","eval_rows"):
@@ -134,6 +135,9 @@ def main_run(a):
     require(s["initialization"]=="warm" and s.get("train_scope","all_active")=="all_active",
             "warm all-active source; explicit new registration")
     require(s["mode"] in ("student","deployed"),"active source mode")
+    route_metric=s.get("route_metric","source_euclidean")
+    require(route_metric in ("source_euclidean","fisher384"),"route metric")
+    require(route_metric=="source_euclidean" or a.method!="adamw","metric is a geometric optimizer rule")
     src=source_identity(ROOT,s["source_head"]);gpu=assert_gpu();gpu["torch"]=str(gpu["torch"])
     require(str(gpu["architecture"]).startswith("gfx803"),"native gfx803")
     donor=load_model(assets["teacher"],assets.get("config"))
@@ -229,6 +233,9 @@ def main_run(a):
             if parts is not None and t%4==2:
                 layer=len(parts)-1-((t//4)%len(parts))
                 q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
+            elif opt is None and route_metric=="fisher384" and t%(2*len(model.blocks))==1:
+                from scripts.x369_route_geometry384 import metric_route_step
+                q=metric_route_step(model,pr,s["learning_rate"],a.sigma)
             elif opt is None:
                 # Odd steps touch source C3 router + head; fourth steps
                 # touch final even affine, neither is worker-owned.
