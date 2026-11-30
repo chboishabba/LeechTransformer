@@ -239,3 +239,26 @@ def pair_orientation_receipt(design,weight,probability):
         cross_fisher_frobenius=float(coupling.norm()),
         observed_rows=design.shape[0],orientation_discarded=False,
         universal_consumer_descent_claimed=False)
+
+
+def native_corner_field(x):
+    """Expose the actual observed native signed endpoints with full payload.
+    Missing ternary midpoints are NOT zero-valued observations.
+    Returns views, not invented samples or a dense 81-cell tensor.
+    """
+    from models.x369_signed_fibre import corner_from_storage
+    _check(x);z=x.reshape(*x.shape[:-1],2**4,24)
+    return {corner_from_storage(i,4):z[...,i,:] for i in range(z.shape[-2])}
+
+def reopen_native_corner_field(field):
+    """Complete native corner chart required; unknown or extra signed
+    locations refuse rather than dropping the complement.
+    """
+    from models.x369_signed_fibre import corner_from_storage
+    keys=[corner_from_storage(i,4) for i in range(2**4)]
+    if set(field)!=set(keys):raise ValueError("exact native signed endpoint field required")
+    values=[field[k] for k in keys]
+    v=values[0]
+    if v.shape[-1:]!=(24,) or any(x.shape!=v.shape or x.dtype!=v.dtype or x.device!=v.device for x in values):
+        raise ValueError("native payload mismatch")
+    return torch.stack(values,dim=-2).reshape(*v.shape[:-1],384)
