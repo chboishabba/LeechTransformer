@@ -4,7 +4,8 @@ import torch
 from models.model import LeechConfig,LeechGPT
 from scripts.x369_geometric_p0 import transplant
 from scripts.x369_geometric_learning import (
-    task,forward,prefix_state,suffix_hidden,head_credit,geometric_step,refine,kwargs)
+    task,forward,prefix_state,suffix_hidden,head_credit,geometric_step,refine,kwargs,
+    committed_prefix,candidate_logits,final_affine_step)
 from scripts.x369_local_geometric_federation import compare
 
 def fixture():
@@ -61,3 +62,27 @@ class GeometricP0(unittest.TestCase):
         self.assertTrue(q["same_argmax"])
         self.assertTrue(q["refinement"]["exact_tokens"])
         self.assertTrue(all("step" not in b.moe.__dict__ for b in m.blocks))
+        self.assertEqual(len(q["abba_seconds"][0]),2)
+        self.assertEqual(len(q["abba_seconds"][1]),2)
+
+    def test_committed_prefix_cache(self):
+        m=fixture();ids=torch.tensor([[1,2,3,4,5]])
+        x,_,attn,mask,p=task(ids,"block",2,41,1)
+        ctx=committed_prefix(m,ids[:,:p])
+        before=[h.clone() for h in ctx[1]]
+        full=m(x,attention_mask=attn,denoise_mask=mask,refinement_prefix=p,**kwargs(m))[0][:,p:]
+        actual=candidate_logits(m,x[:,p:],mask[:,p:],ctx)
+        torch.testing.assert_close(actual,full,atol=1e-5,rtol=1e-5)
+        self.assertTrue(all(torch.equal(a,b) for a,b in zip(before,ctx[1])))
+        full,ft=refine(m,ids[:,:p],3,2)
+        cached,ct=refine(m,ids[:,:p],3,2,cached=True)
+        self.assertTrue(torch.equal(full,cached));self.assertEqual(ft,ct)
+
+    def test_final_affine_acceptance(self):
+        m=fixture();ids=torch.tensor([[1,2,3,4]])
+        for kind in ("ar","block"):
+            pr=task(ids,kind,2,41,3)
+            q=final_affine_step(m,pr,3e-5)
+            self.assertEqual(q["backward_calls"],0)
+            self.assertLessEqual(q["objective_after"],q["objective_before"])
+            self.assertTrue(all(p.grad is None for p in m.parameters()))
