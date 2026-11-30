@@ -5,6 +5,7 @@ credit: Dahal, Mandal, Gulbahar, Vegesna. The coordinate line search here
 is NOT literal Dust or an unbiased full gradient estimator.
 """
 import math
+from types import MethodType
 import torch
 from torch.nn import functional as F
 from models.trialectic_wave_prior import unwave3,rotate3,directed_trialectic_invariants
@@ -133,8 +134,11 @@ def final_raw_credit(model,raw,z,y,mask,n):
     u=c*inv
     return inv*(g-g.mean(-1,keepdim=True)-u*(g*u).mean(-1,keepdim=True))
 
+class RouteCellChanged(ValueError):
+    pass
+
 @torch.no_grad()
-def final_route_observe(model,problem,boundary):
+def final_route_observe(model,problem,boundary,retained=None):
     """Actual final-layer selected execution, once. The route cell
     includes all ordered IDs and both incoming and outgoing histories.
     """
@@ -147,13 +151,42 @@ def final_route_observe(model,problem,boundary):
         selected=h[rows,ids]
         phase=rotate3(x)[:,None,:].expand_as(selected)
         phi=directed_trialectic_invariants(phase,selected)
-        records.append((ids.clone(),h.clone(),h1.clone(),w.clone(),values,phi))
-    if hasattr(m,"_selected_credit_observer"):raise ValueError("nested credit observer")
-    m._selected_credit_observer=observe
+        records.append((ids.clone(),h.clone(),h1.clone(),w.clone(),values,phi,x.clone()))
+    if hasattr(m,"_selected_credit_observer") or "step" in m.__dict__:
+        raise ValueError("nested credit observer")
+    original=m.step
+    def step(_self,x,h,train_sign=False):
+        if train_sign:raise ValueError("fixed cell eval only")
+        if retained is None:
+            q=original(x,h,train_sign=False)
+            records[-1]=records[-1]+(q[3].clone(),)
+            return q
+        i=len(records)
+        if i>=len(retained):raise RouteCellChanged("extra site")
+        ids0,h0,h1,_,values,phi,x0,signs=retained[i]
+        if not torch.equal(x,x0) or not torch.equal(h,h0):
+            raise RouteCellChanged("incoming boundary")
+        ids,w=m.select_source_experts(x,h)
+        if not torch.equal(ids,ids0):raise RouteCellChanged("ordered route IDs")
+        # Preserve the actual original expert-ID reduction order.
+        result=x.new_zeros(x.shape)
+        for e in range(m.num_experts):
+            pos=(ids==e).nonzero(as_tuple=False)
+            if pos.numel():
+                rows,slots=pos.unbind(1)
+                result=result.index_add(0,rows,values[rows,slots]*w[rows,slots,None])
+        records.append((ids,h,h1,w,values,phi,x,signs))
+        return result,h1.clone(),ids,signs,w
+    if retained is None:m._selected_credit_observer=observe
+    m.step=MethodType(step,m)
     try:
         raw,_,_=b(boundary,return_expert_history=True,student_only=model.cfg.moe_guarded_ffn,
                    attention_mask=attn,refinement_prefix=prefix)
-    finally:delattr(m,"_selected_credit_observer")
+        if retained is not None and len(records)!=len(retained):
+            raise RouteCellChanged("missing site")
+    finally:
+        delattr(m,"step")
+        if retained is None:delattr(m,"_selected_credit_observer")
     norm=model.final_norm(raw);z=model.head(norm)
     base,ce,n=loss(model,norm,z,y,mask)
     return raw,z,base,ce,n,records
@@ -169,7 +202,7 @@ def final_route_credit(model,problem,observed):
     if p<T:groups.append(g[:,p:].reshape(B*(T-p),D))
     if len(groups)!=len(records):raise ValueError("route observation site count")
     grad=g.new_zeros(D)
-    for a,(_,_,_,w,values,phi) in zip(groups,records):
+    for a,(_,_,_,w,values,phi,_,_) in zip(groups,records):
         if a.shape[0]!=w.shape[0]:raise ValueError("route observation row count")
         v=(values*a[:,None,:]).sum(-1)
         credit=w*(v-(w*v).sum(-1,keepdim=True))
@@ -178,30 +211,73 @@ def final_route_credit(model,problem,observed):
     return torch.cat((torch.zeros_like(grad),grad))[None]
 
 @torch.no_grad()
-def final_route_step(model,problem,lr):
+def final_route_step(model,problem,lr,sigma=None):
+    """Trust-radius line search in the complete relative C3 direction.
+
+    Probe only score reweighting on the fixed selected-history cell.
+    Check baseline native replay bitwise; independently reopen a chosen
+    proposal through the original expert executor before committing.
+    """
     j=len(model.blocks)-1;b=model.blocks[j];p=b.moe.c3_residual_weight
-    if not p.requires_grad or not math.isfinite(lr) or lr<=0:raise ValueError("route update budget")
+    if not p.requires_grad or not math.isfinite(lr) or lr<=0 or (
+            sigma is not None and (not math.isfinite(sigma) or sigma<=0)):
+        raise ValueError("route update budget")
     boundary=prefix_state(model,problem,j)
     base=final_route_observe(model,problem,boundary)
+    replay=final_route_observe(model,problem,boundary,retained=base[5])
+    if not all(torch.equal(x,y) for x,y in zip(base[:4],replay[:4])):
+        raise ValueError("native retained route replay differs from source")
     grad=final_route_credit(model,problem,base)
     if not bool(torch.isfinite(grad).all()):raise ValueError("nonfinite route credit")
+    norm=float(grad.norm())
     old=p.clone();accepted=False;cell=False;changed=False
+    # Existing sigma is a radius in coefficient space, not a learning
+    # rate. The raw gradient step remains one of the candidates.
+    scales=[lr]
+    if sigma is not None and norm>0:
+        scales+= [sigma/norm, sigma/(2*norm), sigma/(4*norm)]
+    scales=sorted(set(scales))
+    if not all(math.isfinite(v) and v>0 for v in scales):
+        raise ValueError("route scale")
+    trials=[];best=None;best_scale=None;full_replay=False
     try:
-        p.copy_(old-lr*grad);changed=not torch.equal(old,p)
-        trial=final_route_observe(model,problem,boundary)
-        cell=len(base[5])==len(trial[5]) and all(
-            all(torch.equal(x,y) for x,y in zip(a[:3],b[:3]))
-            for a,b in zip(base[5],trial[5]))
-        accepted=changed and cell and bool(torch.isfinite(trial[2]) and trial[2]<base[2])
+        for scale in scales:
+            p.copy_(old-scale*grad)
+            differs=not torch.equal(old,p);changed|=differs
+            if not differs:
+                trials.append(dict(scale=scale,changed=False,cell=None,objective=None));continue
+            try:
+                trial=final_route_observe(model,problem,boundary,retained=base[5])
+            except RouteCellChanged:
+                trials.append(dict(scale=scale,changed=True,cell=False,objective=None));continue
+            cell=True
+            finite=bool(torch.isfinite(trial[2]))
+            v=float(trial[2]) if finite else None
+            trials.append(dict(scale=scale,changed=True,cell=True,objective=v))
+            if finite and v<float(base[2]) and (best is None or v<float(best[2])):
+                best=trial;best_scale=scale
+        if best is not None:
+            p.copy_(old-best_scale*grad)
+            actual=final_route_observe(model,problem,boundary);full_replay=True
+            same_cell=len(base[5])==len(actual[5]) and all(
+                all(torch.equal(x,y) for x,y in zip(a[:3],b[:3]))
+                for a,b in zip(base[5],actual[5]))
+            accepted=same_cell and all(torch.equal(x,y) for x,y in zip(best[:4],actual[:4])) and bool(
+                torch.isfinite(actual[2]) and actual[2]<base[2])
     finally:
         if not accepted:p.copy_(old)
-    result=trial if accepted else base
+    result=actual if accepted else base
     return dict(train_ce_before=float(base[3]),train_ce_after=float(result[3]),
         objective_before=float(base[2]),objective_after=float(result[2]),target_tokens=base[4],
         layer=j,parameter="moe.c3_residual_weight",route_cell_retained=cell,
-        route_proposal_changed=changed,route_accepted=accepted,route_gradient_norm=float(grad.norm()),
-        prefix_blocks=j,suffix_blocks=2,backward_calls=0,full_gradient_claimed=False,
-        proposal="exact-real fixed-route CE contraction; actual total-objective replay")
+        route_proposal_changed=changed,route_accepted=accepted,route_gradient_norm=norm,
+        route_parameter_delta_norm=float((p-old).norm()),route_trials=trials,
+        selected_route_scale=best_scale if accepted else None,
+        retained_baseline_exact=True,full_source_replay=full_replay,
+        full_expert_suffix_calls=1+int(full_replay),
+        prefix_blocks=j,suffix_blocks=2+sum(q["changed"] for q in trials)+int(full_replay),
+        backward_calls=0,full_gradient_claimed=False,
+        proposal="fixed-route relative C3 trust-radius; retained expert values, full source acceptance")
 
 @torch.no_grad()
 def final_affine_step(model,problem,lr):
@@ -258,7 +334,7 @@ def geometric_step(model,problem,step,lr,sigma):
     if lr<=0 or sigma<=0 or step<1 or not model.head.weight.requires_grad:raise ValueError("update budget/head")
     x,y,_,mask,_=problem
     if step%(2*len(model.blocks))==1:
-        return final_route_step(model,problem,lr)
+        return final_route_step(model,problem,lr,sigma)
     if step%4==0 and model.blocks[-1].even_student is not None:
         return final_affine_step(model,problem,lr)
     arms=candidates(model)
