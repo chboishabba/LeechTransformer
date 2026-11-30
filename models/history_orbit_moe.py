@@ -246,6 +246,8 @@ class HistoryOrbitMoE(nn.Module):
         result = x.new_zeros(x.shape)
         next_hist = history.clone()
         signs = x.new_zeros(batch,self.top_k)
+        observer=getattr(self,"_selected_credit_observer",None)
+        selected_y=x.new_zeros(batch,self.top_k,self.d_model) if observer is not None else None
         for e in range(self.num_experts):
             positions = (ids == e).nonzero(as_tuple=False)
             if positions.numel() == 0:
@@ -275,10 +277,12 @@ class HistoryOrbitMoE(nn.Module):
             h_c = self.transitions[e](torch.cat((canon_h,canon_x,y_c),dim=-1))
             y = sign*y_c
             updated_h = self.cap_history(sign*h_c)
+            if selected_y is not None:selected_y[b_idx,slot]=y
             contribution = y*weights[b_idx,slot,None]
             result = result.index_add(0,b_idx,contribution)
             next_hist[b_idx,e] = updated_h
             signs[b_idx,slot] = sign.squeeze(-1).detach()
+        if observer is not None:observer(x,history,ids,weights,selected_y,next_hist)
         return result,next_hist,ids,signs,weights
 
     def execute_selected(self, x: torch.Tensor, selected_ids: torch.Tensor,
