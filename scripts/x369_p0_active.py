@@ -64,6 +64,7 @@ def mode_contract(model,mode):
         history="shared_e8" if model.cfg.moe_shared_e8_history else "independent",
         gates=gates,forward_kwargs=dict(student_only=mode=="student",use_resonator=False),
         lambda_geo=float(model.cfg.lambda_geo),resonator_active=False,
+        hyperfabric_residual=model.cfg.moe_hyperfabric_residual,
         core_contracts=[dict(selection=getattr(getattr(b.moe,"core",b.moe),"router_selection"),
             temperature=getattr(getattr(b.moe,"core",b.moe),"temperature"),
             history_cap=getattr(getattr(b.moe,"core",b.moe),"history_cap")) for b in model.blocks],
