@@ -51,7 +51,7 @@ def chain(root,reg):
         q=strict_json(rp.read_bytes())
         require(q["registration_sha256"]==file_sha256(root/"registration.json") and
             q["start_step"]==prev and q["step"]==t and q["checkpoint_sha256"]==file_sha256(cp)
-            and (last is None or q["before_model_sha256"]==last["model_sha256"])
+            and q["before_model_sha256"]==(reg["initial_model_sha256"] if last is None else last["model_sha256"])
             and (last is None or q["trace"][:prev]==last["trace"]),
             "chain identity")
         prev=t;last=q
@@ -88,7 +88,8 @@ def main_run(a):
     probe=torch.as_tensor(tr[:1,:min(8,tr.shape[1])].copy(),dtype=torch.long)
     model,transfer=transplant(donor,a.geometry,probe,"cuda:0");del donor
     model,mode=initialise(model,s);model.eval()
-    require(model.cfg.moe_route_geometry=="c2_c3_residual","coherent C3 deployment lane")
+    require(model.cfg.moe_route_geometry=="c2_c3_residual" and not model.cfg.moe_shared_e8_history,
+            "coherent C3 independent-history deployment lane")
     reg=dict(schema=SCHEMA,spec=s,source=src,runtime=gpu,objective=a.objective,
         method=a.method,prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,geometry=a.geometry,
         initial_model_sha256=model_digest(model),transfer=transfer,execution=mode,
@@ -110,15 +111,17 @@ def main_run(a):
             and saved["trace"]==last["trace"] and saved["config"]==dataclasses.asdict(model.cfg),
             "resume payload")
         model.load_state_dict(saved["model_state_dict"],strict=True)
-        require(model_digest(model)==last["model_sha256"],"resume model")
+        require(model_digest(model)==last["model_sha256"] and len(saved["trace"])==step and
+            all(v["step"]==i+1 and v["row_indices"]==deterministic_indices(len(tr),s["batch"],i+1,s["seed"])
+                for i,v in enumerate(saved["trace"])),"resume model and sampler")
     if a.action=="federation":
         from scripts.x369_local_geometric_federation import compare
-        groups=[list(range(i,model.cfg.moe_experts,a.workers)) for i in range(a.workers)]
         require(2<=a.workers<=model.cfg.moe_experts,"worker count")
+        groups=[list(range(i,model.cfg.moe_experts,a.workers)) for i in range(a.workers)]
         ids=torch.as_tensor(dev[:1,:min(8,dev.shape[1])].copy(),dtype=torch.long)
         if a.objective=="block":
-            x,_,attn,mask=task(ids,"block",min(a.prefix,ids.shape[1]-1),s["seed"],a.rounds)
-            result=compare(model,x,groups,"cuda:0",attention_mask=attn.cuda(),denoise_mask=mask.cuda(),**kwargs(model))
+            x,_,attn,mask,prefix=task(ids,"block",min(a.prefix,ids.shape[1]-1),s["seed"],a.rounds)
+            result=compare(model,x,groups,"cuda:0",attention_mask=attn.cuda(),denoise_mask=mask.cuda(),refinement_prefix=prefix,**kwargs(model))
         else:result=compare(model,ids,groups,"cuda:0",**kwargs(model))
         result.update(step=step,registration_sha256=file_sha256(mp),release_admitted=False)
         exclusive_json(d/f"federation_{step:06d}_{a.workers}.json",result)
@@ -127,9 +130,10 @@ def main_run(a):
     if a.action=="train":
         if step==s["steps"]:print(json.dumps(dict(status="complete",step=step)));return
         opt=None
+        if saved:_restore_rng(saved["rng_state"])
         if a.method=="adamw":
             opt=torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],lr=s["learning_rate"])
-            if saved:_optimizer_state_compatible(opt,saved["optimizer_state_dict"]);_restore_rng(saved["rng_state"])
+            if saved:_optimizer_state_compatible(opt,saved["optimizer_state_dict"])
         elif saved:require(saved["optimizer_state_dict"] is None,"unexpected reverse optimizer state")
         end=next(t for t in reg["schedule"] if t>step);trace=[] if last is None else list(last["trace"])
         before=model_digest(model);torch.cuda.reset_peak_memory_stats()
