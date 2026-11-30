@@ -65,13 +65,18 @@ def prefix_state(model,problem,layer):
     return h
 
 @torch.no_grad()
-def suffix(model,problem,layer,h):
-    _,y,attn,mask=problem
+def suffix_hidden(model,problem,layer,h):
+    _,_,attn,_=problem
     for b in model.blocks[layer:]:
         h,_,_=b(h,return_expert_history=True,student_only=model.cfg.moe_guarded_ffn,
                 attention_mask=attn)
-    h=model.final_norm(h);z=model.head(h)
-    return loss(model,h,z,y,mask)
+    return model.final_norm(h)
+
+@torch.no_grad()
+def suffix(model,problem,layer,h):
+    _,y,_,mask=problem
+    h=suffix_hidden(model,problem,layer,h)
+    return loss(model,h,model.head(h),y,mask)
 
 @torch.no_grad()
 def head_credit(model,h,targets,mask):
@@ -83,7 +88,9 @@ def head_credit(model,h,targets,mask):
     y=targets.flatten() if mask is None else targets[mask]
     p=torch.softmax(model.head(x),-1)
     p.scatter_add_(1,y[:,None],-torch.ones_like(y[:,None],dtype=p.dtype))
-    return p.T@x/len(y)
+    g=p.T@x/len(y)
+    if not bool(torch.isfinite(g).all()):raise ValueError("nonfinite readout credit")
+    return g
 
 def axis(n,index,ref):
     """Complete orthogonal C3 triad chart; retain DC and signed phase.
@@ -120,9 +127,11 @@ def geometric_step(model,problem,step,lr,sigma):
     Objective acceptance uses fit batch alone; no dev selection.
     """
     model.eval()
-    if lr<=0 or sigma<=0:raise ValueError("update budget")
+    if lr<=0 or sigma<=0 or step<1 or not model.head.weight.requires_grad:raise ValueError("update budget/head")
     x,y,_,mask=problem
-    h=model.final_norm(prefix_state(model,problem,len(model.blocks)))
+    arms=candidates(model);layer,name,p=arms[(step-1)%len(arms)]
+    boundary=prefix_state(model,problem,layer)
+    h=suffix_hidden(model,problem,layer,boundary)
     z=model.head(h);base,ce,n=loss(model,h,z,y,mask)
     old=model.head.weight.clone()
     grad=head_credit(model,h,y,mask)
@@ -130,10 +139,8 @@ def geometric_step(model,problem,step,lr,sigma):
     trial,_,_=loss(model,h,model.head(h),y,mask)
     head_accept=bool(torch.isfinite(trial) and trial<=base)
     if not head_accept:model.head.weight.copy_(old)
-    arms=candidates(model);layer,name,p=arms[(step-1)%len(arms)]
     u=direction(p,(step-1)//len(arms));old=p.clone()
-    boundary=prefix_state(model,problem,layer)
-    baseline,_,_=suffix(model,problem,layer,boundary)
+    baseline,_,_=loss(model,h,model.head(h),y,mask)
     best=float(baseline);chosen=0
     try:
         for sign in (-1,1):
@@ -148,7 +155,7 @@ def geometric_step(model,problem,step,lr,sigma):
     return dict(train_ce_before=float(ce),train_ce_after=float(final_ce),
         objective_before=float(base),objective_after=float(final),target_tokens=n,
         head_accepted=head_accept,layer=layer,parameter=name,coordinate=(step-1)//len(arms),
-        accepted_sign=chosen,prefix_blocks=len(model.blocks)+layer,
+        accepted_sign=chosen,prefix_blocks=layer,
         suffix_blocks=4*(len(model.blocks)-layer),backward_calls=0,
         full_gradient_claimed=False)
 
