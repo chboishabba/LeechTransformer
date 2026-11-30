@@ -118,3 +118,29 @@ class GeometricP0(unittest.TestCase):
             self.assertLessEqual(q["objective_after"],q["objective_before"])
             if q["route_accepted"]:self.assertTrue(q["route_cell_retained"])
             self.assertFalse(hasattr(m.blocks[-1].moe,"_selected_credit_observer"))
+
+    def test_retained_selected_values(self):
+        from scripts.x369_geometric_learning import final_route_observe,final_route_step
+        m=fixture();ids=torch.tensor([[1,2,3,4],[4,3,2,1]])
+        for kind in ("ar","block"):
+            pr=task(ids,kind,2,41,3)
+            j=len(m.blocks)-1
+            h=prefix_state(m,pr,j)
+            base=final_route_observe(m,pr,h)
+            # The retained replay must not call the expert/transition modules.
+            def forbidden(*_):
+                raise AssertionError("retained replay executed an expert")
+            hooks=[module.register_forward_pre_hook(forbidden)
+                   for module in list(m.blocks[-1].moe.experts)+list(m.blocks[-1].moe.transitions)]
+            try:replay=final_route_observe(m,pr,h,retained=base[5])
+            finally:
+                for hook in hooks:hook.remove()
+            self.assertTrue(all(torch.equal(a,b) for a,b in zip(base[:4],replay[:4])))
+            q=final_route_step(m,pr,3e-5,.001)
+            self.assertTrue(q["retained_baseline_exact"])
+            self.assertLessEqual(q["objective_after"],q["objective_before"])
+            self.assertLessEqual(q["full_expert_suffix_calls"],2)
+            self.assertEqual(q["backward_calls"],0)
+            if q["route_accepted"]:
+                self.assertTrue(q["full_source_replay"])
+                self.assertGreater(q["route_parameter_delta_norm"],0)
