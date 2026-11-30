@@ -1,0 +1,51 @@
+import unittest
+import torch
+from scripts.x369_route_geometry384 import (lanes,reopen_lanes,chart,unchart,
+    metric_chart,metric_reopen,fisher_direction,relative_design,metric_route_step)
+
+class Geometry384(unittest.TestCase):
+    def test_native_layout_and_dual(self):
+        x=torch.arange(384,dtype=torch.float64)
+        self.assertEqual(lanes(x).shape,(16,3,8))
+        self.assertTrue(torch.equal(reopen_lanes(lanes(x)),x))
+        g=torch.Generator().manual_seed(41)
+        x=torch.randn(4,384,generator=g,dtype=torch.float64)
+        y=torch.randn(4,384,generator=g,dtype=torch.float64)
+        torch.testing.assert_close(unchart(chart(x)),x,rtol=1e-12,atol=1e-12)
+        torch.testing.assert_close(unchart(chart(y,dual=True),dual=True),y,rtol=1e-12,atol=1e-12)
+        torch.testing.assert_close((chart(x)*chart(y,dual=True)).sum((-3,-2,-1)),
+                                   (x*y).sum(-1),rtol=1e-12,atol=1e-12)
+        torch.testing.assert_close(metric_reopen(metric_chart(x)),x,rtol=1e-12,atol=1e-12)
+        torch.testing.assert_close((metric_chart(x)*metric_chart(y)).sum(-1),
+                                   (x*y).sum(-1),rtol=1e-12,atol=1e-12)
+
+    def test_fisher_native_residual(self):
+        g=torch.Generator().manual_seed(19)
+        # Few observed relative score rows, many unobserved directions.
+        D=torch.randn(9,384,generator=g,dtype=torch.float64)
+        w=torch.rand(9,generator=g,dtype=torch.float64)*.25
+        v=D.T@torch.randn(9,generator=g,dtype=torch.float64)
+        z,q=fisher_direction(metric_chart(D),w,metric_chart(v),iters=512,tolerance=1e-9)
+        self.assertTrue(q["converged"])
+        x=metric_reopen(z)
+        H=D.T@(w[:,None]*D)+q["ridge"]*torch.eye(384,dtype=D.dtype)
+        torch.testing.assert_close(H@x,v,rtol=1e-7,atol=1e-7)
+        self.assertGreater(float(v@x),0.)
+        self.assertEqual(q["rank_upper_bound"],9)
+
+    def test_zero_design(self):
+        D=torch.zeros(2,384);w=torch.ones(2)*.25;g=torch.zeros(384)
+        x,q=fisher_direction(D,w,g)
+        self.assertTrue(q["converged"]);self.assertEqual(float(x.norm()),0.)
+
+    def test_actual_model_route(self):
+        from tests.test_x369_geometric_p0 import fixture
+        from scripts.x369_geometric_learning import task
+        m=fixture()
+        pr=task(torch.tensor([[1,2,3,4]]),"block",2,41,2)
+        q=metric_route_step(m,pr,3e-5,.001)
+        self.assertEqual(q["backward_calls"],0)
+        self.assertLessEqual(q["objective_after"],q["objective_before"])
+        if q["route_accepted"]:
+            self.assertTrue(q["full_source_replay"])
+            self.assertTrue(q["metric_solve"]["converged"])
