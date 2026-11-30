@@ -7,7 +7,7 @@ is NOT literal Dust or an unbiased full gradient estimator.
 import math
 import torch
 from torch.nn import functional as F
-from models.trialectic_wave_prior import unwave3
+from models.trialectic_wave_prior import unwave3,rotate3,directed_trialectic_invariants
 
 def block_mask(length,prefix,device):
     if not 0<=prefix<length:raise ValueError("nonempty refinement block")
@@ -120,6 +120,89 @@ def candidates(model):
     if not out:raise ValueError("no block parameters")
     return out
 
+def final_raw_credit(model,raw,z,y,mask,n):
+    """Exact-real CE differential at final pre-LayerNorm state."""
+    prob=z.softmax(-1)
+    prob.scatter_add_(-1,y[...,None],-torch.ones_like(y[...,None],dtype=prob.dtype))
+    if mask is not None:prob=prob.masked_fill(~mask[...,None],0.)
+    v=(prob@model.head.weight)/n
+    ln=model.final_norm
+    g=v*ln.weight if ln.weight is not None else v
+    c=raw-raw.mean(-1,keepdim=True)
+    inv=(c.square().mean(-1,keepdim=True)+ln.eps).rsqrt()
+    u=c*inv
+    return inv*(g-g.mean(-1,keepdim=True)-u*(g*u).mean(-1,keepdim=True))
+
+@torch.no_grad()
+def final_route_observe(model,problem,boundary):
+    """Actual final-layer selected execution, once. The route cell
+    includes all ordered IDs and both incoming and outgoing histories.
+    """
+    b=model.blocks[-1];m=b.moe;_,y,attn,mask,prefix=problem
+    if m.route_geometry!="c2_c3_residual" or getattr(m,"route_probe_action",None) is not None:
+        raise ValueError("coherent unperturbed C3 required")
+    records=[]
+    def observe(x,h,ids,w,values,h1):
+        rows=torch.arange(x.shape[0],device=x.device)[:,None]
+        selected=h[rows,ids]
+        phase=rotate3(x)[:,None,:].expand_as(selected)
+        phi=directed_trialectic_invariants(phase,selected)
+        records.append((ids.clone(),h.clone(),h1.clone(),w.clone(),values,phi))
+    if hasattr(m,"_selected_credit_observer"):raise ValueError("nested credit observer")
+    m._selected_credit_observer=observe
+    try:
+        raw,_,_=b(boundary,return_expert_history=True,student_only=model.cfg.moe_guarded_ffn,
+                   attention_mask=attn,refinement_prefix=prefix)
+    finally:delattr(m,"_selected_credit_observer")
+    norm=model.final_norm(raw);z=model.head(norm)
+    base,ce,n=loss(model,norm,z,y,mask)
+    return raw,z,base,ce,n,records
+
+@torch.no_grad()
+def final_route_credit(model,problem,observed):
+    raw,z,_,_,n,records=observed
+    _,y,_,mask,prefix=problem
+    g=final_raw_credit(model,raw,z,y,mask,n)
+    B,T,D=g.shape
+    p=T if prefix is None else prefix
+    groups=[g[:,i] for i in range(p)]
+    if p<T:groups.append(g[:,p:].reshape(B*(T-p),D))
+    if len(groups)!=len(records):raise ValueError("route observation site count")
+    grad=g.new_zeros(D)
+    for a,(_,_,_,w,values,phi) in zip(groups,records):
+        if a.shape[0]!=w.shape[0]:raise ValueError("route observation row count")
+        v=(values*a[:,None,:]).sum(-1)
+        credit=w*(v-(w*v).sum(-1,keepdim=True))
+        grad+=(credit[...,None]*phi).sum((0,1))
+    # Unary contribution is a common score gauge in exact arithmetic.
+    return torch.cat((torch.zeros_like(grad),grad))[None]
+
+@torch.no_grad()
+def final_route_step(model,problem,lr):
+    j=len(model.blocks)-1;b=model.blocks[j];p=b.moe.c3_residual_weight
+    if not p.requires_grad or not math.isfinite(lr) or lr<=0:raise ValueError("route update budget")
+    boundary=prefix_state(model,problem,j)
+    base=final_route_observe(model,problem,boundary)
+    grad=final_route_credit(model,problem,base)
+    if not bool(torch.isfinite(grad).all()):raise ValueError("nonfinite route credit")
+    old=p.clone();accepted=False;cell=False;changed=False
+    try:
+        p.copy_(old-lr*grad);changed=not torch.equal(old,p)
+        trial=final_route_observe(model,problem,boundary)
+        cell=len(base[5])==len(trial[5]) and all(
+            all(torch.equal(x,y) for x,y in zip(a[:3],b[:3]))
+            for a,b in zip(base[5],trial[5]))
+        accepted=changed and cell and bool(torch.isfinite(trial[2]) and trial[2]<base[2])
+    finally:
+        if not accepted:p.copy_(old)
+    result=trial if accepted else base
+    return dict(train_ce_before=float(base[3]),train_ce_after=float(result[3]),
+        objective_before=float(base[2]),objective_after=float(result[2]),target_tokens=base[4],
+        layer=j,parameter="moe.c3_residual_weight",route_cell_retained=cell,
+        route_proposal_changed=changed,route_accepted=accepted,route_gradient_norm=float(grad.norm()),
+        prefix_blocks=j,suffix_blocks=2,backward_calls=0,full_gradient_claimed=False,
+        proposal="exact-real fixed-route CE contraction; actual total-objective replay")
+
 @torch.no_grad()
 def final_affine_step(model,problem,lr):
     """Contract the complete final even affine CE derivative from the
@@ -140,20 +223,7 @@ def final_affine_step(model,problem,lr):
     if len(captured)!=1:raise ValueError("final affine occurrence")
     a=captured[0];norm=model.final_norm(raw);z=model.head(norm)
     base,ce,n=loss(model,norm,z,y,mask)
-    # dCE/d(normalised output) = (P-Y)W/N, zero outside scored sites.
-    prob=z.softmax(-1)
-    prob.scatter_add_(-1,y[...,None],-torch.ones_like(y[...,None],dtype=prob.dtype))
-    if mask is not None:prob=prob.masked_fill(~mask[...,None],0.)
-    v=(prob@model.head.weight)/n
-    ln=model.final_norm
-    g=v*ln.weight if ln.weight is not None else v
-    c=raw-raw.mean(-1,keepdim=True)
-    inv=(c.square().mean(-1,keepdim=True)+ln.eps).rsqrt()
-    u=c*inv
-    # LayerNorm differential is the centered projection minus the
-    # normalised radial term, scaled by inverse standard deviation.
-    dr=inv*(g-g.mean(-1,keepdim=True)-u*(g*u).mean(-1,keepdim=True))
-    dr=dr*b.even_output_scale
+    dr=final_raw_credit(model,raw,z,y,mask,n)*b.even_output_scale
     dw=dr.flatten(0,1).T@a.flatten(0,1)
     db=dr.sum((0,1))
     if not bool(torch.isfinite(dw).all() and torch.isfinite(db).all()):
@@ -187,6 +257,8 @@ def geometric_step(model,problem,step,lr,sigma):
     model.eval()
     if lr<=0 or sigma<=0 or step<1 or not model.head.weight.requires_grad:raise ValueError("update budget/head")
     x,y,_,mask,_=problem
+    if step%(2*len(model.blocks))==1:
+        return final_route_step(model,problem,lr)
     if step%4==0 and model.blocks[-1].even_student is not None:
         return final_affine_step(model,problem,lr)
     arms=candidates(model)
