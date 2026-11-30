@@ -32,6 +32,8 @@ class Partition:
             # and actual selected FFN/transition only. Other modules cannot run.
             m.router=Unowned()
             m.c3_residual_weight=None
+            if hasattr(m,"hyperfabric_weight"):m.hyperfabric_weight=None
+            m.hyperfabric_residual=None
             m.expert_bias=None
             for e in range(m.num_experts):
                 if e in g:self.map[e]=i
