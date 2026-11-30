@@ -4,7 +4,7 @@ Four matched arms use the same warm language weights and fixed sampler.
 Each subprocess has a hard <=90s deadline. No holdout, no original model
 requirement, no score-based model selection. Original runs are immutable.
 """
-import argparse,json,subprocess,sys
+import argparse,json,subprocess,sys,time
 from pathlib import Path
 import numpy as np
 from scripts.x369_corpus_admission import require,strict_json
@@ -155,6 +155,7 @@ def advance(a):
             exclusive_json(mp,reg)
         for arm in selected:evaluate(arm,progress(arm))
         # One bounded child per arm in each round; never choose by scores.
+        tic=time.perf_counter();initial=sum(progress(arm) for arm in selected)
         for _ in range(a.chunks):
             for arm in selected:
                 t=progress(arm)
@@ -162,6 +163,14 @@ def advance(a):
                 invoke(a,arm,"train");end=progress(arm)
                 require(end==(schedule[0] if t==start else schedule[schedule.index(t)+1]),"unexpected progress")
                 evaluate(arm,end)
+                current={name:progress(name) for name in selected}
+                elapsed=time.perf_counter()-tic;done=sum(current.values())-initial
+                remaining=sum(s["steps"]-v for v in current.values())
+                rate=done/max(elapsed,1e-12)
+                print(json.dumps(dict(status="committed_chunk",progress=current,target=s["steps"],
+                    session_steps=done,session_elapsed_seconds=elapsed,session_steps_per_second=rate,
+                    remaining_steps=remaining,estimated_remaining_seconds=remaining/rate if rate else None,
+                    eta_includes_observed_eval_overhead_only=True)),flush=True)
         print(json.dumps(dict(progress={arm:progress(arm) for arm in selected},
             target=s["steps"],milestones=milestones,release_admitted=False)))
 def main():
