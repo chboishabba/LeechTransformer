@@ -205,15 +205,30 @@ def main_run(a):
         print(json.dumps(q,allow_nan=False))
     elif a.action=="generate":
         require(a.prompt is not None and 0<a.max_tokens<model.cfg.block_size,"generation budget")
-        if a.objective=="ar":q=ar_generate(model,tok,a.prompt,a.max_tokens,kwargs(model),"cuda:0")
+        if a.objective=="ar":
+            require(a.decode=="full","cached AR remains existing pinned inference owner")
+            q=ar_generate(model,tok,a.prompt,a.max_tokens,kwargs(model),"cuda:0")
         else:
             ids=list(tok.encode(a.prompt)) or [tok.bos_id()]
             require(all(0<=v<model.cfg.vocab_size for v in ids),"prompt tokens")
             ids=ids[-(model.cfg.block_size-a.max_tokens):]
             x=torch.tensor([ids],device="cuda:0",dtype=torch.long)
-            y,trace=refine(model,x,a.max_tokens,a.rounds)
-            q=dict(ids=y[0].tolist(),text=tok.decode(y[0].tolist()),refinement=trace)
-        print(json.dumps(q,ensure_ascii=False))
+            def decode(cached):
+                torch.cuda.synchronize();tic=time.perf_counter()
+                y,trace=refine(model,x,a.max_tokens,a.rounds,cached=cached)
+                torch.cuda.synchronize();secs=time.perf_counter()-tic
+                return dict(ids=y[0].tolist(),text=tok.decode(y[0].tolist()),refinement=trace,
+                    seconds=secs,tokens_per_second=y.numel()/max(secs,1e-12),cached=cached)
+            if a.decode=="probe":
+                full=decode(False);cached=decode(True)
+                q=dict(full=full,cached=cached,same_ids=full["ids"]==cached["ids"],
+                    same_revision_trace=full["refinement"]==cached["refinement"],
+                    universal_equivalence_certified=False,timing_order_controlled=False)
+            else:q=decode(a.decode=="cached")
+        q.update(step=step,model_sha256=model_digest(model),objective=a.objective,
+                 registration_sha256=file_sha256(mp),release_admitted=False)
+        if a.generation_receipt is not None:exclusive_json(a.generation_receipt,q)
+        print(json.dumps(q,ensure_ascii=False,allow_nan=False))
     else:print(json.dumps(dict(step=step,target=s["steps"],trace=[] if last is None else last["trace"])))
 
 def main():
@@ -227,6 +242,8 @@ def main():
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
     p.add_argument("--eval-rows",type=int,default=4)
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=8)
+    p.add_argument("--decode",choices=("full","cached","probe"),default="full")
+    p.add_argument("--generation-receipt",type=Path)
     a=p.parse_args()
     with run_lock(a.output.resolve()):main_run(a)
 if __name__=="__main__":main()
