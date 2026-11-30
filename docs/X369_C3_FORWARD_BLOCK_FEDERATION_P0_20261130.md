@@ -181,3 +181,74 @@ and Agda kernel unrun in this tranche. No new GPU acceptance, no
 learned diffusion quality, no accepted native owner-training result.
 Do not extrapolate same-card frozen parity to physical network or
 assume current efficiency better than original without matched evidence.
+
+
+## CURRENT — final C3 route-cell contraction; native execution frontier
+
+Reopened actual model source, selected executor, C3 feature owner, R4
+transplant, source/optimizer contracts and formal consumer owner. The
+last layer's activation input is fixed by earlier blocks; selected
+expert output and transition use unweighted local output. On a fixed
+ordered route cell, mixture weights do not enter history transition.
+Therefore a change confined to the last-layer C3 score head has the
+same local histories as long as selected IDs stay fixed at every site.
+For score feature phi_i, selected output y_i, incoming CE credit g,
+v_i=<g,y_i>, w=softmax(score), exact-real derivative is
+sum_i w_i (v_i-sum_j w_j*v_j) phi_i. At top2 this is
+w(1-w)(v1-v2)(phi1-phi2). This annihilates common unary features
+and contracts all relational coordinates, not one rank-one probe.
+The full hidden gradient through arbitrary changed routing cells or
+earlier blocks is NOT asserted.
+
+90e8a39 adds opt-in selected credit observation to actual source step
+(no second expert execution, default untouched); 4e9e2e8 implements
+final_raw_credit, final_route_observe/credit/step. On first odd visit
+to the final layer (step 1 then every 2*L steps), use whole C3 score
+contraction, two last-block evaluations plus one retained prefix,
+not four suffix probes. Source replay requires exact ordered selected
+IDs and incoming/outgoing histories at all observed sites and strict
+improvement of the actual fit objective (CE + resonance); rejected
+proposal restores original tensor. Other odd steps retain C3
+coordinate + head, t mod4=2 owner step, t mod4=0 final even affine.
+The route update may reject, including due to native FP ties, or
+be exactly zero. Report actual norm/change/acceptance; no fabricated
+learned phase. The earlier C3 coefficient can be zero at start.
+The direct derivative is conditional in real arithmetic; native
+rounding and route changes remain guarded, not a global differentiable
+top-k claim. 9e9bb65 adds full actual AR/block regression against
+autograd (batch2), cell replay and observer cleanup.
+
+Independent local CPU float64 contraction checks 6/6 PASS, max absolute
+difference 4.44e-16 (synthetic fixed selected feature/output matrices,
+three shapes and masked/unmasked); separate SymPy top-two polynomial
+identity PASS. Not actual LeechGPT regression or native performance.
+DASHI proof topTwoRelativeCredit and historyCellTransport source-written
+(f852b32,8e306a2); kernel unrun.
+
+### Run-readiness decision
+
+Proceed to local validation NOW. The new source is committed and the
+remaining *decisive* uncertainties concern actual fitted/native execution:
+strict C3 transfer parity on real repaired language weights, whether
+route/owner/affine proposals actually change weights and improve fit/dev,
+native cache/full refinement and same-card owner parity, time/VRAM and
+learning behaviour. More algebra alone cannot establish these empirical
+endpoints. This is readiness to run and diagnose, not production
+acceptance, nor a claim all mathematical research exhausted.
+
+First execute the committed tests and kernel module, then the actual
+block_federated first four one-step chunks as above (step1 full route,
+step2 owner, step3 head+coordinate, step4 affine); keep fixed corruption,
+sampler, actual working 3e-5, same-card two owners. If strict proof/test/
+native guard refuses, preserve error and artifacts; do not force route
+changes or silently substitute dense. Whole 64-row dual evaluation is
+expensive; for initial engineering smoke use a separately registered
+small disjoint dev or direct four train invocations with unchanged
+registration; later complete full AR/block dev at declared milestones.
+Record actual owner/source update and cache/refinement receipts.
+No requirement to finish full hidden-credit, C3^2/E8 or WAN durability
+before this test. Native 90s per child, no CI. Accepted old AR runs and
+optimizer remain unchanged. New model source changed, so restore any
+historical R4 delta in its original source checkout before binding a
+full compatible language checkpoint; do not bypass original fingerprint.
+All new regression modules unrun here. No new GPU or Agda kernel claim.
