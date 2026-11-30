@@ -331,3 +331,65 @@ matched forward-only efficiency, independent processes/CPU-GPU and
 kernel/regression acceptance remain explicit. Native evidence now
 guides geometric refinement; do not gate ongoing accepted AR or
 bounded C3 trials on unrelated Dust or YM proof completion.
+
+
+## CURRENT — route-cell geometric replay and read-only accepted-run observer
+
+Operator accepted four-step native 0ed6fd2 run; no new local step5/10
+receipt supplied. Continue that original pinned run unchanged as above.
+New implementation is a separate future source revision, not a replacement
+for its existing registration.
+
+9b6f9b1 scripts/x369_geometric_pinned_observer.py: direct-path observer
+from NEW checkout, imports actual OLD checkout owners, authenticates
+registration, source and committed checkpoint chain, uses lock and
+separate immutable output. Phase audit reconstructs exact initial model
+digest, opens every committed checkpoint through specified step, records
+per-layer residual coefficient change, unary norm, relational norm,
+triad DC and centered phase norms/nonzero counts, actual acceptance
+fields. Coefficient presence is not proof of functional phase effect
+or learned semantic C3. Federation action uses the accepted source
+executor and arbitrary allowed logical owner count (four for this model).
+This avoids changing the training registration's two owner groups to
+test four at inference. Still same process/card, no distributed speedup
+claim. Use original native environment, absolute paths:
+
+```sh
+timeout 90s python "$NEW_CHECKOUT/scripts/x369_geometric_pinned_observer.py" phase \
+  --checkout "$OLD_C3_CHECKOUT" --spec "$C3_SPEC" --run "$BLOCK_FED_RUN" \
+  --step 4 --output "$NEW_PHASE_RECEIPT"
+timeout 90s python "$NEW_CHECKOUT/scripts/x369_geometric_pinned_observer.py" federation \
+  --checkout "$OLD_C3_CHECKOUT" --spec "$C3_SPEC" --run "$BLOCK_FED_RUN" \
+  --step 4 --workers 4 --length 8 --output "$NEW_FOUR_OWNER_RECEIPT"
+```
+For long chains the phase audit may exceed 90s; initially use step4.
+No F5 or heldout access, no checkpoint mutations. New observer unrun.
+
+0135974, ee37269: final-layer route update now reuses actual selected
+unweighted expert outputs and outgoing histories when probing different
+score coefficients on a fixed ordered route cell. Each site requires
+identical incoming activation/history and selected IDs; retains original
+expert-ID index_add reduction order, exact selected signs and histories.
+Replay at unchanged weights must match actual baseline bitwise.
+For all candidate scales, recompute original router and mixture, not
+expert FFNs/transitions. Block attention/even path still reruns.
+Use clipped original gradient scale and normalized coefficient-space
+radius sigma, half and quarter radius; choose strictly lower combined
+FIT objective within cell, no dev choice. Source must independently
+reexecute chosen proposal, agree bitwise with retained replay and
+retain route/history cell, else revert. At most two full final-layer
+expert executions regardless of number of scales; retained replays
+still cost routing/attention/readout and memory. The theoretical
+factorization is conditional, not native speed claim.
+This targets prior tiny route gradient (2.44e-4 times 3e-5 gives
+~7.32e-9 coefficient step norm, not a demonstrated effective logit
+change). New radius proposal is a changed optimizer rule and requires
+new explicit warm registration. Do not retrofit into accepted 0ed6fd2
+run or call it exact optimizer continuation. Record actual accepted
+scale, coefficient delta norm, all refusals and full source replay.
+290f27c adds regression with forbidden expert/transition calls during
+retained replay. New implementation/tests unrun; earlier failed P0
+and kernel diagnostics remain outstanding. Complete same-domain dev
+at step5/10/20 on original branch in parallel, then use actual evidence
+for a longer new branch. More proofs cannot determine fitted learning
+or measured speed. No new GPU acceptance.
