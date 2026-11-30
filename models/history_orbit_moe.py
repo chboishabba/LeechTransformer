@@ -232,8 +232,16 @@ class HistoryOrbitMoE(nn.Module):
             # With AD enabled, retain its differentiable zero-weight path.
             if torch.is_grad_enabled() or bool(torch.count_nonzero(self.hyperfabric_weight)):
                 from models.x369_binary_hyperfabric import score_features
-                v=score_features(features[...,:self.d_model],features[...,self.d_model:],
-                                 self.hyperfabric_residual)
+                cache=getattr(self,"_retained_hyperfabric_features",None)
+                if cache is not None:
+                    old_x,old_h,v=cache
+                    if probe is not None or not torch.equal(x,old_x) or not torch.equal(history,old_h):
+                        raise ValueError("stale hyperfabric feature cache")
+                    if v.shape!=history.shape or v.device!=history.device or v.dtype!=history.dtype:
+                        raise ValueError("retained feature layout")
+                else:
+                    v=score_features(features[...,:self.d_model],features[...,self.d_model:],
+                                     self.hyperfabric_residual)
                 logits=logits+torch.nn.functional.linear(v,self.hyperfabric_weight).squeeze(-1)
         if self.router_selection == "topk":
             values, ids = torch.topk(logits,self.top_k,dim=-1)
