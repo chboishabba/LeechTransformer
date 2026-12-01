@@ -73,6 +73,13 @@ def open_source(spec,base):
     return model,layers,lambda x:model(input_ids=x,use_cache=False).logits,lambda t:tok.encode(t,add_special_tokens=False),lambda x:tok.decode(x,skip_special_tokens=True),eos,int(spec["context_limit"])
 
 
+def mapped_key(m,index):
+    if "left" in m:
+        from scripts.x369_plato_bounds import predict_reduced_rank
+        return predict_reduced_rank(m,m["keys"][index])
+    return m["recipient_mean"]+m["scale"]*((m["keys"][index]-m["donor_mean"])@m["rotation"])
+
+
 def run(a):
     spec=json.loads(a.manifest.read_bytes())
     if spec["schema"]!="x369.plato-local.v1":raise ValueError("manifest schema")
@@ -148,7 +155,7 @@ def run(a):
             if l not in indices:raise ValueError("recipient layer not admitted")
             keys=[]
             for m in packet["maps"]:
-                key=m["recipient_mean"]+m["scale"]*((m["keys"][donor_i]-m["donor_mean"])@m["rotation"])
+                key=mapped_key(m,donor_i)
                 keys.append(key.to(device))
             common,_=aligned_key_barycentre(torch.stack(keys),torch.tensor(packet["weights"],device=device))
             baseline=completion(layers[l],forward,ids,pos,None,max_tokens=spec["max_tokens"],eos=eos)
@@ -160,7 +167,7 @@ def run(a):
             wrong=packet["shuffle_indices"][i]
             shuffled=[]
             for m in packet["maps"]:
-                key=m["recipient_mean"]+m["scale"]*((m["keys"][wrong]-m["donor_mean"])@m["rotation"])
+                key=mapped_key(m,wrong)
                 shuffled.append(key.to(device))
             noise,_=aligned_key_barycentre(torch.stack(shuffled),torch.tensor(packet["weights"],device=device))
             randomswap=completion(layers[l],forward,ids,pos,noise,max_tokens=spec["max_tokens"],eos=eos)
@@ -203,9 +210,18 @@ def fit_packet(a,spec,facts,base):
     for group in spec["donors"]:
         dk,db=reopen(group)
         dk=dk.double()
-        m=fit_plato_key(dk[fit_ids],rk[fit_ids])
-        maps.append(dict(keys=dk.float(),baseline=db,source=group["source"],layer=group["layer"],donor_mean=m.donor_mean.float(),
-            recipient_mean=m.recipient_mean.float(),rotation=m.rotation.float(),scale=m.scale.float()))
+        metadata=dict(keys=dk.float(),baseline=db,source=group["source"],layer=group["layer"])
+        if "rank" in group:
+            from scripts.x369_plato_bounds import fit_reduced_rank_map
+            m=fit_reduced_rank_map(dk[fit_ids],rk[fit_ids],group["rank"])
+            metadata.update({k:v.float() if isinstance(v,torch.Tensor) else v for k,v in m.items()})
+            metadata["map_kind"]="reduced_rank_regression"
+        else:
+            m=fit_plato_key(dk[fit_ids],rk[fit_ids])
+            metadata.update(donor_mean=m.donor_mean.float(),
+                recipient_mean=m.recipient_mean.float(),rotation=m.rotation.float(),scale=m.scale.float(),
+                map_kind="stanford_scaled_procrustes")
+        maps.append(metadata)
     weights=torch.tensor(spec["weights"],dtype=torch.float32)
     if not maps or weights.shape!=(len(maps),) or not bool(torch.isfinite(weights).all() and (weights>=0).all()) or not torch.allclose(weights.sum(),weights.new_tensor(1.)):
         raise ValueError("admitted convex donor weights")
