@@ -90,3 +90,51 @@ formal tasks, coverage, teacher extraction cost, memory/latency, teacher
 free inference. Run native gfx803; no CI. New teacher module and tests
 source-written only; actual external teacher extraction, P0 registered
 integration, structured transport and native measurements remain open.
+
+
+## Controlling clarification — inherit learned computation before pretraining
+User intent: transport external pretrained operators into the existing LILA
+weights, not primarily create teacher text or compress existing KV caches.
+The learned Q/K/V/O projections and other block operators are primary donors;
+a cache is their context-dependent execution state. Do not require a complete
+teacher clone inside LILA. Capture actual source topology and matched boundary
+charts, then pull back the operator on the admitted common carrier.
+Prior art: Elhage et al., A Mathematical Framework for Transformer Circuits
+(2021), QK/OV circuits; Stanford Plato's Key is functional hidden-state
+transport, not a general weight-transplant theorem.
+
+Direct bias-free linear head source cut now in x369_teacher_geometry:
+`pullback_attention_head` computes scaled QK and OV on the student chart,
+`factor_operator` uses skinny QR/SVD to retain rank-limited factors and a
+signed discarded operator factorization, and `leech_head_seed` returns
+candidate Q/K/V/O parameters respecting the actual Leech kernel and scale.
+No teacher-width square operator required. Tail only reconstructs the
+projected operator, not information lost by the chart. Regression source
+covers synthetic causal consumer equivalence and explicit refusal of a
+positional source. Source written, native execution not yet accepted.
+
+Remaining P0 in dependency order:
+1. Revision-bound source adapter for real Qwen/Llama/GLM: weights, actual
+   head mapping, normalization, bias, RoPE/position and attention masks;
+   layer correspondence and causal matched-prefix charts. Affine chart
+   offsets must be represented or explicitly restricted. Do not label
+   raw Qwen weights as position-independent. Frozen source may run
+   separately; no full teacher/student concurrent residency requirement.
+2. Install admitted head candidates into a NEW copy of the actual warm
+   LILA checkpoint with source/target parameter lineage. Compare direct
+   teacher operator projection against 369/C3/E8/ternary constrained cuts
+   with signed residuals; include MLP, embeddings/readout and block
+   composition after head consumer validation. Keep the original intact.
+3. Evaluate transferred LILA at ZERO gradient steps, then use existing P0
+   learner/forward-only machinery to refine. Compare to warm continuation,
+   random/fresh initialization and response-only targets at matched token,
+   GPU-time and total extraction+fit+train budgets. Measure time to target
+   perplexity, functional retrieval, reasoning and generation, teacher-free.
+4. Connect inherited operators to existing direct fibre and moment
+   consumers with same-checkpoint parity; KV storage savings separate
+   from inherited capability and pretraining savings.
+
+No new requirement to prove TOE, universal model equivalence, or complete
+all comparison arms before ordinary P0 use. TOE/369 supplies the candidate
+structural carrier; evidence of cross-model transport is relevant but not
+proof of physical universality. Original LILA attribution unchanged.
