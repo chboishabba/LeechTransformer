@@ -388,3 +388,31 @@ training reduction means 10–20x student training compute before overhead,
 not automatically 90–95% accuracy or 10–20x inference. No run or kernel
 acceptance claimed; new regression sources unexecuted. Original authors
 and JMD/DASHI distinctions retained; no physical TOE promotion.
+
+
+## 2 December — four architecture donors and deployment memory tiers
+Controlling companion DASHI #1550:
+https://github.com/chboishabba/dashi_agda/blob/formal/x369-future-quotient-20261124/Docs/roadmaps/X369FourArchitectureDonorsMemoryTiers20261202.md
+Source-attributed original Model Carving (Zheng/Sharma), QueryLM
+(Ponkshe/Je/Taga/Raffel/Jaggi), MemOnce (Nie/Fu/Liu/Hu/Shan) and
+DeepCrossAttention (Heddes/Javanmard/Axiotis/Fu/Bateni/Mirrokni, ICML 2025).
+Original Leech-LILA and JMD/DASHI attribution unchanged.
+New x369_architecture_donors.py (20ea5763): carving pressure + gate
+step; exact duplicate affine-neuron merge; DCA GRN3 mix and constructive
+linear rank bound; QueryLM target masking; MemOnce segment-tail and
+direct linear memory decode. Reuse existing x369_rank_fibre,
+x369_fibre_attention, KV predictor/archive and native SLR ports.
+New x369_deployment_tiers.py (ee3cdef5): 4/8/12/16/24/32/48/64 GiB,
+separate host and GPU charges, actual tied-storage inventory, comparable
+measured teacher-free candidate Pareto selection. Ideal parameter ceilings
+are NOT measured deployment sizes. No inactive expert byte exemption.
+Tests 1da68b9b; Agda bounded proofs 03eb1973 and source crosswalk abcb2daf.
+Full QueryLM paper unavailable; source abstract and indexed author
+project/data card support mask only. All other source bodies read.
+No native or kernel tests run. Neither full four-paper reproduction
+nor actual narrower checkpoint claimed. Priority is actual source
+operator transport and smaller standalone checkpoint first; donors
+are bounded refinements, not new surrounding networks. Kimi streaming
+independent Fareed Khan C99 engine is offline source reference; normal
+LILA deployment stays GPU-native. Retain actual original licence,
+configuration and tensor identity; no external teacher weight fetched.
