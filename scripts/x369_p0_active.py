@@ -34,7 +34,7 @@ def load_model(path,config=None):
     declared={**saved,**extra}
     # Only the new, explicitly default-off residual field is optional
     # for historical complete configurations. Tensor layout stays strict.
-    require(fields-{"moe_hyperfabric_residual","attention_mode"}<=set(declared),"active checkpoint requires complete saved/explicit LeechConfig")
+    require(fields-{"moe_hyperfabric_residual","attention_mode","moment_feature"}<=set(declared),"active checkpoint requires complete saved/explicit LeechConfig")
     require(all(k not in saved or saved[k]==v for k,v in extra.items()),
             "explicit config contradicts saved configuration")
     cfg=infer_config(weights,saved,config)
@@ -64,7 +64,7 @@ def mode_contract(model,mode):
         history="shared_e8" if model.cfg.moe_shared_e8_history else "independent",
         gates=gates,forward_kwargs=dict(student_only=mode=="student",use_resonator=False),
         lambda_geo=float(model.cfg.lambda_geo),resonator_active=False,
-        hyperfabric_residual=model.cfg.moe_hyperfabric_residual,attention_mode=model.cfg.attention_mode,
+        hyperfabric_residual=model.cfg.moe_hyperfabric_residual,attention_mode=model.cfg.attention_mode,moment_feature=model.cfg.moment_feature,
         core_contracts=[dict(selection=getattr(getattr(b.moe,"core",b.moe),"router_selection"),
             temperature=getattr(getattr(b.moe,"core",b.moe),"temperature"),
             history_cap=getattr(getattr(b.moe,"core",b.moe),"history_cap")) for b in model.blocks],

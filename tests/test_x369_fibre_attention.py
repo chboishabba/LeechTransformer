@@ -73,3 +73,24 @@ class FibreAttention(unittest.TestCase):
             o=FibreTree(4,0.);_,p=o.forward(a,torch.randn_like(x),None,None)
             out,q=o.forward(a,y,p,None)
             self.assertEqual(o.receipt()["refined_tokens"],5)
+
+
+    def test_signed2_feature_range_and_state_binding(self):
+        from models.x369_fibre_attention import phi_signed2
+        x=torch.randn(6,24)
+        y=phi_signed2(x)
+        self.assertEqual(y.shape[-1],49)
+        k=y@phi_signed2(-x).T
+        self.assertGreaterEqual(float(k.min()),1/32-1e-6)
+        self.assertLessEqual(float(k.max()),33/32+1e-6)
+        torch.testing.assert_close(y@y.T,phi_signed2(-x)@phi_signed2(-x).T)
+        a=LeechAttention(LeechConfig(vocab_size=16,d_model=24,n_heads=1,n_layers=1,block_size=8,
+            dropout=0.,attention_mode="moment369",moment_feature="signed2")).eval()
+        z=torch.randn(1,4,24)
+        with torch.no_grad():
+            _,p=a(z[:,:2],use_cache=True)
+            self.assertEqual(p.mass.shape[-1],49)
+            y,_=a(z[:,2:],past_kv=p,use_cache=True)
+            torch.testing.assert_close(y,a(z)[0][:,2:],atol=2e-6,rtol=2e-5)
+            a.moment_feature="369"
+            with self.assertRaises(ValueError):a(z[:,2:],past_kv=p,use_cache=True)

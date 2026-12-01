@@ -21,11 +21,12 @@ class MomentState:
     mixed: torch.Tensor      # [B,H,F,head_dim], normalized by total count
     length: int              # position within current segment
     total: int               # independent historical count
+    feature: str = "369"
 
 def rollover(state):
     if not isinstance(state,MomentState) or state.total<state.length:
         raise ValueError("moment rollover")
-    return MomentState(state.mass,state.mixed,0,state.total)
+    return MomentState(state.mass,state.mixed,0,state.total,state.feature)
 
 def length(state):
     if state is None:return 0
@@ -101,6 +102,24 @@ def phi369(x):
     q=torch.stack((a*a,b*b,c*c,math.sqrt(2)*a*b,math.sqrt(2)*b*c,math.sqrt(2)*c*a),-1).flatten(-2)
     return torch.cat((torch.ones_like(u[...,:1]),.5*u,.5*q),-1)
 
+def phi_signed2(x):
+    """Compact positive sign-split quadratic diagonal chart.
+    Simultaneous C2 swaps the two signed banks; C3 permutes them.
+    Normalized squared coordinates retain orientation without
+    cancellation. Kernel range [1/32,33/32] in real arithmetic.
+    No cross-triad mixed quadratics: compare, do not assume quality.
+    """
+    u=x.float()
+    u=u/torch.linalg.vector_norm(u,dim=-1,keepdim=True).clamp_min(1.)
+    v=torch.cat((u.clamp_min(0).square(),(-u).clamp_min(0).square()),-1)
+    v=v/torch.linalg.vector_norm(v,dim=-1,keepdim=True).clamp_min(1.e-6)
+    return torch.cat((torch.full_like(v[...,:1],math.sqrt(1./32)),v),-1)
+
+def moment_feature(model,feature):
+    if feature not in ("369","signed2"):raise ValueError("moment feature")
+    model.cfg.moment_feature=feature
+    for block in model.blocks:block.attn.moment_feature=feature
+
 def moment(module,x,past,use_cache,mask):
     """Fixed-size active recurrent state. Current chunk uses its exact
     finite feature kernel; past uses additive mass and mixed moments.
@@ -111,6 +130,8 @@ def moment(module,x,past,use_cache,mask):
     B,T,D=x.shape;H=module.n_heads;d=module.head_dim
     if past is not None and (not use_cache or not isinstance(past,MomentState)):
         raise ValueError("moment state required")
+    feature=module.moment_feature
+    if past is not None and past.feature!=feature:raise ValueError("moment feature changed")
     n=length(past)
     allowed=visible_mask(module,T,n,mask,x.device)
     if n and not bool(allowed[:,:n].all()):raise ValueError("moment state cannot reopen masked historical subset")
@@ -119,7 +140,8 @@ def moment(module,x,past,use_cache,mask):
     q,k,v=module.qkv(x).reshape(B,T,3,H,d).permute(2,0,3,1,4).unbind(0)
     R=module.W_leech[:24,:24]
     def rotate(z):return (z.reshape(B,H,T,-1,24)@R).reshape(B,H,T,d)
-    Q=phi369(rotate(q));K=phi369(rotate(k));V=v.float()
+    phi=phi369 if feature=="369" else phi_signed2
+    Q=phi(rotate(q));K=phi(rotate(k));V=v.float()
     # In the one-token case this is a scalar local contribution,
     # not a materialized historical attention matrix.
     weights=(Q@K.transpose(-2,-1)).masked_fill(~allowed[:,n:],0.)
@@ -145,7 +167,7 @@ def moment(module,x,past,use_cache,mask):
         if past is not None:
             w=total/(total+T);local=T/(total+T)
             mass=local*mass+w*past.mass;mixed=local*mixed+w*past.mixed
-        present=MomentState(mass,mixed,n+T,total+T)
+        present=MomentState(mass,mixed,n+T,total+T,feature)
     return projected_output(module,y),present
 
 def attention_mode(model,mode):

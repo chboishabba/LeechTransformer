@@ -1844,3 +1844,25 @@ moment state. New hybrid CE on same dev targets. Source regression
 disk vs memory same policy, archive reopen, coverage written,
 unrun. Fine archive not a whole-model checkpoint, no resume or
 historical original-source replay claim. No new neural weights.
+
+
+### Pre-run kernel contrast and bounded hot-fibre reuse
+Add default-compatible moment_feature ("369" or "signed2").
+Compact signed2 chart: DC sqrt(1/32), sign-separated squared
+coordinates normalized to unit ball; positive kernel in
+[1/32,33/32] exact reals, C2 exchanges sign banks, C3 permutes
+coordinates under simultaneous action. 2d+1 features instead of
+3d+1, omits mixed quadratic terms, sharper contrast potential,
+not a quality claim. Original q/k projections learn within the
+declared kernel; no new parameter/state_dict layout. Explicit
+spec moment_feature for adaptive_moment warm registration,
+old configs default 369, active state binds feature and global
+count. Original frozen assay includes both kernels, same tokens.
+Cache boundaries validate all layer position/count/feature
+indices. Hybrid disk retrieval keeps one digest-bound hot fine
+segment per layer, discarded on catalog eviction; exact readback
+before first use, measured hit/reopen and resident payload
+counts. Host archival codec remains experimental, no speed
+assertion. No new experiment required for ordinary P0.
+Source tests written, unrun. Readiness still requires actual
+native short sanity and sustained quality/cost curves.

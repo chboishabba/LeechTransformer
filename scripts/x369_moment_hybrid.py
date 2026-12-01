@@ -55,8 +55,9 @@ class FineOwner:
         self.catalog=[];self.pending=[];self.clock=0;self.start=0
         self.segments=0;self.raw_bytes=0;self.packet_bytes=0;self.opened=0
         self.queries=0;self.retrieved_queries=0;self.max_device_bytes=0;self.max_working_bytes=0
+        self.hot=None;self.hot_hits=0
     def resident_bytes(self):
-        return sum(t.numel()*t.element_size() for t in self.pending)+sum(
+        return (0 if self.hot is None else self.hot[1].numel()*self.hot[1].element_size())+sum(t.numel()*t.element_size() for t in self.pending)+sum(
             e.mean.numel()*e.mean.element_size()+(0 if e.raw is None else e.raw.numel()*e.raw.element_size()) for e in self.catalog)
     def measure(self):
         self.max_device_bytes=max(self.max_device_bytes,self.resident_bytes())
@@ -82,6 +83,7 @@ class FineOwner:
             self.packet_bytes+=len(packet)
         self.catalog.append(Entry(identity,mean,x.shape[1],x if path is None else None,path,digest))
         self.catalog=self.catalog[-self.cfg["catalog"]:]
+        if self.hot is not None and not any(e.digest==self.hot[0] for e in self.catalog):self.hot=None
         self.raw_bytes+=raw;self.segments+=1;self.pending.clear();self.start=self.clock;self.measure()
     def refine(self,module,x,base,total):
         if total!=self.clock:raise ValueError("fine retrieval clock")
@@ -96,8 +98,12 @@ class FineOwner:
         result=base;wv=module.qkv.weight[2*D:].reshape(H,d,D)
         for i in selected:
             e=self.catalog[i]
-            fine=e.raw if e.raw is not None else reopen_fibre(e.path,e.identity,e.digest,x.device)
-            self.opened+=1
+            if e.raw is not None:fine=e.raw
+            elif self.hot is not None and self.hot[0]==e.digest:
+                fine=self.hot[1];self.hot_hits+=1
+            else:
+                fine=reopen_fibre(e.path,e.identity,e.digest,x.device);self.opened+=1
+                self.hot=(e.digest,fine);self.measure()
             self.max_working_bytes=max(self.max_working_bytes,fine.numel()*fine.element_size())
             a=((p@fine[:,None].transpose(-2,-1))*module.scale/self.cfg["temperature"]).softmax(-1)
             value=torch.einsum("bhtf,hdf->bhtd",a@fine[:,None],wv)
@@ -109,7 +115,7 @@ class FineOwner:
     def receipt(self):
         return dict(layer=self.layer,logical_tokens=self.clock,sealed_segments=self.segments,
             catalog_segments=len(self.catalog),raw_fine_bytes=self.raw_bytes,packet_bytes=self.packet_bytes,
-            reopened_segments=self.opened,queries=self.queries,retrieved_queries=self.retrieved_queries,
+            reopened_segments=self.opened,hot_fibre_hits=self.hot_hits,queries=self.queries,retrieved_queries=self.retrieved_queries,
             peak_retained_device_bytes=self.max_device_bytes,max_opened_fibre_bytes=self.max_working_bytes,
             bounded_catalog=self.cfg["catalog"],fine_history_on_disk=self.root is not None)
 

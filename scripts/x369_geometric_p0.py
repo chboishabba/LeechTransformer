@@ -164,13 +164,14 @@ def main_run(a):
         from scripts.x369_hyperfabric_learning import transplant_hyperfabric
         model,weld=transplant_hyperfabric(model,kind,probe,"cuda:0")
         transfer.update(weld)
-    from models.x369_fibre_attention import attention_mode
+    from models.x369_fibre_attention import attention_mode,moment_feature
     selected_attention={"adaptive_fibre":"fibre","adaptive_moment":"moment369"}.get(a.method,"kv")
     require(model.cfg.attention_mode=="kv" or model.cfg.attention_mode==selected_attention,"explicit attention checkpoint/method mismatch")
     if selected_attention!="kv":
         require("continuation" not in s,"new attention rule requires fresh warm registration")
         attention_mode(model,selected_attention)
-        transfer.update(attention_mode=selected_attention,original_weight_tensors_retained=True,source_function_equivalence_claimed=False)
+        if selected_attention=="moment369":moment_feature(model,s.get("moment_feature",model.cfg.moment_feature))
+        transfer.update(attention_mode=selected_attention,moment_feature=model.cfg.moment_feature,original_weight_tensors_retained=True,source_function_equivalence_claimed=False)
     model,mode=initialise(model,s);model.eval()
     from scripts.x369_paired_learning import admit_pair_data,check_pair_bytes
     paired=admit_pair_data(s,spec.parent,model)
@@ -403,7 +404,7 @@ def main_run(a):
         from scripts.x369_p0_cache_probe import stream_language_value
         require(stream_window is not None,"explicit stream development policy")
         identity=dict(step=step,model_sha256=model_digest(model),registration_sha256=file_sha256(mp),
-            ids_sha256=s["dev_ids"]["sha256"],window=stream_window,attention_mode=model.cfg.attention_mode)
+            ids_sha256=s["dev_ids"]["sha256"],window=stream_window,attention_mode=model.cfg.attention_mode,moment_feature=model.cfg.moment_feature)
         root=d/f"stream_dev_shards_{step:06d}";root.mkdir(exist_ok=True)
         parts=[];executed=False
         for i in range(len(dev)):
@@ -431,7 +432,7 @@ def main_run(a):
             row=strict_json(out.read_bytes())
             require(row["identity"]==identity and row["index"]==i and row["target_tokens"]==dev.shape[1]-1
                 and all(math.isfinite(row[k]) for k in ("retained_ce","reset_ce")),"stream dev shard")
-            if model.cfg.attention_mode=="moment369":require(all(math.isfinite(row[k]) for k in ("moment_retained_ce","moment_only_ce")),"moment dev shard")
+            if model.cfg.attention_mode=="moment369":require(all(math.isfinite(row[k]) for k in ("moment_retained_ce","moment_only_ce")+(("hybrid_ce",) if retrieval is not None else ())),"moment dev shard")
             parts.append(row)
         complete=len(parts)==len(dev);q=dict(identity=identity,complete=complete,rows_done=len(parts),rows_total=len(dev))
         if complete:
@@ -580,7 +581,7 @@ def main_run(a):
                 scope=dict(source_revision=source_revision(model),registration_sha256=file_sha256(mp),step=step,window=window)
                 with attach_hybrid(model,retrieval,a.fine_archive.resolve(),scope) as owners:q=run_stream(True,True,owners)
                 q["fine_archive_disk_bytes"]=sum(p.stat().st_size for p in a.fine_archive.iterdir() if p.is_file())
-                q["retrieval_policy"]=retrieval
+                q["retrieval_policy"]=retrieval;q["moment_feature"]=model.cfg.moment_feature
             elif a.decode=="stream_fibre_tree":
                 from models.x369_fibre_tree import attach_tree
                 with attach_tree(model,a.fibre_block,a.fibre_tolerance) as owners:

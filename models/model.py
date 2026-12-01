@@ -62,9 +62,11 @@ class LeechConfig:
     # Optional additive geometric router; legacy checkpoint default off.
     moe_hyperfabric_residual: str | None = None
     attention_mode: str = "kv"
+    moment_feature: str = "369"
 
     def __post_init__(self) -> None:
         if self.attention_mode not in ("kv","fibre","moment369"):raise ValueError("attention mode")
+        if self.moment_feature not in ("369","signed2"):raise ValueError("moment feature")
         if self.moe_hyperfabric_residual not in (None,"pair","e8") or (self.moe_hyperfabric_residual is not None and (self.d_model!=384 or self.moe_route_geometry!="c2_c3_residual" or self.moe_shared_e8_history or self.moe_experts<2)):
             raise ValueError("hyperfabric residual requires independent native384 C3")
         assert self.d_model % self.n_heads == 0
@@ -88,6 +90,7 @@ class LeechAttention(nn.Module):
     def __init__(self, cfg: LeechConfig):
         super().__init__()
         self.attention_mode = cfg.attention_mode
+        self.moment_feature = cfg.moment_feature
         self.n_heads = cfg.n_heads
         self.head_dim = cfg.d_model // cfg.n_heads
         self.scale = self.head_dim**-0.5
@@ -488,10 +491,18 @@ class LeechGPT(nn.Module):
                 expected=(i[None,:]<=i[:,None]) | ((i[:,None]>=p)&(i[None,:]>=p))
                 if not torch.equal(attention_mask,expected):raise ValueError("refinement attention boundary")
 
+        if past_key_values is not None and not use_cache:raise ValueError("attention continuation requires use_cache")
         if use_cache:
             past_len = 0
-            if past_key_values is not None and len(past_key_values) > 0:
+            if past_key_values is not None:
+                if len(past_key_values)!=len(self.blocks) or any(v is None for v in past_key_values):
+                    raise ValueError("complete attention state per layer required")
                 past_len = attention_length(past_key_values[0])
+                if any(attention_length(v)!=past_len for v in past_key_values):raise ValueError("attention positions disagree")
+                if self.cfg.attention_mode=="moment369":
+                    from models.x369_fibre_attention import MomentState
+                    if any(not isinstance(v,MomentState) or v.total!=past_key_values[0].total or v.feature!=self.cfg.moment_feature for v in past_key_values):
+                        raise ValueError("moment historical count/feature disagreement")
             if past_len + t > self.cfg.block_size:
                 raise ValueError(
                     f"KV-cache поддерживается только пока (past_len+t) <= block_size ({self.cfg.block_size}). "

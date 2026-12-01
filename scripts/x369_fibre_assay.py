@@ -4,7 +4,7 @@ tokens, native device. Rank proxy not an exact rank certificate.
 from contextlib import nullcontext
 import math,time
 import torch
-from models.x369_fibre_attention import attention_mode,state_bytes
+from models.x369_fibre_attention import attention_mode,moment_feature,state_bytes
 from models.x369_fibre_tree import attach_tree
 from scripts.x369_geometric_learning import kwargs
 from torch.nn import functional as F
@@ -27,14 +27,14 @@ def rank_profile(model):
 def assay(model,ids,block,tolerance):
     if model.training or ids.ndim!=2 or ids.shape[0]!=1 or not 3<=ids.shape[1]<=min(model.cfg.block_size,65):
         raise ValueError("bounded matched native attention assay")
-    previous=model.cfg.attention_mode;device=ids.device;T=ids.shape[1]-1
+    previous=model.cfg.attention_mode;previous_feature=model.cfg.moment_feature;device=ids.device;T=ids.shape[1]-1
     if not 1<=block<T:raise ValueError("fibre block must expose incremental sites")
     ref=None;results={}
     def sync():
         if device.type=="cuda":torch.cuda.synchronize(device)
     try:
-        for name,mode in (("kv","kv"),("fibre","fibre"),("fibre_tree","fibre"),("moment369","moment369")):
-            attention_mode(model,mode)
+        for name,mode,feature in (("kv","kv",previous_feature),("fibre","fibre",previous_feature),("fibre_tree","fibre",previous_feature),("moment369","moment369","369"),("moment_signed2","moment369","signed2")):
+            attention_mode(model,mode);moment_feature(model,feature)
             ctx=attach_tree(model,block,tolerance) if name=="fibre_tree" else nullcontext([])
             with ctx as owners:
                 p=h=None;logits=[];peak=0
@@ -57,7 +57,7 @@ def assay(model,ids,block,tolerance):
                     max_logit_abs_delta_from_kv=float(diff.max()),
                     matching_top1=int((z.argmax(-1)==ref.argmax(-1)).sum()),
                     target_tokens=T,tree=[o.receipt() for o in owners])
-    finally:attention_mode(model,previous)
+    finally:attention_mode(model,previous);moment_feature(model,previous_feature)
     return dict(results=results,joint_rank_profile=rank_profile(model),same_teacher_forced_tokens=True,
         order_rotated=False,one_pass_timing_includes_tree_diagnostics=True,
         moment_is_different_kernel=True,exact_native_parity_certified=False)

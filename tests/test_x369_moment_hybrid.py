@@ -27,6 +27,7 @@ class HybridMoment(unittest.TestCase):
             self.assertEqual(a["ids"],b["ids"])
             self.assertEqual(a["moment_history_tokens"],[10])
             self.assertGreater(a["fine_retrieval"][0]["retrieved_queries"],0)
+            self.assertGreater(a["fine_retrieval"][0]["reopened_segments"],0)
             pr=task(torch.tensor([[1,2,3,4,5,6,7]]),"ar",0,43,1)
             v,ce,n=stream_language_value(m,pr,3,True,True,cfg)
             self.assertEqual(n,6);self.assertTrue(torch.isfinite(v))
