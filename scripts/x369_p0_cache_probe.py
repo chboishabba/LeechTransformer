@@ -75,6 +75,34 @@ def generate(model,context_ids,budget,eos,kwargs,device,cached):
     return dict(ids=ids,stop=stop,min_observed_top1_margin=min_margin,
                 cache_equivalence_certified=False)
 
+def stream_language_value(model,problem,window,retain_history=True):
+    """Teacher-forced original AR source under explicit segmented policy.
+    Every token target counted once, including the cross-segment target
+    from the last position before reset. No hidden-state detachment claim
+    is needed for forward-only proposals; this runs the actual model.
+    """
+    import torch
+    from scripts.x369_geometric_learning import kwargs,loss
+    x,y,attn,mask,prefix=problem
+    if (model.training or attn is not None or mask is not None or prefix is not None
+        or x.shape!=y.shape or x.ndim!=2 or not x.shape[1]
+        or type(window) is not int or not 1<=window<=model.cfg.block_size
+        or type(retain_history) is not bool or model.cfg.moe_experts<2):
+        raise ValueError("segmented AR objective")
+    h=None;vs=[];cs=[];ns=[]
+    with torch.no_grad():
+        for begin in range(0,x.shape[1],window):
+            z=x[:,begin:begin+window].contiguous();target=y[:,begin:begin+window].contiguous()
+            q=model(z,return_expert_histories=True,past_expert_histories=h if retain_history else None,**kwargs(model))
+            h=q[4]
+            if len(h)!=len(model.blocks) or any(a is None or not bool(torch.isfinite(a).all()) for a in h):
+                raise ValueError("invalid segmented recurrent state")
+            v,ce,n=loss(model,q[1],q[0],target,None)
+            vs.append(v*n);cs.append(ce*n);ns.append(n)
+    n=sum(ns)
+    if n!=y.numel():raise ValueError("segmented target coverage")
+    return sum(vs)/n,sum(cs)/n,n
+
 def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_history=True):
     """Actual native recurrent continuation with explicitly segmented KV.
     A segment restart resets absolute positional embedding and attention

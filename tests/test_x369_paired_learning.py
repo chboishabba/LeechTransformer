@@ -28,3 +28,25 @@ class PairedLearning(unittest.TestCase):
             for cases in range(1,13):
                 seen={(v%families,(v//families+v%families)%cases) for v in range(families*cases)}
                 self.assertEqual(len(seen),families*cases)
+
+
+    def test_actual_joint_objective_replay(self):
+        import torch
+        from models.model import LeechConfig,LeechGPT
+        from scripts.x369_geometric_learning import task
+        from scripts.x369_paired_learning import paired_step
+        cfg=LeechConfig(vocab_size=16,d_model=24,n_layers=1,n_heads=4,block_size=8,
+            dropout=0.,moe_experts=2,moe_top_k=2,moe_expert_width=12,
+            moe_route_geometry="c2_c3_residual")
+        m=LeechGPT(cfg).eval()
+        def member(i):return dict(ids=[i,2],target=i,evidence_ref=str(i))
+        case=dict(id="fixture",group="g",before=member(3),after=member(4),interaction=member(5),
+            action="none",action_evidence_ref=None)
+        data=dict(rows={"train":[case]},config=dict(weight=1.,geometry_weight=1.),sha256="fixture")
+        pr=task(torch.tensor([[1,2,3,4]]),"ar",0,1,1)
+        q=paired_step(m,pr,data,0,.001)
+        self.assertLessEqual(q["objective_after"],q["objective_before"])
+        self.assertEqual(q["target_tokens"],6)
+        self.assertEqual(q["objective_components_before"]["licensed_action_count"],0)
+        self.assertTrue(q["interaction_independent"])
+        self.assertEqual(q["backward_calls"],0)

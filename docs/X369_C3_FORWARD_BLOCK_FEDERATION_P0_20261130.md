@@ -1590,3 +1590,24 @@ quality or physical cost claim. Stream probe generates independent
 trajectories; not teacher-forced equal-token CE comparison.
 Unrun regressions: no rollover agrees with original cached
 generation; multi-rollover clock and complete path.
+
+
+## Dec 1 — train and evaluate actual retained memory across boundaries
+New optional ar_adaptive_stream, same model and signed optimizer.
+Explicit spec stream_training_window shorter than AR training row.
+Segmented teacher-forced source consumes successive chunks with
+actual previous expert history and fresh positional/attention
+segment; count every next-token target once including boundary.
+Alternate ordinary adaptive family visits with segmented objective
+on slot7, strict complete original segmented replay and rollback.
+Existing model/resonance objective evaluated token-weighted per
+segment. New stream_eval same dev tokens, retain vs reset memory,
+one row per bounded invocation, aggregate CE and perplexity.
+Campaign matches both readouts across controls at existing milestones
+only when the explicit stream policy is supplied. No new corpus,
+no claim that retained beats reset or that training matches full
+attention. Stream inference uses same explicit boundary policy
+but incremental KV execution inside segment; numerical parity
+between chunked teacher-forced and incremental remains empirical.
+Source tests written for one-segment parity, all target coverage,
+joint paired objective and absence of unknown-action penalty.

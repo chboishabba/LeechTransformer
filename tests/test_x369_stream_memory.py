@@ -22,3 +22,20 @@ class StreamMemory(unittest.TestCase):
                 self.assertEqual(sum(q["source_chunk_lengths"]),10)
                 self.assertEqual(q["unconsumed_generated_suffix"],1)
                 self.assertFalse(q["full_context_equivalence_claimed"])
+
+
+    def test_segmented_teacher_forced_target_coverage(self):
+        from scripts.x369_p0_cache_probe import stream_language_value
+        from scripts.x369_geometric_learning import task,forward
+        c=LeechConfig(vocab_size=16,d_model=24,n_layers=1,n_heads=4,block_size=8,
+            dropout=0.,moe_experts=2,moe_top_k=2,moe_expert_width=12,
+            moe_route_geometry="c2_c3_residual")
+        m=LeechGPT(c).eval()
+        pr=task(torch.tensor([[1,2,3,4,5,6,7]]),"ar",0,1,1)
+        with torch.no_grad():
+            a=stream_language_value(m,pr,8)
+            b=forward(m,pr)
+            self.assertEqual(a[2],b[2]);torch.testing.assert_close(a[0],b[0]);torch.testing.assert_close(a[1],b[1])
+            for retain in (False,True):
+                q=stream_language_value(m,pr,2,retain)
+                self.assertEqual(q[2],6);self.assertTrue(torch.isfinite(q[0]))

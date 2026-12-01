@@ -168,6 +168,10 @@ def main_run(a):
     from scripts.x369_paired_learning import admit_pair_data,check_pair_bytes
     paired=admit_pair_data(s,spec.parent,model)
     require(a.method!="adaptive_paired" or paired is not None,"paired arm needs explicit reviewed corpus")
+    stream_window=s.get("stream_training_window")
+    require(stream_window is None or (type(stream_window) is int and 1<=stream_window<min(model.cfg.block_size+1,tr.shape[1]-1)), "stream window must expose a training boundary")
+    require(a.method!="adaptive_stream" or (stream_window is not None and a.objective=="ar"),"stream arm needs explicit segmented AR policy")
+    require("continuation" not in s or stream_window is None,"stream objective needs explicit new warm branch")
     require("continuation" not in s or paired is None,"paired corpus requires explicit new warm registration")
     require(model.cfg.moe_route_geometry=="c2_c3_residual" and not model.cfg.moe_shared_e8_history,
             "coherent C3 independent-history deployment lane")
@@ -300,32 +304,38 @@ def main_run(a):
             elif parts is not None and t%4==2:
                 layer=len(parts)-1-((t//4)%len(parts))
                 q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
-            elif a.method in ("adaptive","adaptive_paired","adaptive_cached") and t%8==7:
+            elif a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream") and t%8==7:
                 from scripts.x369_adaptive_forward import adaptive_step,adaptive_family_visit
                 visit=adaptive_family_visit(t,len(model.blocks))
                 if a.method=="adaptive_paired" and visit%2==1:
                     from scripts.x369_paired_learning import paired_step
                     q=paired_step(model,pr,paired,visit//2,a.sigma)
-                else:q=adaptive_step(model,pr,visit//2 if a.method=="adaptive_paired" else visit,a.sigma)
-            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached") else max(8,2*len(model.blocks)))==3:
+                elif a.method=="adaptive_stream" and visit%2==1:
+                    from scripts.x369_p0_cache_probe import stream_language_value
+                    def stream_objective():
+                        return stream_language_value(model,pr,stream_window,True)+(dict(window=stream_window,retained_history=True),)
+                    q=adaptive_step(model,pr,visit//2,a.sigma,objective=stream_objective)
+                    q.update(segmented_training=True,model_forward_calls=q["full_source_calls"]*((pr[0].shape[1]+stream_window-1)//stream_window))
+                else:q=adaptive_step(model,pr,visit//2 if a.method in ("adaptive_paired","adaptive_stream") else visit,a.sigma)
+            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream") else max(8,2*len(model.blocks)))==3:
                 from scripts.x369_hyperfabric_learning import (hyperfabric_step,
                     hyperfabric_layer_at,hyperfabric_suffix_step)
                 layers=len(model.blocks)
-                if a.method in ("adaptive","adaptive_paired","adaptive_cached"):
+                if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream"):
                     from scripts.x369_adaptive_forward import adaptive_layer_at
                     layer=adaptive_layer_at(t,layers)
                 else:layer=hyperfabric_layer_at(t,layers)
                 if layer==layers-1:
                     q=hyperfabric_step(model,pr,s["learning_rate"],a.sigma)
                 else:
-                    visit=((t-3)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached") else max(8,2*layers)))//layers
-                    if a.method in ("adaptive","adaptive_paired","adaptive_cached"):
+                    visit=((t-3)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream") else max(8,2*layers)))//layers
+                    if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream"):
                         from scripts.x369_adaptive_forward import adaptive_step
                         q=adaptive_step(model,pr,visit,a.sigma,layer=layer,reuse_local=a.method=="adaptive_cached")
                     else:q=hyperfabric_suffix_step(model,pr,layer,visit,a.sigma)
-            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached") else max(8,2*len(model.blocks)))==5:
+            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream") else max(8,2*len(model.blocks)))==5:
                 from scripts.x369_hyperfabric_learning import endpoint_step
-                q=endpoint_step(model,pr,(t-5)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached") else max(8,2*len(model.blocks))),a.sigma)
+                q=endpoint_step(model,pr,(t-5)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream") else max(8,2*len(model.blocks))),a.sigma)
             elif opt is None and route_metric in ("fisher384","fisher_hyperfabric") and t%(2*len(model.blocks))==1:
                 from scripts.x369_route_geometry384 import metric_route_step
                 q=metric_route_step(model,pr,s["learning_rate"],a.sigma,solver_chart=route_metric)
@@ -371,6 +381,40 @@ def main_run(a):
                     trace[-1]["candidate_source_revision"]==revision,"owner transaction revision")
             receipt.update(source_revision=revision,before_source_revision=before_revision)
         (durable_receipt if process_mode else exclusive_json)(d/f"receipt_{end:06d}.json",receipt)
+    elif a.action=="stream_eval":
+        from scripts.x369_p0_cache_probe import stream_language_value
+        require(stream_window is not None,"explicit stream development policy")
+        identity=dict(step=step,model_sha256=model_digest(model),registration_sha256=file_sha256(mp),
+            ids_sha256=s["dev_ids"]["sha256"],window=stream_window)
+        root=d/f"stream_dev_shards_{step:06d}";root.mkdir(exist_ok=True)
+        parts=[];executed=False
+        for i in range(len(dev)):
+            out=root/f"row_{i:06d}.json"
+            if not out.exists():
+                if executed:break
+                ids=torch.as_tensor(dev[i:i+1].copy(),device="cuda:0",dtype=torch.long)
+                pr=task(ids,"ar",0,s["seed"],a.rounds)
+                v,keep,n=stream_language_value(model,pr,stream_window,True)
+                w,reset,m=stream_language_value(model,pr,stream_window,False)
+                require(n==m and n>0 and all(bool(torch.isfinite(k)) for k in (v,w,keep,reset)),"stream dev target parity")
+                require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
+                exclusive_json(out,dict(identity=identity,index=i,target_tokens=n,retained_ce=float(keep),reset_ce=float(reset)))
+                executed=True
+            row=strict_json(out.read_bytes())
+            require(row["identity"]==identity and row["index"]==i and row["target_tokens"]==dev.shape[1]-1
+                and all(math.isfinite(row[k]) for k in ("retained_ce","reset_ce")),"stream dev shard")
+            parts.append(row)
+        complete=len(parts)==len(dev);q=dict(identity=identity,complete=complete,rows_done=len(parts),rows_total=len(dev))
+        if complete:
+            n=sum(v["target_tokens"] for v in parts)
+            k=math.fsum(v["target_tokens"]*v["retained_ce"] for v in parts)/n
+            z=math.fsum(v["target_tokens"]*v["reset_ce"] for v in parts)/n
+            q.update(target_tokens=n,retained_ce=k,reset_ce=z,retained_perplexity=math.exp(k),reset_perplexity=math.exp(z),
+                same_teacher_forced_targets=True,release_admitted=False)
+            out=d/f"stream_dev_{step:06d}.json"
+            if out.exists():require(strict_json(out.read_bytes())==q,"stream eval changed")
+            else:exclusive_json(out,q)
+        print(json.dumps(q,allow_nan=False))
     elif a.action=="paired_eval":
         from scripts.x369_paired_learning import paired_value
         require(paired is not None,"paired development corpus")
@@ -494,11 +538,11 @@ def main_run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval"))
+    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
-    p.add_argument("--method",choices=("geometric","adamw","federated","process_federated","adaptive","adaptive_paired","adaptive_cached"),default="geometric")
+    p.add_argument("--method",choices=("geometric","adamw","federated","process_federated","adaptive","adaptive_paired","adaptive_cached","adaptive_stream"),default="geometric")
     p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
     p.add_argument("--eval-rows",type=int,default=4)
