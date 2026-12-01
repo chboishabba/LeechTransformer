@@ -1401,3 +1401,19 @@ transport speed claim; compression only on trusted local pipe,
 no shared attacker/secret compression context. Decoder checks
 layout and size before allocation. Regression fixtures unrun.
 Original training registration remains pinned; new warm source.
+
+
+Adaptive schedule correction: common period max(8,2L) for slots 3,
+5 and 7; the initial t%8 general slot would otherwise collide with
+earlier-layer visits at some non-multiple-of-four layer counts.
+Regression explicitly covers 1..64 layers, three layer cycles.
+Geometry replay additionally samples first actual nonzero developed
+history per layer (single-row diagnostic on same frozen source) and
+tests antipodal histories under actual learned transition word
+[zero, observed activation]. Candidate coarse chart is exact numeric
+E8 zero-input features, not byte equality; every original edge
+replayed twice with byte-exact outcome/transition comparison.
+Receipts include full input/history bytes, word and field hashes.
+Only equal initial chart plus a differing consumer or successor chart
+is a negative witness; no collision or no difference is inconclusive.
+Missing developed-history layers explicit. Unrun source fixtures.

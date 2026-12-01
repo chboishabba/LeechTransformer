@@ -33,3 +33,15 @@ class AdaptiveForward(unittest.TestCase):
             self.assertLessEqual(len(q["trials"]),8)
             for n,v in m.state_dict().items():
                 if n!=q["parameter"] or not q["accepted"]:self.assertTrue(torch.equal(old[n],v),n)
+
+
+    def test_absolute_family_and_layer_slots_disjoint(self):
+        from scripts.x369_adaptive_forward import adaptive_family_visit
+        from scripts.x369_hyperfabric_learning import hyperfabric_layer_at
+        for L in range(1,65):
+            p=max(8,2*L)
+            for k in range(3*L):
+                self.assertIsNone(adaptive_family_visit(3+k*p,L))
+                self.assertEqual(adaptive_family_visit(7+k*p,L),k)
+                self.assertIsNone(hyperfabric_layer_at(7+k*p,L))
+                self.assertEqual(hyperfabric_layer_at(3+k*p,L),L-1-k%L)

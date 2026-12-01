@@ -11,7 +11,7 @@ from scripts.federated_joint_state_quotient import JointState,pack_joint_selecte
 from scripts.native_federated_selected_worker import encode_float,decode_float
 from scripts.x369_process_geometric_federation import source_revision,canonical,sha
 from scripts.audit_x369_actual_leech_neural_action import matrix,transform,rawbytes,difference
-from models.x369_binary_hyperfabric import e8_spatial_reflection
+from models.x369_binary_hyperfabric import e8_spatial_reflection,e8_features
 
 def same(a,b):
     return a.shape==b.shape and a.dtype==b.dtype and torch.equal(rawbytes(a),rawbytes(b))
@@ -97,6 +97,54 @@ def pinned_leech_action(path,expected_sha,device):
     return (lambda x:transform(x,R)),(lambda x:transform(x,R.T)),lift["word"]
 
 @torch.no_grad()
+def antipodal_future_probe(original,x,h):
+    """Actual fitted source, fixed single-row input word [zero, observed x].
+    Candidate chart: NUMERIC E8 feature values at zero activation, not
+    IEEE-bit equality (signed zeros remain in the retained source).
+    Only exact equal chart plus repeatable differing declared consumer
+    is a negative witness. A nonseparating word is not a positive proof.
+    """
+    if x.shape[0]!=1 or h.shape[0]!=1 or not bool(torch.count_nonzero(h)):
+        raise ValueError("single developed history")
+    zero=torch.zeros_like(x)
+    def chart(history):
+        f=e8_features(zero[:,None,:].expand_as(history),history)
+        if not bool(torch.isfinite(f).all()):raise ValueError("nonfinite coarse chart")
+        return f
+    initial_equal=torch.equal(chart(h),chart(-h))
+    def execute(initial):
+        history=initial.clone();result=[]
+        for activation in (zero,x):
+            q=original(activation,history,False)
+            q2=original(activation,history,False)
+            if not same_step(q,q2):raise ValueError("nonrepeatable actual future edge")
+            result.append(q);history=q[1]
+        return result
+    left,right=execute(h),execute(-h)
+    names=("output","successor_history","ids","signs","weights")
+    observations=[]
+    first=None;first_chart=None
+    for k,(a,b) in enumerate(zip(left,right)):
+        differing=[name for i,name in enumerate(names) if i!=1 and not same(a[i],b[i])]
+        chart_changed=not torch.equal(chart(a[1]),chart(b[1]))
+        if differing and first is None:first=k
+        if chart_changed and first_chart is None:first_chart=k
+        observations.append(dict(input="zero" if k==0 else "observed_activation",
+            differing_consumer_fields=differing,successor_chart_differs=chart_changed,
+            left_sha256={name:sha(rawbytes(v).cpu().numpy().tobytes()) for name,v in zip(names,a)},
+            right_sha256={name:sha(rawbytes(v).cpu().numpy().tobytes()) for name,v in zip(names,b)}))
+    return dict(chart="numeric E8 zero-activation features",initial_chart_equal=initial_equal,
+        word=["zero","observed_activation"],first_consumer_separator=first if initial_equal else None,
+        first_successor_chart_separator=first_chart if initial_equal else None,
+        consumer_non_descent_witness=initial_equal and first is not None,
+        transition_non_descent_witness=initial_equal and first_chart is not None,
+        observations=observations,source_single_row_diagnostic=True,
+        input_shape=list(x.shape),history_shape=list(h.shape),
+        activation_fp32_hex=encode_float(x).hex(),left_history_fp32_hex=encode_float(h).hex(),
+        right_history_fp32_hex=encode_float(-h).hex(),
+        universal_sufficiency_claimed=False)
+
+@torch.no_grad()
 def audit_unified(model,problem,*,leech_lift=None,leech_sha=None,refinement=None):
     """Read-only visited source squares for one actual AR/block problem.
     The exact codec does not identify unequal source states. Every
@@ -113,7 +161,7 @@ def audit_unified(model,problem,*,leech_lift=None,leech_sha=None,refinement=None
     word=None
     if leech_lift is not None:
         a,b,word=pinned_leech_action(leech_lift,leech_sha,device);actions["Leech_Conway_lift"]=(a,b)
-    previous={};sites=[];counts=[0]*len(model.blocks);installed=[];phase="fit"
+    previous={};sites=[];counts=[0]*len(model.blocks);installed=[];phase="fit";separators={}
     x,_,attn,mask,prefix=problem
     def observe(j,original):
         def step(_self,activation,history,train_sign=False):
@@ -125,6 +173,12 @@ def audit_unified(model,problem,*,leech_lift=None,leech_sha=None,refinement=None
             if not same_step(base,original(a,b,False)):raise ValueError("codec learned step mismatch")
             q["exact_learned_step"]=True
             q["actions"]={name:action_replay(original,activation,history,base,*pair) for name,pair in actions.items()}
+            if j not in separators and model.cfg.d_model==384:
+                developed=(history!=0).reshape(history.shape[0],-1).any(-1).nonzero(as_tuple=False).flatten()
+                if developed.numel():
+                    row=int(developed[0])
+                    separators[j]=dict(index=index,row=row,probe=antipodal_future_probe(original,
+                        activation[row:row+1],history[row:row+1]))
             sites.append(q)
             return base
         return step
@@ -157,5 +211,7 @@ def audit_unified(model,problem,*,leech_lift=None,leech_sha=None,refinement=None
         packed_packet_bytes=sum(s["packed_packet_bytes"] for s in sites),
         codec_seconds=sum(s["codec_seconds"] for s in sites),refinement=refinement_result,
         original_conway_word=word,leech_lift_sha256=leech_sha,
+        developed_history_probes=[separators[j] for j in sorted(separators)],
+        developed_history_probe_missing_layers=[j for j in range(len(model.blocks)) if j not in separators],
         learned_lattice_membership_claimed=False,noninjective_future_quotient_claimed=False,
         source_owned_local_archive=True,release_admitted=False)

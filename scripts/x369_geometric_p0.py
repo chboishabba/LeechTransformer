@@ -280,9 +280,9 @@ def main_run(a):
             elif parts is not None and t%4==2:
                 layer=len(parts)-1-((t//4)%len(parts))
                 q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
-            elif a.method=="adaptive" and t%8==7:
-                from scripts.x369_adaptive_forward import adaptive_step
-                q=adaptive_step(model,pr,(t-7)//8,a.sigma)
+            elif a.method=="adaptive" and t%max(8,2*len(model.blocks))==7:
+                from scripts.x369_adaptive_forward import adaptive_step,adaptive_family_visit
+                q=adaptive_step(model,pr,adaptive_family_visit(t,len(model.blocks)),a.sigma)
             elif opt is None and kind is not None and t%max(8,2*len(model.blocks))==3:
                 from scripts.x369_hyperfabric_learning import (hyperfabric_step,
                     hyperfabric_layer_at,hyperfabric_suffix_step)

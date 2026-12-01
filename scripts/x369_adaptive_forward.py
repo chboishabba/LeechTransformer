@@ -9,6 +9,13 @@ import torch
 from scripts.x369_geometric_learning import prefix_state,suffix,forward,direction
 from models.x369_binary_hyperfabric import score_features
 
+def adaptive_family_visit(step,layers):
+    """Common absolute period, disjoint from all dedicated slot3/5 visits."""
+    if type(step) is not int or type(layers) is not int or step<1 or layers<1:
+        raise ValueError("absolute schedule")
+    period=max(8,2*layers)
+    return (step-7)//period if step%period==7 else None
+
 def native_coordinate(p,k):
     # All tensor ranks, including scalar and positional endpoints.
     # Native complement is retained even when observed rows are deficient.

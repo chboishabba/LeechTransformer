@@ -34,3 +34,19 @@ class UnifiedSourceReplay(unittest.TestCase):
         raw=json.dumps(m).encode();packet=b"JQ1!"+struct.pack("<I",len(raw))+raw
         with self.assertRaises(ValueError):
             unpack_joint_selected(packet,expected_model="m",expected_history="h",expected_selected=(0,))
+
+
+    def test_delayed_actual_source_separator_receipt(self):
+        from models.model import LeechConfig,LeechGPT
+        from scripts.x369_unified_source_replay import antipodal_future_probe
+        cfg=LeechConfig(vocab_size=16,d_model=384,n_layers=1,n_heads=8,block_size=8,
+            dropout=0.,lambda_geo=.01,moe_experts=2,moe_top_k=2,moe_expert_width=12,
+            moe_even_width=12,moe_guarded_ffn=True,moe_deployed_parity=True,
+            moe_route_geometry="c2_c3_residual",moe_hyperfabric_residual="e8")
+        m=LeechGPT(cfg).float().eval();x=torch.ones(1,384);h=torch.ones(1,2,384)
+        q=antipodal_future_probe(m.blocks[0].moe.step,x,h)
+        self.assertEqual(q["word"],["zero","observed_activation"])
+        self.assertTrue(q["initial_chart_equal"])
+        self.assertEqual(len(q["observations"]),2)
+        self.assertFalse(q["universal_sufficiency_claimed"])
+        self.assertEqual(bytes.fromhex(q["left_history_fp32_hex"]),h.numpy().tobytes())
