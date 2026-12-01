@@ -299,6 +299,8 @@ def fuse_teacher_consumers(values, quality, admitted, k, required=None):
     Residuals retain all admitted alternatives, even unselected ones.
     Teacher/source IDs and independent semantic admission belong to caller.
     """
+    if values.ndim < 2:
+        raise ValueError("typed teacher fusion layout")
     n = values.shape[0]
     if (values.ndim < 2 or n < 1 or not values.is_floating_point()
             or quality.shape != (n,) or not quality.is_floating_point()
@@ -360,3 +362,38 @@ def spectral_positive_chart(pairs, rank):
         raise ValueError("nonunique or numerically unresolved spectral cut")
     coordinates = (h @ v[:,-rank:])/root[:,None]
     return coordinates, gap, kernel
+
+
+@dataclass(frozen=True)
+class PlatoKeyMap:
+    donor_mean: torch.Tensor
+    recipient_mean: torch.Tensor
+    rotation: torch.Tensor  # [donor width, recipient width], row convention
+    scale: torch.Tensor
+
+    def __call__(self, keys):
+        return self.recipient_mean + self.scale*((keys-self.donor_mean) @ self.rotation)
+
+
+@torch.no_grad()
+def fit_plato_key(donor, recipient):
+    """Cheng/Liu/Yau/Re (Stanford 2026), centered scaled Procrustes.
+
+    Rows are matched TRAIN facts, last subject token at selected layers.
+    Uses the spread ratio, NOT least-squares-optimal scale.
+    This only fits their map; caller supplies source-layer intervention,
+    subject-disjoint split, dev layer search and actual generation.
+    """
+    _paired(donor, recipient)
+    if donor.shape[0] < 2:
+        raise ValueError("at least two fit facts")
+    ma, mb = donor.mean(0), recipient.mean(0)
+    a,b = donor-ma, recipient-mb
+    na,nb = a.norm(),b.norm()
+    if not bool((na>0)&(nb>0)):
+        raise ValueError("nonzero spread")
+    # Economy QR reduces the cross-covariance to the anchor rank.
+    qa,ra = torch.linalg.qr(a.T, mode="reduced")
+    qb,rb = torch.linalg.qr(b.T, mode="reduced")
+    u,_,vh = torch.linalg.svd(ra @ rb.T, full_matrices=False)
+    return PlatoKeyMap(ma,mb,(qa @ u) @ (vh @ qb.T),nb/na)
