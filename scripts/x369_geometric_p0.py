@@ -267,6 +267,9 @@ def main_run(a):
             elif parts is not None and t%4==2:
                 layer=len(parts)-1-((t//4)%len(parts))
                 q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
+            elif a.method=="adaptive" and t%8==7:
+                from scripts.x369_adaptive_forward import adaptive_step
+                q=adaptive_step(model,pr,(t-7)//8,a.sigma)
             elif opt is None and kind is not None and t%max(8,2*len(model.blocks))==3:
                 from scripts.x369_hyperfabric_learning import (hyperfabric_step,
                     hyperfabric_layer_at,hyperfabric_suffix_step)
@@ -275,7 +278,10 @@ def main_run(a):
                     q=hyperfabric_step(model,pr,s["learning_rate"],a.sigma)
                 else:
                     visit=((t-3)//max(8,2*layers))//layers
-                    q=hyperfabric_suffix_step(model,pr,layer,visit,a.sigma)
+                    if a.method=="adaptive":
+                        from scripts.x369_adaptive_forward import adaptive_step
+                        q=adaptive_step(model,pr,visit,a.sigma,layer=layer)
+                    else:q=hyperfabric_suffix_step(model,pr,layer,visit,a.sigma)
             elif opt is None and kind is not None and t%max(8,2*len(model.blocks))==5:
                 from scripts.x369_hyperfabric_learning import endpoint_step
                 q=endpoint_step(model,pr,(t-5)//max(8,2*len(model.blocks)),a.sigma)
@@ -400,7 +406,7 @@ def main():
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
-    p.add_argument("--method",choices=("geometric","adamw","federated","process_federated"),default="geometric")
+    p.add_argument("--method",choices=("geometric","adamw","federated","process_federated","adaptive"),default="geometric")
     p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
     p.add_argument("--eval-rows",type=int,default=4)

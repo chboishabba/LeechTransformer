@@ -15,7 +15,7 @@ from scripts.run_x369_ordered_campaign import exclusive_json
 from scripts.x369_geometric_p0 import segment_schedule,segment_start,chain
 ROOT=Path(__file__).resolve().parents[1]
 ARMS=("ar_geometric","ar_adamw","block_geometric","block_adamw")
-OPTIONAL_ARMS=("ar_federated","block_federated")
+OPTIONAL_ARMS=("ar_federated","block_federated","ar_adaptive","block_adaptive","ar_process_federated","block_process_federated")
 
 def prepare(a):
     """Rebind an explicitly prepared old-source warm spec, not an old run.
@@ -102,7 +102,7 @@ print(json.dumps(dict(end=end,assets={k:str(v) for k,v in admission(s,p.parent).
         workers=len(old["training_owner_groups"] or []) or 2)))
 
 def invoke(a,arm,action,*extra):
-    objective,method=arm.split("_")
+    objective,method=arm.split("_",1)
     cmd=[sys.executable,"-m","scripts.x369_geometric_p0",action,
         "--spec",str(a.spec.resolve()),"--output",str((a.output/arm).resolve()),
         "--objective",objective,"--method",method,"--prefix",str(a.prefix),

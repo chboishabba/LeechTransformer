@@ -1,0 +1,35 @@
+import unittest
+import torch
+from models.model import LeechConfig,LeechGPT
+from scripts.x369_adaptive_forward import adaptive_step,adaptive_parameter,signed_basis
+from scripts.x369_geometric_learning import task,forward
+
+class AdaptiveForward(unittest.TestCase):
+    def test_signed_plane_and_native_complement(self):
+        p=torch.zeros(1,4,dtype=torch.float64)
+        D=torch.tensor([[0.,1.,-1.,0.],[0.,-1.,1.,0.]],dtype=p.dtype)
+        b,k=signed_basis(p,D,0)
+        self.assertEqual(k,["native","signed_relative"])
+        U=torch.stack([v.flatten() for v in b])
+        torch.testing.assert_close(U@U.T,torch.eye(2,dtype=p.dtype))
+        self.assertLess(float(b[1][0,2]),0.)
+
+    def test_actual_replay_and_family_cycle(self):
+        cfg=LeechConfig(vocab_size=16,d_model=384,n_layers=2,n_heads=8,block_size=8,
+            dropout=0.,lambda_geo=.01,moe_experts=2,moe_top_k=2,moe_expert_width=12,
+            moe_even_width=12,moe_guarded_ffn=True,moe_deployed_parity=True,
+            moe_route_geometry="c2_c3_residual",moe_hyperfabric_residual="pair")
+        m=LeechGPT(cfg).eval()
+        arms=[n for n,p in m.named_parameters() if p.requires_grad and p.numel()]
+        self.assertEqual([adaptive_parameter(m,k)[0] for k in range(len(arms))],arms)
+        self.assertTrue(all(adaptive_parameter(m,k+len(arms))[2]==1 for k in range(len(arms))))
+        for objective,layer in (("ar",0),("block",None)):
+            pr=task(torch.tensor([[1,2,3,4]]),objective,2,41,2)
+            old={n:v.clone() for n,v in m.state_dict().items()}
+            q=adaptive_step(m,pr,0,.001,layer)
+            self.assertLessEqual(q["objective_after"],q["objective_before"])
+            self.assertEqual(q["objective_after"],float(forward(m,pr)[0]))
+            self.assertEqual(q["backward_calls"],0)
+            self.assertLessEqual(len(q["trials"]),8)
+            for n,v in m.state_dict().items():
+                if n!=q["parameter"] or not q["accepted"]:self.assertTrue(torch.equal(old[n],v),n)

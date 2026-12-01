@@ -1356,3 +1356,21 @@ rechecks full source identity. Existing modes keep their old publication
 rule. Explicit orphan/no-overwrite and successful chain source tests
 written, unrun. Linux filesystem contract; real fault injection and
 hardware durability still empirical.
+
+
+## Dec 1 — adaptive signed subspace and full active-family coverage
+Reuses actual prefix/suffix, signed relative features, Fisher final
+layer and native coordinate/direction owners. New explicit method
+adaptive: slot3 earlier route uses native complement plus at most
+two signed observed rows; double orthogonalization, finite signed
+secants, curvature-scaled joint direction and bounded two radii.
+Only actual fit suffix values select candidate; full original forward
+objective/CE/count must match winning replay and strictly improve or
+rollback. No derivative, globally optimal direction, fixed route cell
+or speed claim. Slot7 cycles all active parameter families, including
+nonblock and rank>2, then advances native coordinate, no excluded
+rank. Finite family coverage not convergence; actual coordinate
+coverage measured by receipt. Final layer retains original Fisher.
+Campaign supports ar_adaptive/block_adaptive and process_federated
+optional arms, split objective at first underscore. Separate warm
+registration; old pinned runs immutable. New regressions unrun.
