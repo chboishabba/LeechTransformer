@@ -19,3 +19,14 @@ class ProcessFederationTests(unittest.TestCase):
         self.assertEqual(len(set(q["worker_pids"])),2)
         self.assertTrue(q["refinement"]["revision_trace_equal"])
         self.assertFalse(q["durable_rpc_commit"])
+
+
+    def test_nonpersistent_contract_bound(self):
+        from scripts.x369_process_geometric_federation import source_revision,owner_revision
+        from scripts.x369_source_acceptance import model_digest
+        m=fixture().float().eval();core=m.blocks[0].moe
+        before=model_digest(m);s=source_revision(m);o=owner_revision(core)
+        core.history_cap=3.0 if core.history_cap!=3.0 else 4.0
+        self.assertEqual(before,model_digest(m))
+        self.assertNotEqual(s,source_revision(m))
+        self.assertNotEqual(o,owner_revision(core))

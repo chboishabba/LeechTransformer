@@ -5,6 +5,8 @@ histories and weights. Separate OS processes, trusted local spawn,
 not durable distributed training or WAN throughput.
 """
 import hashlib
+import dataclasses
+import json
 import multiprocessing as mp
 import secrets
 import time
@@ -20,6 +22,23 @@ LIMIT=MAX_PAYLOAD_BYTES+1024
 
 def sha(raw):return hashlib.sha256(raw).hexdigest()
 
+def canonical(value):
+    return json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
+
+def owner_contract(core):
+    # The original history cap, selection and temperature are not all
+    # stored in state_dict; tensor identity alone is not source identity.
+    return {k:getattr(core,k) for k in ("d_model","num_experts","top_k",
+        "route_geometry","transition_rank","router_selection","temperature",
+        "history_cap","hyperfabric_residual")}
+
+def owner_revision(core):
+    return sha(canonical(dict(tensors=model_digest(core),contract=owner_contract(core))))
+
+def source_revision(model):
+    return sha(canonical(dict(tensors=model_digest(model),config=dataclasses.asdict(model.cfg),
+        layers=[owner_contract(b.moe) for b in model.blocks])))
+
 def recv(pipe,timeout):
     if not pipe.poll(timeout):raise TimeoutError("selected owner response")
     return pipe.recv_bytes(LIMIT)
@@ -33,7 +52,7 @@ def request_payload(x,h,e,core,model,revision):
 def worker(pipe,modules,owned,key,session,revision,digests,device):
     """Only owned selected FFNs/transition; no routing or persistent history."""
     try:
-        if [model_digest(m) for m in modules]!=digests:raise ValueError("worker snapshot mismatch")
+        if [owner_revision(m) for m in modules]!=digests:raise ValueError("worker snapshot mismatch")
         modules=[m.to(device).eval() for m in modules]
         rx=SessionReceiver(key,b"request-"+session,history_revision(0))
         while True:
@@ -45,7 +64,9 @@ def worker(pipe,modules,owned,key,session,revision,digests,device):
                 or meta.get("sequence")!=seq or type(j) is not int or not 0<=j<len(modules)
                 or type(e) is not int or e not in owned or type(n) is not int or n<1
                 or not isinstance(meta.get("history"),str) or len(meta["history"])!=64
-                or meta.get("owner_digest")!=digests[j]):
+                or meta.get("owner_digest")!=digests[j]
+                or type(meta.get("site")) is not int or meta["site"]<0
+                or not isinstance(meta.get("row_slot_sha256"),str) or len(meta["row_slot_sha256"])!=64):
                 raise ValueError("invalid owner request")
             m=modules[j];d=m.d_model
             if n*d*4>MAX_PAYLOAD_BYTES//4:raise ValueError("batch bound")
@@ -64,7 +85,7 @@ def worker(pipe,modules,owned,key,session,revision,digests,device):
 class Peer:
     def __init__(self,ctx,modules,owned,revision,device,timeout):
         self.key=secrets.token_bytes(32);self.session=secrets.token_hex(12).encode()
-        self.digests=[model_digest(m) for m in modules]
+        self.digests=[owner_revision(m) for m in modules]
         self.revision=revision;self.timeout=timeout;self.requests=0;self.bytes=0
         self.rx=SessionReceiver(self.key,b"response-"+self.session,history_revision(0))
         self.pipe,child=ctx.Pipe()
@@ -74,10 +95,10 @@ class Peer:
         except BaseException:
             self.pipe.close();child.close();raise
         child.close()
-    def execute(self,j,e,x,h,core,history):
+    def execute(self,j,e,x,h,core,history,site,row_slot_sha256):
         n,d=x.shape;seq=self.rx.next_sequence
         meta=dict(kind="batch-request",model=self.revision,layer=j,expert=e,rows=n,
-            sequence=seq,history=history,owner_digest=self.digests[j])
+            sequence=seq,history=history,owner_digest=self.digests[j],site=site,row_slot_sha256=row_slot_sha256)
         raw=request_payload(x,h,e,core,self.revision,history)
         packet=seal(self.key,b"request-"+self.session,seq,history_revision(seq),
             encode_message(meta,raw))
@@ -112,7 +133,8 @@ class ProcessPart:
         if x.dtype!=torch.float32 or h.dtype!=torch.float32:raise ValueError("exact FP32 wire")
         # Full source hash retains inactive histories, signed zeros and row order.
         # Source alone owns this commitment; peer echoes it under authenticated session.
-        history=sha(encode_float(x)+encode_float(h))
+        history=sha(canonical(dict(layer=self.layer,site=self.steps,x_shape=list(x.shape),
+            h_shape=list(h.shape)))+encode_float(x)+encode_float(h))
         ids,w=self.source.select_source_experts(x,h)
         result=x.new_zeros(x.shape);new=h.clone();signs=x.new_zeros(ids.shape)
         # Preserve original per-expert batching/reduction order; do not
@@ -122,7 +144,8 @@ class ProcessPart:
             if not pos.numel():continue
             rows,slots=pos.unbind(1)
             y,h1,s=self.peers[self.mapping[e]].execute(self.layer,e,
-                x.index_select(0,rows),h[rows,e],self.source,history)
+                x.index_select(0,rows),h[rows,e],self.source,history,self.steps,
+                sha(canonical([rows.tolist(),slots.tolist()])))
             result=result.index_add(0,rows,y*w[rows,slots,None])
             new[rows,e]=h1;signs[rows,slots]=s
         actual=(result,new,ids,signs,w)
@@ -145,7 +168,9 @@ def compare_process(model,ids,owners,device,refinement=None,timeout=10.,**kwargs
     if model.training or next(model.parameters()).device.type!="cpu" or next(model.parameters()).dtype!=torch.float32:
         raise ValueError("frozen CPU snapshot FP32 source")
     if timeout<=0:raise ValueError("positive timeout")
-    revision=model_digest(model);ctx=mp.get_context("spawn");peers=[]
+    if any(getattr(b.moe,"route_probe_action",None) is not None for b in model.blocks):
+        raise ValueError("unmodified source routing required")
+    weights_sha=model_digest(model);revision=source_revision(model);ctx=mp.get_context("spawn");peers=[]
     parts=[Partition(b.moe,owners,"cpu") for b in model.blocks]
     worker_bytes=sum(p.worker_parameter_bytes for p in parts)
     try:
@@ -169,8 +194,8 @@ def compare_process(model,ids,owners,device,refinement=None,timeout=10.,**kwargs
             with attach(actual_parts):b,bt=refine(model,prefix,block,n,cached=True)
             if not torch.equal(a,b) or at!=bt:raise ValueError("refinement revision mismatch")
             rounds=dict(tokens_equal=True,revision_trace_equal=True,trace=bt)
-        if model_digest(model)!=revision:raise ValueError("source weights changed")
-        return dict(model_sha256=revision,owner_groups=owners,
+        if source_revision(model)!=revision:raise ValueError("source revision changed")
+        return dict(model_sha256=weights_sha,source_revision_sha256=revision,owner_groups=owners,
             independent_processes=True,worker_pids=[p.proc.pid for p in peers],
             exact_logits=True,exact_histories=True,exact_source_step_bytes=True,
             full_history_retained=True,source_step_checks=sum(p.steps for p in actual_parts),

@@ -1301,3 +1301,13 @@ norm/dot identities and 6240 schedule visits across 1..64 layers,
 three cycles, no endpoint collisions. These are NOT committed suite
 or native GPU runs. Tests source-written; existing pinned registrations
 unchanged. No universal learned symmetry or all-input compression claim.
+
+
+Process authority refinement: bind actual nonpersistent history cap,
+temperature and selection mode in addition to model tensors/config.
+Worker snapshot hash includes its executor contract. Authenticated
+request/response additionally retain the source per-layer site ordinal,
+full history commitment with shape, and exact ordered row/slot digest.
+Unmodified source routing required; before/after full source revision
+compared. CPU negative regression changes cap without changing tensor
+digest. Still a frozen session, not durable distributed parameter commit.
