@@ -89,11 +89,18 @@ def run(a):
         packet=torch.load(pinned(base,spec["fit"]),map_location="cpu",weights_only=True)
         if packet["schema"]!="x369.plato-fit.v1" or packet["facts_sha256"]!=spec["facts"]["sha256"]:
             raise ValueError("target fit identity")
+        selected=torch.load(pinned(base,spec["selection"]),map_location="cpu",weights_only=True)
+        if (selected["schema"]!="x369.plato-selection.v1" or selected["selection_split"]!="dev"
+            or selected["facts_sha256"]!=spec["facts"]["sha256"]
+            or selected["selected_fit_sha256"]!=spec["fit"]["sha256"]):
+            raise ValueError("target export requires frozen dev selection")
         source=packet["recipient_source"]
         if source["kind"]!="lila" or source["tokenizer"]["sha256"]!=spec["tokenizer"]["sha256"]:
             raise ValueError("target recipient tokenizer")
         tok=spm.SentencePieceProcessor(model_file=str(pinned(base,spec["tokenizer"])))
-        atomic_save(a.output,train_targets(packet,facts,tok.encode))
+        result=train_targets(packet,facts,tok.encode)
+        result.update(fit_sha256=spec["fit"]["sha256"],selection_sha256=spec["selection"]["sha256"])
+        atomic_save(a.output,result)
         return
     model,layers,forward,encode,decode,eos,limit=open_source(spec["source"],base)
     indices=spec["layers"]
