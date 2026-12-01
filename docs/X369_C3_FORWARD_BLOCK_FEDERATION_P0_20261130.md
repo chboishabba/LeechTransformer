@@ -1311,3 +1311,11 @@ full history commitment with shape, and exact ordered row/slot digest.
 Unmodified source routing required; before/after full source revision
 compared. CPU negative regression changes cap without changing tensor
 digest. Still a frozen session, not durable distributed parameter commit.
+
+
+Endpoint completion correction: final norm bias included as fourth
+endpoint family; entirely masked input admits an explicit no-op
+embedding receipt rather than stopping a legitimate block campaign.
+Actual E8 diagnostic now uses the last visited site (all experts),
+labels whether history is nonzero, rather than relying on initial
+zero-history features. Test source-written, unrun.

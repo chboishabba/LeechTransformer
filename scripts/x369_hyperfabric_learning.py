@@ -113,9 +113,11 @@ def hyperfabric_step(model,problem,lr,sigma):
     orientation=None
     if core.hyperfabric_residual=="e8":
         from models.x369_binary_hyperfabric import e8_orientation_receipt
-        # Bounded diagnostic on the first actual source site, all experts.
-        _,h,_,_,_,_,x,_=records[0]
+        # Last actual source site can contain developed history, unlike
+        # the initial all-zero expert state. Explicitly label zero history.
+        _,h,_,_,_,_,x,_=records[-1]
         orientation=e8_orientation_receipt(x[:,None,:].expand_as(h),h,p)
+        orientation.update(source_site=len(records)-1,nonzero_history=bool(torch.count_nonzero(h)))
     if core.hyperfabric_residual=="pair":
         from models.x369_binary_hyperfabric import pair_orientation_receipt
         orientation=pair_orientation_receipt(D,p,w)
@@ -267,26 +269,36 @@ def hyperfabric_suffix_step(model,problem,layer,visit,sigma):
 def endpoint_step(model,problem,visit,sigma):
     """Complete-input forward proposals for previously excluded endpoints.
     Embedding rows are indexed by actual unmasked token occurrences;
-    position rows by actual sequence sites; final norm by native axis.
+    position rows by actual sequence sites; final norm weight/bias by native axis.
     No prefix cache survives a changed endpoint. All other tensors fixed.
     """
     from scripts.x369_geometric_learning import forward,axis
     if model.training or type(visit) is not int or visit<0 or not math.isfinite(sigma) or sigma<=0:
         raise ValueError("endpoint replay budget")
-    x,_,_,mask,_=problem;kind=visit%3;k=visit//3
+    x,_,_,mask,_=problem;kind=visit%4;k=visit//4
     if kind==0:
         p=model.tok_emb.weight
         if p is model.head.weight:raise ValueError("tied embedding/head")
         observed=torch.unique(x if mask is None else x[~mask],sorted=True)
-        if not observed.numel():raise ValueError("no unmasked token")
+        if not observed.numel():
+            base=forward(model,problem)
+            if not bool(torch.isfinite(base[0])):raise ValueError("nonfinite baseline")
+            return dict(train_ce_before=float(base[1]),train_ce_after=float(base[1]),
+                target_tokens=base[2],objective_before=float(base[0]),objective_after=float(base[0]),
+                parameter="tok_emb.weight",row=None,coordinate=None,accepted_sign=0,
+                endpoint_accepted=False,endpoint_trials=[],parameter_delta_norm=0.,
+                full_source_replay=False,full_source_calls=1,backward_calls=0,
+                full_gradient_claimed=False,reason="all_input_embeddings_masked")
         row=int(observed[k%observed.numel()]);j=k//observed.numel()%p.shape[-1]
         u=axis(p.shape[-1],j,p);view=p[row];name="tok_emb.weight"
     elif kind==1:
         p=model.pos_emb;row=k%x.shape[1];j=k//x.shape[1]%p.shape[-1]
         u=axis(p.shape[-1],j,p);view=p[0,row];name="pos_emb"
     else:
-        p=model.final_norm.weight;row=None;j=k%p.numel()
-        u=axis(p.numel(),j,p);view=p;name="final_norm.weight"
+        p=model.final_norm.weight if kind==2 else model.final_norm.bias
+        row=None;j=k%p.numel()
+        u=axis(p.numel(),j,p);view=p
+        name="final_norm.weight" if kind==2 else "final_norm.bias"
     if not p.requires_grad:raise ValueError("frozen endpoint")
     old=view.clone();base=forward(model,problem)
     if not bool(torch.isfinite(base[0])):raise ValueError("nonfinite baseline")

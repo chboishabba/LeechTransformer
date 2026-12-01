@@ -160,7 +160,7 @@ class BinaryHyperfabric(unittest.TestCase):
             moe_even_width=12,moe_guarded_ffn=True,moe_deployed_parity=True,
             moe_route_geometry="c2_c3_residual",moe_hyperfabric_residual="pair")
         m=LeechGPT(cfg).eval();pr=task(torch.tensor([[1,2,3,4]]),"block",2,41,2)
-        for k in range(3):
+        for k in range(4):
             old={n:v.clone() for n,v in m.state_dict().items()}
             q=endpoint_step(m,pr,k,.001)
             self.assertEqual(q["backward_calls"],0)
@@ -180,3 +180,14 @@ class BinaryHyperfabric(unittest.TestCase):
             self.assertNotIn(encode((0,0,0,0)),q.incident)
             self.assertTrue(torch.equal(reopen_native_stalks(q,index),x))
             with self.assertRaises(ValueError):reopen_native_stalks(q,index+("other",))
+
+
+    def test_fully_masked_endpoint_refusal(self):
+        from scripts.x369_hyperfabric_learning import endpoint_step
+        from tests.test_x369_geometric_p0 import fixture
+        from scripts.x369_geometric_learning import task
+        m=fixture();pr=task(torch.tensor([[1,2,3,4]]),"block",0,41,1)
+        self.assertTrue(bool(pr[3].all()))
+        q=endpoint_step(m,pr,0,.001)
+        self.assertEqual(q["reason"],"all_input_embeddings_masked")
+        self.assertFalse(q["endpoint_accepted"])
