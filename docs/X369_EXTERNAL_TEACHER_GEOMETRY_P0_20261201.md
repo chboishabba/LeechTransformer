@@ -234,3 +234,80 @@ Source commits 991ad144/63c2e56e/3a711b41/6a34bcf7/b217684f/69c9696f;
 native run, original source study reproduction, registered persistent
 learning, native GPU tests unexecuted. Spectral and Paper9 donor audit
 DASHI #1550 d2c7f42c. Keep JEPA separate from immediate frozen key test.
+
+
+## 2 December — intervention -> persistent P0 coarse path
+Source-written on the same model, not a parallel learner.
+1. Native capture/eval/standalone campaign: x369_plato_campaign dispatches
+   the original P0 hard subprocess timeout (<=90s), splits the requested
+   facts by contiguous ranges, exclusive artifacts and hash receipts,
+   live rate/ETA, resumes verified shards. An orphan/partial refuses; keep
+   it for inspection. Repeated load/hash costs are charged, not amortized
+   away. HF extraction requires locally available safetensors and a
+   supported Transformers implementation; no code-required/quantized
+   adapter or fallback. Each child has one model only.
+2. x369_plato_score: exact NFKC/casefold answer-prefix boundary metric,
+   all rows, intersection known to all donors+recipient, single-prompt
+   recipient-missed subset, individual/fused/self/shuffled/unpatched and
+   individual oracle counts. This is NOT the original Stanford scorer or
+   dark-memory screen. Select candidate fit hash by common full dev
+   cohort, tie by digest. Test split intervention and train target export
+   require pinned frozen dev selection. Layer tuple/weights candidate
+   enumeration is explicit, not yet automatic exhaustive search.
+3. x369_plato_local targets exports only train same-subject causal-prefix
+   aligned keys, retained donor residuals, recipient source, fit and
+   selected receipt hashes. No counterfactual swap target and no heldout
+   key row in that export. Use original tokenizer and exact prefix;
+   explicit refusal on boundary-crossing tokenization. Existing training
+   corpus windows must start with the entire causal prefix at position
+   zero and include a next token; all exported prefixes must be covered.
+   Prepare reviewed matched train windows using existing corpus owner;
+   no hidden padding or changed tokenizer, no automatic fact sourcing.
+4. x369_plato_persistent.KeyObjective is integrated via opt-in callback
+   in ORIGINAL train_lila_dense_gpu_smoke.train, active P0 registration,
+   same optimizer/RNG, absolute-step row sampler, model, gradient policy,
+   checkpoints and ordinary CE/PPL. Uses actual block residual state and
+   original loss plus MSE on matched positions; unmatched rows CE-only.
+   Record per-step key_anchors and key_loss; match count not proof each
+   target sampled. All train packet bytes and loss weight pinned in the
+   new spec. Old baseline registrations have no new objective callback.
+5. Teacher-free standalone: load actual initial/trained recipient
+   checkpoint via native active model source loader, no fit packet or
+   donor assets or patched hooks; ordinary causal completion and factual
+   scoring. Compare initial, ordinary CE continuation, geometric key
+   continuation on same corpus, budget and model. Existing P0 dev PPL,
+   generation and learning curves also remain available.
+   A donor-assisted zero-step intervention is not standalone transfer.
+
+### Local command contract (private source paths, user runs only when ready)
+- For capture/evaluate/standalone manifests as above:
+  python -m scripts.x369_plato_campaign capture --manifest CAPTURE --output NEW_CAPTURE_DIR --chunk 1 --max-children 8 --timeout 90
+  Repeat same command for missing ranges; final JSON lists pinned shards.
+  Substitute evaluate or standalone for corresponding manifests and dirs.
+- Fit candidate using original fit command and complete shard lists.
+  Dev eval manifest has evaluate_split=dev and same frozen fit hash.
+  Score manifest: facts {path,sha256}, split dev, shards [{path,sha256}],
+  fit_sha256, evaluation_manifest_sha256.
+  python -m scripts.x369_plato_score score --manifest SCORE --output NEW_SCORE
+  Selection manifest scores:[{path,sha256},...] on identical dev cohort.
+  python -m scripts.x369_plato_score select --manifest SELECT --output NEW_SELECTION
+  Heldout eval requires selection:{path,sha256}. For standalone score
+  manifest standalone:true, no fit_sha256 needed.
+- Train export manifest: x369.plato-local.v1, facts, fit, selection,
+  tokenizer:{path,sha256}. Use:
+  python -m scripts.x369_plato_local targets --manifest TARGETS --output NEW_TRAIN_KEYS
+- NEW existing x369.p0-active.v1 spec: warm same recipient checkpoint,
+  same mode/tokenizer/config hashes; add plato_keys:{path,sha256,weight}
+  with positive weight. Existing train_ids/dev_ids reviewed/disjoint.
+  Run existing x369_p0_learner preflight/smoke/advance/eval/generate
+  with that spec and NEW run directory. Baseline comparison new run
+  omits plato_keys. Standalone manifest source.checkpoint points to
+  actual saved checkpoint and uses matching mode/config/tokenizer.
+- All new code and regressions committed; not executed or compiled here.
+  Native smoke, extraction, actual Stanford reproduction and genuine
+  perplexity/quality improvement still unmeasured. Forward-only
+  teacher-aware candidate acceptance, full QK/OV RoPE/GQA source
+  transplantation and structured C3/E8 tournament remain independent
+  next refinements, not required for first AdamW hidden-key transfer.
+  No CI. Attribution retained; original Stanford intervention distinct
+  from DASHI persistent optimization, no physical TOE claim.
