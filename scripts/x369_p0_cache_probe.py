@@ -75,6 +75,57 @@ def generate(model,context_ids,budget,eos,kwargs,device,cached):
     return dict(ids=ids,stop=stop,min_observed_top1_margin=min_margin,
                 cache_equivalence_certified=False)
 
+def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_history=True):
+    """Actual native recurrent continuation with explicitly segmented KV.
+    A segment restart resets absolute positional embedding and attention
+    KV, but may retain ALL expert histories. This is a declared new
+    inference policy, NOT equal to unlimited full-prefix attention.
+    Keep the complete input/generated token path, segment boundaries and
+    separate logical clock. All model operations run on the supplied device.
+    """
+    import torch
+    if (model.training or not context_ids or type(budget) is not int or budget<1
+        or type(window) is not int or not 1<=window<=model.cfg.block_size
+        or model.cfg.moe_experts<2 or type(retain_history) is not bool
+        or any(type(v) is not int or not 0<=v<model.cfg.vocab_size for v in context_ids)):
+        raise ValueError("stream scope")
+    kv=hist=None;position=clock=0;resets=[];chunks=[];out=None;generated=[];stop="budget"
+    def consume(tokens):
+        nonlocal kv,hist,position,clock,out
+        if not tokens or position+len(tokens)>window:raise ValueError("segment bounds")
+        x=torch.tensor([tokens],dtype=torch.long,device=device)
+        out=model(x,use_cache=True,past_key_values=kv,past_expert_histories=hist,
+            return_expert_histories=True,**kwargs)
+        kv,hist=out[3],out[4];position+=len(tokens);clock+=len(tokens)
+        if (len(kv)!=len(model.blocks) or len(hist)!=len(model.blocks)
+            or any(k.shape[2]!=position or v.shape[2]!=position for k,v in kv)
+            or any(h is None or h.shape[0]!=1 or not bool(torch.isfinite(h).all()) for h in hist)):
+            raise ValueError("native stream synchronization")
+        chunks.append(len(tokens))
+    def reopen_segment():
+        nonlocal kv,hist,position
+        if position!=window:raise ValueError("premature rollover")
+        resets.append(clock);kv=None;position=0
+        if not retain_history:hist=None
+    with torch.inference_mode():
+        for begin in range(0,len(context_ids),window):
+            if position==window:reopen_segment()
+            consume(context_ids[begin:begin+window])
+        for j in range(budget):
+            z=out[0][0,-1]
+            if not bool(torch.isfinite(z).all()):raise ValueError("nonfinite stream logits")
+            v=int(z.argmax())
+            if v==eos:stop="eos";break
+            generated.append(v)
+            if j+1==budget:break
+            if position==window:reopen_segment()
+            consume([v])
+    return dict(ids=generated,stop=stop,prompt_ids=list(context_ids),prompt_tokens=len(context_ids),
+        consumed_tokens=clock,unconsumed_generated_suffix=len(context_ids)+len(generated)-clock,
+        segment_reset_times=resets,source_chunk_lengths=chunks,attention_window=window,
+        final_segment_position=position,retained_recurrent_history=retain_history,
+        full_context_equivalence_claimed=False,unbounded_attention_claimed=False)
+
 def compare(full,cached):
     import torch
     a,stop,obs=full;b,other,new=cached

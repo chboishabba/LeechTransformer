@@ -1571,3 +1571,22 @@ declared train case over successive family cycles; campaign evaluates
 same paired development manifest on control and paired arms at
 existing milestones (only when explicit manifest supplied).
 Heldout remains untouched. No kernel/GPU execution or new gate.
+
+
+## Dec 1 — bounded native variable-length recurrent generation
+Existing KV + full expert-history cache is the owner. Added AR
+decode stream / stream_reset / stream_probe with explicitly segmented
+KV and positional reset, no truncation of supplied prompt tokens.
+At each full attention window, reset only KV and segment position;
+retain all native expert histories in stream, reset them in matched
+control. Original model consumes chunks and continues one token at
+a time; logical clock, source chunk lengths, complete prompt and
+generated path, reset indices retained. No assertion of unlimited
+attention or equivalence to hypothetical unbounded full prefix.
+This is a new inference policy, not a newly trained long-context
+model. Need measured retained-vs-reset quality, and training across
+real segment boundaries if useful; no extrapolated long-context
+quality or physical cost claim. Stream probe generates independent
+trajectories; not teacher-forced equal-token CE comparison.
+Unrun regressions: no rollover agrees with original cached
+generation; multi-rollover clock and complete path.

@@ -436,8 +436,24 @@ def main_run(a):
         else:q=dict(identity=identity,complete=False,rows_done=parts[-1]["end"],rows_total=len(dev))
         print(json.dumps(q,allow_nan=False))
     elif a.action=="generate":
-        require(a.prompt is not None and 0<a.max_tokens<model.cfg.block_size,"generation budget")
-        if a.objective=="ar":
+        streaming=a.decode in ("stream","stream_reset","stream_probe")
+        require(a.prompt is not None and 0<a.max_tokens and (streaming or a.max_tokens<model.cfg.block_size),"generation budget")
+        require(not streaming or (a.objective=="ar" and a.max_tokens<=4096),"bounded AR streaming policy")
+        if streaming:
+            from scripts.x369_p0_cache_probe import stream_generate
+            ids=list(tok.encode(a.prompt)) or [tok.bos_id()]
+            window=model.cfg.block_size if a.stream_window is None else a.stream_window
+            def run_stream(retain):
+                torch.cuda.synchronize();tic=time.perf_counter()
+                v=stream_generate(model,ids,a.max_tokens,tok.eos_id(),kwargs(model),"cuda:0",window,retain)
+                torch.cuda.synchronize();secs=time.perf_counter()-tic
+                return dict(v,text=tok.decode(v["ids"]),seconds=secs,tokens_per_second=len(v["ids"])/max(secs,1e-12))
+            if a.decode=="stream_probe":
+                keep=run_stream(True);reset=run_stream(False)
+                q=dict(retained=keep,reset=reset,same_generated_ids=keep["ids"]==reset["ids"],
+                    matched_policy_except_recurrent_reset=True,timing_order_controlled=False)
+            else:q=run_stream(a.decode=="stream")
+        elif a.objective=="ar":
             from scripts.x369_p0_cache_probe import generate as ar_cached
             ids=list(tok.encode(a.prompt)) or [tok.bos_id()]
             require(all(0<=v<model.cfg.vocab_size for v in ids),"prompt tokens")
@@ -488,7 +504,8 @@ def main():
     p.add_argument("--eval-rows",type=int,default=4)
     p.add_argument("--eval-objective",choices=("ar","block"))
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=8)
-    p.add_argument("--decode",choices=("full","cached","probe"),default="full")
+    p.add_argument("--decode",choices=("full","cached","probe","stream","stream_reset","stream_probe"),default="full")
+    p.add_argument("--stream-window",type=int)
     p.add_argument("--generation-receipt",type=Path)
     p.add_argument("--leech-lift",type=Path);p.add_argument("--leech-lift-sha256")
     p.add_argument("--future-edges",type=int,default=16);p.add_argument("--future-seconds",type=float,default=30.)
