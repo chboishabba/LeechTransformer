@@ -533,3 +533,85 @@ no ontology embeddings/trial corpus acquired, no native GPU execution.
 Keep as optional head and existing authority ports; do not create a
 Python semantic engine or separate agent. Original Leech-LILA Kornienko,
 JMD independent work and DASHI extensions remain separately attributed.
+
+
+## 2 December — controlling distinction: competitive core, parallel indicators
+User correction: reasoning-first does NOT waive normal benchmark results.
+One core network inherits pretrained computation and must win ordinary
+closed-book benchmarks against matched memory/compute peers; frontier
+teacher parity and 90–95% training savings are ambitious separate targets.
+Availability/ontology, uncertainty, salience and similar readouts are
+parallel optional signals, not core learner layers, mandatory dependencies,
+new controllers or a reason to redesign the architecture. They may be
+computed offline, attached to detached representations, or jointly learned
+only as an explicit controlled ablation. No mandatory auxiliary loss,
+no external tools in baseline inference. Do not hold P0 for side channels.
+Agent/tool-enabled and closed-book scores reported separately.
+
+Reopened original active loader, full model logits, pinned development
+evaluator and checkpoint/curve owners. Prior corpus CE/PPL and Plato
+interventions remain useful diagnostics but do not establish general
+quality. Use EleutherAI LM Evaluation Harness (Gao et al. and contributors),
+original benchmark authors and task revisions; no custom substitute scorer.
+https://github.com/EleutherAI/lm-evaluation-harness
+Initial matched suite: MMLU, ARC-Challenge, HellaSwag, WinoGrande, PIQA,
+GSM8K; expand MMLU-Pro, GPQA, MATH-500, separately execution-sandboxed
+HumanEval+/MBPP+, long context (RULER/LongBench) and general tool use.
+Task availability, versions, answer filters, shot counts, prompts,
+sampling/greedy policy, held-out sample identity, contamination and
+context limits must be recorded; never compare incompatible protocols.
+Report individual metrics/denominators/uncertainty, not an aggregate
+that hides regressions. Compare actual teacher, same-tier conventional
+model, ordinary warm continuation and inherited compact LILA; measure
+zero-step and residual learning with all acquisition/fit/train costs.
+Same-memory and same-active-compute comparison are distinct.
+No benchmark scores or wins claimed.
+
+New native closed-book primitives f28981af/01ac3d39 and adapter
+52a52b9d; reuse original source loader and actual forward; causal
+conditional and rolling likelihood plus greedy completion, explicit
+token-boundary refusal and stop semantics. Existing P0 model and losses
+unchanged. Adapter calls actual harness with offline flags, standard tasks,
+sample logging, pinned harness version/source and request cache, 90-second
+child deadlines with completed-request resume. No automatic data download
+or generated-code execution; offline flags are not an OS security sandbox.
+Actual task data must be installed and independently pinned; logged
+sample/cohort comparison necessary, cache assumes same local data snapshot.
+Strict tokenizer boundary refusals and context truncation counts must be
+resolved/reported, not silently skipped. Default no context truncation;
+rolling long documents require explicit matching protocol. Pilot limits
+are not final benchmark scores. One slow request may exceed the deadline;
+full harness invocation and dataset assets unavailable in authoring runtime.
+Use local private manifest schema x369.closed-book.v1, source_head,
+harness_version, source (same pinned lila/hf source as Plato),
+tasks, fewshot, seed, optional limit, optional allow_context_truncation.
+python -m scripts.x369_standard_bench --manifest SPEC --output NEW_DIR --timeout 90
+Resume identical manifest/output. No CI.
+
+Core size reduction: original LeechBlock student-only bypasses frozen
+guarded FFN and gate but keeps them resident. Existing source already
+defines unguarded student branch. Reuse this exact branch equivalence
+rather than introduce new model/config width. New x369_student_erasure
+5eee3cc9/0474ba82 removes only guarded FFN weights/biases and gates,
+retains all other tensor identities, flips existing moe_guarded_ffn=False.
+Export wrapper abc605e9 reopens via original strict loader and requires
+native bitwise logits, hidden and histories on bounded pinned probes
+before publishing smaller artifact; reports actual resident bytes,
+no optimizer continuation or guarded blend equality claim. Original
+checkpoint preserved; source student -> target deployed only.
+Manifest x369.student-erasure.v1: source_head, source.mode=student,
+source.checkpoint and optional config (path/sha256), probe_ids (path/sha256).
+Native export remains unrun; no checkpoint provided in authoring env.
+This is a storage reduction, not a reduction in already-bypassed FLOPs
+or a new inherited frontier checkpoint. Prior actual structured rank
+and teacher operator compression remain the next core work.
+
+Actual local CPU regression replay: 4/4 tests PASS in 1.15s
+(PyTorch 2.10.0+cpu, 90s deadline, OMP/MKL threads 1).
+Git blobs verified: benchmark_core ee6de4bde000a19d49820b166aab3b7bc19d6514,
+test 2ef3cfa968df7d11c7b2a5b63f85a6d375349c32,
+student_erasure 1726962a16ea11a39e266b0f70c81ecdc078c80b,
+test 55314422e11055bdc24ebbf85808c62bcaaf013f.
+Synthetic scoring and tensor-state erasure only; no external checkpoint,
+full harness, native GPU or kernel run. Preserve Kornienko, upstream
+benchmark and research attribution and JMD/DASHI distinctions.
