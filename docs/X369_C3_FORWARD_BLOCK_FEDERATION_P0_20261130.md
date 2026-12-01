@@ -1662,3 +1662,22 @@ factorization with measured signed residual, exact original
 consumer guard. Learned predictor trained on fit-only segments
 and checked on held-out segments, with predictor storage/compute
 charged, is a further step, not required for exact reopening.
+
+
+## Dec 1 — reusable fit-only KV reference
+New kv_fit action, original frozen registered model, first explicit
+1..8 training rows, at most 32 complete segments (excluding AR
+last target), native position-aligned per-layer/head K/V mean;
+no dev/heldout fitting or language weights changed. Exact template
+bytes in one independent fit snapshot, source/registration/step/
+train IDs/window bound. Archive optionally --kv-fit FILE and
+--kv-fit-sha256 DIGEST; copy snapshot once, use prefix of template
+for partial segments, exact XOR residual, raw fallback. Candidate
+complete framed sizes compared; report gross incremental port
+packet savings versus no-fit options, subtract entire snapshot
+bytes, report actual total disk cost and fit seconds. Not a learned
+language parameter or global equivariance claim. This is a simple
+train-fitted reference; more elaborate recurrent/C3 learned
+predictors only worthwhile if amortized cost improves on this
+baseline. Port index bound by hash rather than repeating whole
+token sequence; aggregate decoded byte cap. Source fixtures unrun.

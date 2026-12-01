@@ -42,3 +42,19 @@ class KVSegmentCodec(unittest.TestCase):
                            m(ids,use_cache=True,past_key_values=direct[0],past_expert_histories=direct[1],return_expert_histories=True,**kwargs(m))[:2]):
                 self.assertEqual(bytes_of(x),bytes_of(y))
             with self.assertRaises(ValueError):reopen_archive(archive.root,{"model":"wrong"},3)
+
+
+    def test_shared_fit_reopens_and_counts_snapshot(self):
+        from scripts.x369_kv_fit import fit_model,FittedKV
+        m=LeechGPT(LeechConfig(vocab_size=16,d_model=24,n_heads=1,n_layers=1,block_size=8,
+            dropout=0.,moe_experts=2,moe_top_k=2,moe_expert_width=12,moe_route_geometry="c2_c3_residual")).eval()
+        authority=dict(source_revision="m",registration_sha256="r",step=0,window=3,train_ids_sha256="t")
+        rows=np.array([[1,2,3,4,5,6,7],[2,3,4,5,6,7,8]],dtype=np.int64)
+        with tempfile.TemporaryDirectory() as d,torch.no_grad():
+            fit=fit_model(m,rows,authority,2,"cpu")
+            self.assertEqual(fit.meta["segments"],4)
+            a=SegmentArchive(Path(d)/"fitrun",authority,1,2,fit)
+            q=stream_generate(m,[1,2,3,4,5,6,7],4,-1,kwargs(m),"cpu",3,True,archive=a)
+            self.assertEqual(q["kv_archive"]["fit_snapshot_bytes"],len(fit.packet))
+            self.assertEqual(reopen_archive(a.root,authority,3)["segment_id"],a.previous["segment_id"])
+            with self.assertRaises(ValueError):fit.check_scope(dict(authority,window=2),1)
