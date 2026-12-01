@@ -7,7 +7,7 @@ from collections import deque
 from time import monotonic
 from scripts.x369_future_realization import pack,unpack
 
-def search_pair(left,right,controls,chart,step,*,budget=16,seconds=30):
+def search_pair(left,right,controls,chart,step,*,budget=16,seconds=30,prior=None):
     controls=tuple(controls)
     if not controls or len(set(controls))!=len(controls) or type(budget) is not int or budget<1 or not 0<seconds<=90:
         raise ValueError("finite declared search scope")
@@ -15,10 +15,21 @@ def search_pair(left,right,controls,chart,step,*,budget=16,seconds=30):
     seed=(left,right);states=[seed];ids={seed:0};parents=[None];edges=[]
     # BFS over exact paired states; ordered paths survive converging edges.
     # A chart collision is never treated as a repeated exact state.
-    i=j=0;deadline=monotonic()+seconds;hit=None;reason=None
+    i=j=0;hit=None;reason=None
+    if prior is not None:
+        # Verify old edges against the original source before extending.
+        # No untrusted frontier can license an omitted edge.
+        verify_pair(prior,left,right,controls,chart,step)
+        if prior["trit"]!=0:return prior
+        states=[unpack(p) for p in prior["states"]]
+        ids={p:k for k,p in enumerate(states)}
+        parents=[None if p is None else tuple(p) for p in prior["parents"]]
+        edges=[dict(e) for e in prior["edges"]]
+        i,j=divmod(len(edges),len(controls))
+    prior_edges=len(edges);deadline=monotonic()+seconds
     while i<len(states):
-        if len(edges)>=budget or monotonic()>=deadline:
-            reason="edge_budget" if len(edges)>=budget else "time_budget";break
+        if len(edges)-prior_edges>=budget or monotonic()>=deadline:
+            reason="edge_budget" if len(edges)-prior_edges>=budget else "time_budget";break
         a,b=states[i];u=controls[j];A,x=step(a,u);B,y=step(b,u)
         fields=[]
         if A!=B:fields.append("consumer")
@@ -56,7 +67,8 @@ def verify_pair(receipt,left,right,controls,chart,step):
     for n,e in enumerate(receipt["edges"]):
         i,j,k=(e[q] for q in ("source","control","target"))
         require(type(i) is int and i in reachable and type(j) is int and 0<=j<len(controls)
-                and type(k) is int and 0<=k<len(states) and (i,j) not in checked and hit is None,"edge incidence/order")
+                and type(k) is int and 0<=k<len(states) and (i,j) not in checked and hit is None
+                and (i,j)==divmod(n,len(controls)),"edge incidence/order")
         a,b=states[i];A,x=step(a,controls[j]);B,y=step(b,controls[j])
         fields=(["consumer"] if A!=B else [])+(["successor_chart"] if chart(x)!=chart(y) else [])
         require((x,y)==states[k] and e["fields"]==fields,"source edge changed")
@@ -81,7 +93,7 @@ def verify_pair(receipt,left,right,controls,chart,step):
         closed_pair_relation=trit==-1,unresolved_edges=len(missing) if trit==0 else 0,
         scope="declared deterministic callbacks and finite alphabet")
 
-def source_pair(core,x,h,*,budget,seconds):
+def source_pair(core,x,h,*,budget,seconds,prior=None):
     """Actual single-row native source; zero/observed/negative activation.
     The chart is exact numeric E8 features at zero input, signed zero
     canonicalized ONLY in chart. Fine state and consumer retain IEEE bytes.
@@ -111,7 +123,7 @@ def source_pair(core,x,h,*,budget,seconds):
     left,right=encode_float(h),encode_float(-h)
     if chart(left)!=chart(right):
         return dict(status="not_same_chart",trit=None,activation=pack(encode_float(x)),seeds=[pack(left),pack(right)])
-    r=search_pair(left,right,controls,chart,step,budget=budget,seconds=seconds)
+    r=search_pair(left,right,controls,chart,step,budget=budget,seconds=seconds,prior=prior)
     verified=verify_pair(r,left,right,controls,chart,step)
     return dict(status="verified_declared_pair",trit=r["trit"],activation=pack(encode_float(x)),
         input_shape=list(x.shape),history_shape=list(h.shape),receipt=r,verification=verified,
@@ -119,7 +131,7 @@ def source_pair(core,x,h,*,budget,seconds):
         source_scope="single recurrent layer, single row, fixed finite activation alphabet",
         global_codec_admitted=False)
 
-def audit_model(model,problem,*,budget=16,seconds=30):
+def audit_model(model,problem,*,budget=16,seconds=30,prior=None):
     import torch
     from types import MethodType
     from scripts.x369_geometric_learning import kwargs
@@ -129,6 +141,8 @@ def audit_model(model,problem,*,budget=16,seconds=30):
     if model.training or model.cfg.d_model!=384 or not 0<seconds<=60:
         raise ValueError("frozen width384 source and bounded discovery")
     revision=source_revision(model);captures={};installed=[];counts=[0]*len(model.blocks)
+    if prior is not None and prior.get("source_revision")!=revision:
+        raise ValueError("stale future decision source revision")
     x,_,attn,mask,prefix=problem
     def run():return model(x,attention_mask=attn,denoise_mask=mask,refinement_prefix=prefix,
                            return_expert_histories=True,**kwargs(model))
@@ -155,15 +169,45 @@ def audit_model(model,problem,*,budget=16,seconds=30):
             for c in installed:delattr(c,"step")
         if not same_step([base[0],base[1]]+list(base[4]),[q[0],q[1]]+list(q[4])):
             raise ValueError("capture changed rollout")
+        old={}
+        if prior is not None:
+            for r in prior["results"]:
+                j=r["layer"]
+                if j in old or j not in captures:raise ValueError("prior layer identity")
+                site,row,a,h=captures[j]
+                if r["site"]!=site or r["row"]!=row or unpack(r["activation"])!=encode_float(a):
+                    raise ValueError("prior source capture identity")
+                if r["status"]=="verified_declared_pair":
+                    if r["input_shape"]!=list(a.shape) or r["history_shape"]!=list(h.shape):
+                        raise ValueError("prior capture shape")
+                    if unpack(r["receipt"]["states"][0])!=(encode_float(h),encode_float(-h)):
+                        raise ValueError("prior source seed bytes")
+                elif r["status"]=="time_budget":
+                    if unpack(r["history"])!=encode_float(h):raise ValueError("prior unresolved history")
+                elif r["status"]=="not_same_chart":
+                    if tuple(map(unpack,r["seeds"]))!=(encode_float(h),encode_float(-h)):
+                        raise ValueError("prior noncollision seed")
+                else:raise ValueError("unknown prior status")
+                old[j]=r
+            if set(old)!=set(captures):raise ValueError("prior capture coverage")
         results=[];deadline=monotonic()+seconds
         for j,(site,row,a,h) in sorted(captures.items()):
             remaining=deadline-monotonic()
-            if remaining<=0:
+            prev=old.get(j)
+            if remaining<=0 and prev is None:
                 results.append(dict(layer=j,site=site,row=row,status="time_budget",trit=None,
-                    activation=pack(encode_float(a)),
-                    history=pack(encode_float(h))))
+                    activation=pack(encode_float(a)),history=pack(encode_float(h))))
                 continue
-            out=source_pair(model.blocks[j].moe,a,h,budget=budget,seconds=min(remaining,seconds/max(1,len(captures))))
+            if remaining<=0 and prev is not None:
+                # Do not advertise un-replayed prior decisions as new verification.
+                # Retain the full prior receipt as an explicitly deferred residual.
+                results.append(dict(layer=j,site=site,row=row,status="time_budget",trit=None,
+                    activation=pack(encode_float(a)),history=pack(encode_float(h)),
+                    deferred_prior=prev.get("receipt",prev.get("deferred_prior"))))
+                continue
+            prior_receipt=None if prev is None else prev.get("receipt",prev.get("deferred_prior"))
+            out=source_pair(model.blocks[j].moe,a,h,budget=budget,
+                seconds=min(remaining,seconds/max(1,len(captures))),prior=prior_receipt)
             results.append(dict(layer=j,site=site,row=row,**out))
     if source_revision(model)!=revision:raise ValueError("source revision changed")
     return dict(source_revision=revision,results=results,missing_developed_layers=[j for j in range(len(model.blocks)) if j not in captures],

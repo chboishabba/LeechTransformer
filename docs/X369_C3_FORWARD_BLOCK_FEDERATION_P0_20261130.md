@@ -1456,3 +1456,22 @@ admitted by one pair or finite alphabet. Discovery budget does not
 bound verification or individual source calls; use existing hard
 90s subprocess wrapper. New source regression fixtures unrun.
 P0 training stays independent, no new training semantics or CI.
+
+
+Pair decision continuation: --future-resume FILE plus pinned
+--future-resume-sha256 digest. Same registration/step, full source
+revision, captured layer/site/row, activation and initial signed
+history bytes required. Prior edges independently replayed before
+extension; ordered BFS cursor reconstructed from verified edge count;
+new budget counts new edges, no omitted pair/control incidence.
+Terminal prior results reverified; time-deferred prior receipts
+retained without promotion. Fresh exclusive output linked to parent
+SHA. This is resumable finite evidence, not a complete decision
+procedure; old verification cost remains explicitly outside discovery
+budget. Independent exhaustive finite-model check (not repository
+execution): all 3072 same-chart ordered seeds across all two-state,
+two-control transition/output tables and binary charts, eight edge
+budgets each = 24576 checks; 5888 separator, 12256 closed, 6432
+unresolved cases; no false positive/negative against exhaustive
+words through pair-state bound, none unresolved at full edge bound.
+Source regression tests, GPU and kernel unrun.

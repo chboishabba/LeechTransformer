@@ -33,3 +33,17 @@ class PairDecision(unittest.TestCase):
         r=search_pair(0,1,("hold","advance"),chart,step,budget=4)
         q=verify_pair(r,0,1,("hold","advance"),chart,step)
         self.assertEqual(q["trit"],1);self.assertEqual(q["separator_word_indices"],[1])
+
+
+    def test_resume_reopens_prior_and_advances_exact_frontier(self):
+        step=lambda h,u:(h==3,(h+2)%4)
+        chart=lambda h:0;controls=("tick",)
+        p=search_pair(0,1,controls,chart,step,budget=1)
+        self.assertEqual(p["trit"],0)
+        p=json.loads(json.dumps(p))
+        q=search_pair(0,1,controls,chart,step,budget=1,prior=p)
+        self.assertEqual(q["trit"],1)
+        self.assertEqual(q["edges"][:1],p["edges"])
+        self.assertEqual(verify_pair(q,0,1,controls,chart,step)["separator_word_indices"],[0,0])
+        bad=copy.deepcopy(p);bad["frontier"]=[]
+        with self.assertRaises(ValueError):search_pair(0,1,controls,chart,step,budget=1,prior=bad)

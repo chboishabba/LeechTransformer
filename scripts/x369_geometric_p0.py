@@ -219,9 +219,16 @@ def main_run(a):
         model.to("cuda:0")
         ids=torch.as_tensor(dev[:1,:min(8,dev.shape[1])].copy(),device="cuda:0",dtype=torch.long)
         pr=task(ids,a.objective,min(a.prefix,ids.shape[1]-1),s["seed"],a.rounds)
-        result=audit_model(model,pr,budget=a.future_edges,seconds=a.future_seconds)
-        result.update(step=step,registration_sha256=file_sha256(mp))
-        exclusive_json(d/f"future_decision_{step:06d}_{a.future_edges}_{a.future_seconds}.json",result)
+        prior=None;resume_tag=""
+        require((a.future_resume is None)==(a.future_resume_sha256 is None),"explicit future receipt and SHA")
+        if a.future_resume is not None:
+            require(file_sha256(a.future_resume)==a.future_resume_sha256,"future receipt digest")
+            prior=strict_json(a.future_resume.read_bytes())
+            require(prior["step"]==step and prior["registration_sha256"]==file_sha256(mp),"future receipt registration/step")
+            resume_tag="_"+a.future_resume_sha256
+        result=audit_model(model,pr,budget=a.future_edges,seconds=a.future_seconds,prior=prior)
+        result.update(step=step,registration_sha256=file_sha256(mp),parent_future_receipt_sha256=a.future_resume_sha256)
+        exclusive_json(d/f"future_decision_{step:06d}_{a.future_edges}_{a.future_seconds}{resume_tag}.json",result)
         print(json.dumps(result,allow_nan=False));return
     if a.action=="geometry_replay":
         from scripts.x369_unified_source_replay import audit_unified
@@ -438,6 +445,7 @@ def main():
     p.add_argument("--generation-receipt",type=Path)
     p.add_argument("--leech-lift",type=Path);p.add_argument("--leech-lift-sha256")
     p.add_argument("--future-edges",type=int,default=16);p.add_argument("--future-seconds",type=float,default=30.)
+    p.add_argument("--future-resume",type=Path);p.add_argument("--future-resume-sha256")
     a=p.parse_args()
     with run_lock(a.output.resolve()):main_run(a)
 if __name__=="__main__":main()
