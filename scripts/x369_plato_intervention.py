@@ -157,3 +157,39 @@ def aligned_key_barycentre(keys, weights):
         raise ValueError("convex weights")
     common=(weights[:,None]*keys).sum(0)
     return common,keys-common
+
+
+def persistent_key_objective(layer, forward, position, target_key, base_loss, *,
+                             key_weight=1.0):
+    """DASHI extension, not Stanford's frozen intervention theorem.
+
+    Train ordinary recipient to emit an already transported donor key at
+    its actual layer. No teacher runtime, no raw parameter averaging.
+    forward returns the ordinary unpatched original model output;
+    base_loss is the caller's existing objective on that output.
+    Target must be for the SAME subject and prefix, not the counterfactual
+    swap used in heldout retrieval. Gradients go into the recipient only.
+    """
+    import math
+    if not math.isfinite(key_weight) or key_weight<0:
+        raise ValueError("nonnegative finite key weight")
+    rows=[]
+    def hook(_m,_i,output):
+        h=_hidden(output)
+        if h.shape[0]!=1 or not 0<=position<h.shape[1]:
+            raise ValueError("actual layer anchor")
+        rows.append(h[0,position])
+    handle=layer.register_forward_hook(hook)
+    try:
+        output=forward()
+    finally:
+        handle.remove()
+    if len(rows)!=1 or rows[0].shape!=target_key.shape:
+        raise ValueError("one matched target")
+    target=target_key.detach().to(rows[0])
+    if not bool(torch.isfinite(target).all()):raise ValueError("finite target")
+    key_loss=(rows[0]-target).square().mean()
+    base=base_loss(output)
+    loss=base+key_weight*key_loss
+    if loss.ndim or not bool(torch.isfinite(loss)):raise ValueError("finite scalar objective")
+    return loss,dict(base=base.detach(),key=key_loss.detach())
