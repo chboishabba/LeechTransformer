@@ -170,3 +170,67 @@ neural interface, not a claim PNF is literal learned attention.
 Actual source model adapters, checkpoint installation, registered joint
 learner and GPU acceptance remain open; spectral theorem full kernel
 proof remains open. No remote model execution or uploads.
+
+
+## Controlling correction: direct Stanford transfer first, no task router
+Cheng/Liu/Yau/Ré, Plato's Key (2026-11-25), swaps the hidden state at
+the last subject token. This is NOT swapping KV cache, nor QK weight
+projection. Use source study first, then independent DASHI extensions.
+New scripts/x369_plato_intervention.py captures actual block output,
+replaces only that subject vector, preserves tuple side outputs, removes
+hook even on failure, and replays full causal prefix per generated token.
+No cached intervention equivalence assumed. Multiple donors aligned to
+the same recipient layer: convex barycentre and explicit per-donor
+residual, no capability router. Baseline, each donor, barycentre, self
+swap and unrelated-key control on subject-disjoint dev/heldout. The
+existing rank-factorized operator seed is a distinct follow-on.
+
+New scripts/x369_plato_local.py source-written local capture/fit/evaluate.
+Uses original active load_model/mode_contract, no dense fallback, and
+HF local_files_only eager models with explicit layer path, complete
+file digest inventory, float32/float16, no trust_remote_code. No support
+for remote/code-required/quantized models in this first implementation.
+Each capture/eval invocation processes explicit bounded row range and
+publishes one exclusive torch shard with progress/rate/ETA. The caller
+sets hard 90s child deadline and resumes missing ranges; no internal
+supervisor yet. Capture teacher and student in separate processes.
+Local facts JSON list has subject, relation, text, end (UTF-8 byte
+offset), answer, split (train/dev/heldout). At least three distinct
+subjects per relation/split and train fit sufficient rank; exact prefix
+tokenization mismatch refuses. Review local facts and split separately;
+source study original fact set, dark-memory screen, relation-restricted
+rank and scoring not reproduced by this runner.
+
+Capture manifest x369.plato-local.v1: facts {path,sha256}, source
+{kind:lila, checkpoint:{path,sha256}, config:null or {path,sha256},
+ tokenizer:{path,sha256}, mode:student or deployed}; or source
+{kind:hf,directory,files:{relative_path:sha256,...},dtype:float32 or
+float16,layers:model.layers or actual inspected source path,
+context_limit: integer}. Also layers:[indices],max_tokens.
+For fit manifest use same schema/facts and recipient:{source,layer,
+capture_manifest_sha256,shards:[{path,sha256},...]}, donors:[same group
+shape,...], weights:[convex train/dev-fixed weights]. Fit requires complete
+nonoverlapping capture shards and matches source and fact identity; only
+train rows used in fitting. Eval manifest uses same recipient source,
+facts, layers, max_tokens, fit:{path,sha256}, recipient_capture_manifest_sha256,
+evaluate_split:dev or heldout. Use fixed same-relation swaps; holdout
+selection forbidden by protocol, not cryptographically enforced.
+Commands (private manifests and paths, no uploads):
+    python -m scripts.x369_plato_local capture --manifest CAPTURE --start I --stop J --output NEW_SHARD
+    python -m scripts.x369_plato_local fit --manifest FIT --output NEW_FIT
+    python -m scripts.x369_plato_local evaluate --manifest EVAL --start I --stop J --output NEW_EVAL
+Run one manifest per layer tuple candidate; select by actual dev
+functional score (choose_layer_pair helper), freeze then heldout.
+Actual answer scoring/aggregation and automated layer search/resume
+scheduler still needed; generated text/control outputs retained.
+Persistent extension persistent_key_objective uses SAME subject/prefix
+target on ordinary unpatched original model forward, recipient-only
+gradient. Wire into existing registered P0 sampler/optimizer and
+forward-only objective, do not create another network. Validate
+teacher-free output after removing all hooks/donor assets. Donor-assisted
+zero-step success alone is not pretraining replacement.
+
+Source commits 991ad144/63c2e56e/3a711b41/6a34bcf7/b217684f/69c9696f;
+native run, original source study reproduction, registered persistent
+learning, native GPU tests unexecuted. Spectral and Paper9 donor audit
+DASHI #1550 d2c7f42c. Keep JEPA separate from immediate frozen key test.
