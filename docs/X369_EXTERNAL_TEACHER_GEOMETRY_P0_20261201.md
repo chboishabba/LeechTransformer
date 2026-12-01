@@ -416,3 +416,50 @@ are bounded refinements, not new surrounding networks. Kimi streaming
 independent Fareed Khan C99 engine is offline source reference; normal
 LILA deployment stays GPU-native. Retain actual original licence,
 configuration and tensor identity; no external teacher weight fetched.
+
+
+## 2 December — local replay, composition and reasoning-first retrieval
+Executed committed blob-matched architecture + Plato bound tests locally:
+10/10 pytest PASS, PyTorch 2.10.0 CPU, 1.35s. Additional exact SymPy
+1.14.0 composition harness 325/325 PASS, 64 seeded integer fixtures,
+90s deadline. See docs/receipts/X369_ARCHITECTURE_LOCAL_REPLAY_20261202.json
+(df9c303f), script 8e682e30. No CI, native GPU, checkpoint, full learner or
+kernel acceptance. Composed rank, duplicate neuron and depth reads can
+be exact simultaneously. Constructed shared rank-2 carrier replaces
+four layers of 6-wide K and V (48 -> 2 persistent scalars per token,
+24x); this is a constructed compatible linear fixture, not measured
+LLM cache/latency. Nonlinear decode and future-observed state are
+negative controls. Independent sequential reductions of the SAME
+resource multiply conditional factors; overlapping reductions must be
+computed on their union. End-to-end cost includes all surviving
+components and added costs. Do not treat external reported speedups
+as independent or multiply different metrics; test actual joint model.
+The architectural synergy, not isolated donor replication, is P0.
+
+Reasoning-first user direction: preserve mathematical, causal,
+compositional, linguistic and tool-use competence; externalize cold
+factual payload where appropriate, not every stable fact. Optional
+availability side channel on existing native SLR/PNF/hyperfabric
+source registry: distinguish known indexed source, plausibly public
+but unverified, unavailable under current permissions/sensors, unknown.
+Availability is a revision/time/access-scoped observation, not truth,
+proof of complete web coverage or a command to search. Index compact
+topic/entity/relation signatures, source locator, revision, observation
+time, scope, modality and cost; keep source IDs and contradiction.
+Bloom filters or approximate semantic keys may propose a source but
+cannot certify its existence, content, current truth or absence.
+No new Python semantics; native SLR source authority, thin neural port.
+Search only if the requested answer materially needs external evidence
+and the source can actually observe it; otherwise reason from context,
+use a stable known answer, ask for missing observation or abstain.
+General sky colour is ordinary knowledge; actual sky outside a user's
+home now needs local observation, not an invented web search.
+Train contrastive availability/need/answerability decisions from
+positive and negative examples: known stable, derivable, indexed
+current public, private/unobservable, stale, missing, conflicting.
+Charge retrieval index, fetch and latency separately; evaluate neural-only
+reasoning and retrieval-assisted tasks separately; include unnecessary
+search rate and missed necessary retrieval, privacy and freshness.
+No assumption that Common Crawl coverage is complete or growth is
+stationary. Availability side channel is optional, not mandatory P0
+dependency or a claim that these retrieval decisions are implemented.
