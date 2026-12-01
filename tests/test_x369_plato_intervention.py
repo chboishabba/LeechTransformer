@@ -50,3 +50,14 @@ def test_functional_transfer_and_fusion():
     got=completion(b,run,ids,1,common,max_tokens=2,eos=-1)
     assert got==[int(recipient[20].argmax())]*2
     assert choose_layer_pair({(0,1):(3,4),(1,2):(5,6)})==(1,2)
+
+
+def test_persistent_key_gradients_only_into_recipient():
+    from scripts.x369_plato_intervention import persistent_key_objective
+    b=torch.nn.Linear(4,4)
+    x=torch.ones(1,3,4)
+    t=torch.full((4,),3.,requires_grad=True)
+    loss,parts=persistent_key_objective(b,lambda:b(x),1,t,lambda y:y.square().mean())
+    loss.backward()
+    assert b.weight.grad is not None and torch.isfinite(b.weight.grad).all()
+    assert t.grad is None and parts["key"]>=0 and not b._forward_hooks
