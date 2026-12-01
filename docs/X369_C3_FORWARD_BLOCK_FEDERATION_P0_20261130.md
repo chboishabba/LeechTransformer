@@ -1432,3 +1432,27 @@ address gluing, not a proof of arbitrary learned nonproduct semantic
 ports. Independent finite schedule/algebra checks on this tranche:
 3 symbolic identities, 6240 visits (slots3/5/7), 65536 single-byte
 XOR cancellation pairs PASS; no committed native suite or Agda run.
+
+
+## Dec 1 — proof-bearing paired network decision
+Donor DASHI PR1560 2ca8030, HyperfabricNetworkDecidabilityExact,
+HyperfabricFiniteNetworkCertificateExact and network certificate examples.
+Transfer target = distinguishing observation or successor chart on
+ordered paired histories. +1 finite replayed separating word; -1
+finite closed exact pair relation excluding all separation for declared
+fixed alphabet; 0 retained checked edges, full pair states, parent
+paths and open pair/control frontier. No coarse-key repeat admitted
+as fine-state cycle. New x369_future_pair_decision uses original
+future realization JSON pack/unpack, independent source edge replay
+and strict closed-set verification. New registered future_decision
+action captures actual developed history per layer, source revision,
+site and row, checks unchanged full rollout, then tests antipodal
+pair on zero/observed/negative activation controls. Each edge uses
+the original single-row recurrent source twice; verification
+replays independently. Exact numeric E8 zero-input chart canonicalizes
+zero only there; raw history and consumer preserve signed bytes.
+Noncollision and unvisited layers explicit; no global history codec
+admitted by one pair or finite alphabet. Discovery budget does not
+bound verification or individual source calls; use existing hard
+90s subprocess wrapper. New source regression fixtures unrun.
+P0 training stays independent, no new training semantics or CI.

@@ -214,6 +214,15 @@ def main_run(a):
         require(len(saved["trace"])==step and all(v["step"]==i+1 and v["row_indices"]==deterministic_indices(len(tr),s["batch"],i+1,s["seed"])
                 for i,v in enumerate(saved["trace"])),"resume sampler")
         if parent_saved is not None:require(saved["trace"][:start]==parent_saved["trace"],"parent trace changed")
+    if a.action=="future_decision":
+        from scripts.x369_future_pair_decision import audit_model
+        model.to("cuda:0")
+        ids=torch.as_tensor(dev[:1,:min(8,dev.shape[1])].copy(),device="cuda:0",dtype=torch.long)
+        pr=task(ids,a.objective,min(a.prefix,ids.shape[1]-1),s["seed"],a.rounds)
+        result=audit_model(model,pr,budget=a.future_edges,seconds=a.future_seconds)
+        result.update(step=step,registration_sha256=file_sha256(mp))
+        exclusive_json(d/f"future_decision_{step:06d}_{a.future_edges}_{a.future_seconds}.json",result)
+        print(json.dumps(result,allow_nan=False));return
     if a.action=="geometry_replay":
         from scripts.x369_unified_source_replay import audit_unified
         model.to("cuda:0")
@@ -415,7 +424,7 @@ def main_run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay"))
+    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
@@ -428,6 +437,7 @@ def main():
     p.add_argument("--decode",choices=("full","cached","probe"),default="full")
     p.add_argument("--generation-receipt",type=Path)
     p.add_argument("--leech-lift",type=Path);p.add_argument("--leech-lift-sha256")
+    p.add_argument("--future-edges",type=int,default=16);p.add_argument("--future-seconds",type=float,default=30.)
     a=p.parse_args()
     with run_lock(a.output.resolve()):main_run(a)
 if __name__=="__main__":main()
