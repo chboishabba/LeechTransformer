@@ -171,11 +171,24 @@ def run(a):
                 shuffled.append(key.to(device))
             noise,_=aligned_key_barycentre(torch.stack(shuffled),torch.tensor(packet["weights"],device=device))
             randomswap=completion(layers[l],forward,ids,pos,noise,max_tokens=spec["max_tokens"],eos=eos)
+            bank=[]
+            if "bank_indices" in spec:
+                bank_ids=spec["bank_indices"]
+                if not bank_ids or len(set(bank_ids))!=len(bank_ids) or any(type(j)is not int or j not in packet["fit_ids"] for j in bank_ids):
+                    raise ValueError("fixed train-only bank indices")
+                for j in bank_ids:
+                    bank_keys=[mapped_key(m,j).to(device) for m in packet["maps"]]
+                    bank_mean,_=aligned_key_barycentre(torch.stack(bank_keys),torch.tensor(packet["weights"],device=device))
+                    candidates=[("recipient",packet["recipient_keys"][j].to(device)),
+                                ("fused",bank_mean)]+[(str(k),v) for k,v in enumerate(bank_keys)]
+                    for name,value in candidates:
+                        result_bank=completion(layers[l],forward,ids,pos,value,max_tokens=spec["max_tokens"],eos=eos)
+                        bank.append(dict(index=j,kind=name,text=decode(result_bank)))
             rows.append(dict(index=i,donor_index=donor_i,baseline=decode(baseline),patched=decode(result),
                 selfswap=decode(selfswap),individual=[decode(x) for x in controls],
                 shuffled=decode(randomswap),target=g.answer,
                 recipient_donor_baseline=packet["recipient_baseline"][donor_i],
-                donor_baselines=[m["baseline"][donor_i] for m in packet["maps"]]))
+                donor_baselines=[m["baseline"][donor_i] for m in packet["maps"]],bank=bank))
         progress(started,len(rows),a.stop-a.start)
     atomic_save(a.output,dict(schema="x369.plato-shard.v1",manifest_sha256=digest(a.manifest),
                   facts_sha256=spec["facts"]["sha256"],source=spec["source"],action=a.action,
