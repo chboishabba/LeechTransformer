@@ -314,3 +314,48 @@ def e8_fixed_activation_separator(ref):
     return dict(initial_error=float((e8_features(z,h)-e8_features(z,-h)).abs().max()),
         fixed_probe_change=float((e8_features(h,h)-e8_features(h,-h)).abs().max()),
         declared_transition="identity",learned_transition_claimed=False)
+
+
+# Stalk incidence is separate from a signed spatial address. A free
+# face axis is not an observed midpoint or zero amplitude.
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class NativeFace:
+    axes: tuple
+    def __post_init__(self):
+        if type(self.axes) is not tuple:raise ValueError("typed face axes")
+        face_vertices(self.axes)
+
+@dataclass(frozen=True)
+class IndexedFaceRestriction:
+    index: tuple
+    face: NativeFace
+    incident: dict
+    complement: dict
+
+def restrict_native_stalks(x,face,index):
+    """Existing actual native signed corner stalks restricted by incidence.
+    Index retains source revision/time/history/refinement chosen by caller.
+    The returned payloads are views; callers must keep the source immutable
+    or clone it before constructing a persistent receipt.
+    """
+    from models.x369_signed_fibre import corner_storage
+    if not isinstance(face,NativeFace) or type(index) is not tuple or not index:
+        raise ValueError("explicit typed face and source index")
+    field=native_corner_field(x);ids=set(face_vertices(face.axes))
+    a={k:v for k,v in field.items() if corner_storage(k) in ids}
+    b={k:v for k,v in field.items() if corner_storage(k) not in ids}
+    return IndexedFaceRestriction(index,face,a,b)
+
+def reopen_native_stalks(r,index):
+    """BIDI requires exact same index, incidence and full complement."""
+    from models.x369_signed_fibre import corner_storage
+    if not isinstance(r,IndexedFaceRestriction) or r.index!=index:
+        raise ValueError("source index mismatch")
+    ids=set(face_vertices(r.face.axes))
+    if (set(r.incident)&set(r.complement) or
+        {corner_storage(k) for k in r.incident}!=ids or
+        any(corner_storage(k) in ids for k in r.complement)):
+        raise ValueError("incidence/complement mismatch")
+    return reopen_native_corner_field({**r.incident,**r.complement})

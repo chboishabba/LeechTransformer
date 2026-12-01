@@ -119,8 +119,8 @@ class BinaryHyperfabric(unittest.TestCase):
     def test_hyperfabric_suffix_schedule_and_replay(self):
         from scripts.x369_hyperfabric_learning import hyperfabric_layer_at,hyperfabric_suffix_step
         from scripts.x369_geometric_learning import task,forward
-        self.assertEqual([hyperfabric_layer_at(i,1) for i in (1,3,7)],[None,0,0])
-        self.assertEqual([hyperfabric_layer_at(i,3) for i in (3,9,15,21)],[2,1,0,2])
+        self.assertEqual([hyperfabric_layer_at(i,1) for i in (1,3,11)],[None,0,0])
+        self.assertEqual([hyperfabric_layer_at(i,3) for i in (3,11,19,27)],[2,1,0,2])
         cfg=LeechConfig(vocab_size=16,d_model=384,n_layers=2,n_heads=8,block_size=8,
             dropout=0.,lambda_geo=.01,moe_experts=2,moe_top_k=2,moe_expert_width=12,
             moe_even_width=12,moe_guarded_ffn=True,moe_deployed_parity=True,
@@ -168,3 +168,15 @@ class BinaryHyperfabric(unittest.TestCase):
             self.assertEqual(q["objective_after"],float(forward(m,pr)[0]))
             for n,v in m.state_dict().items():
                 if n!=q["parameter"] or not q["endpoint_accepted"]:self.assertTrue(torch.equal(old[n],v),n)
+
+
+    def test_indexed_actual_face_stalks(self):
+        from models.x369_binary_hyperfabric import NativeFace,restrict_native_stalks,reopen_native_stalks
+        from models.x369_signed_fibre import encode
+        x=self.x.clone();index=("model-revision","history-revision",3,1)
+        for axes in itertools.product((-1,0,1),repeat=4):
+            q=restrict_native_stalks(x,NativeFace(axes),index)
+            self.assertEqual(len(q.incident),2**axes.count(0))
+            self.assertNotIn(encode((0,0,0,0)),q.incident)
+            self.assertTrue(torch.equal(reopen_native_stalks(q,index),x))
+            with self.assertRaises(ValueError):reopen_native_stalks(q,index+("other",))

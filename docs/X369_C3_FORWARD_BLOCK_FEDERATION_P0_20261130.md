@@ -1286,3 +1286,18 @@ Existing immutable training checkpoints remain source authority.
 CPU source fixture and native action unrun. Source process + workers
 co-resident, duplicated reference, no production memory claim.
 Run new registered head with same args and action federation_process.
+
+
+## Dec 1 — typed native stalks and schedule reconciliation
+Use a typed NativeFace incidence wrapper, not a midpoint-as-face
+interpretation. restrict_native_stalks retains actual signed corner
+payloads, index, face membership and disjoint complement; reopening
+requires all native corner payloads and same index. Views require
+immutable caller source; no new observed midpoint or learned DC.
+Shared period max(8,2L) for hyperfabric slot3 and endpoint slot5
+eliminates collisions at small layer counts. Independent local exact
+checks: 240 E8 root images/240 reflection involutions, 2 A2 symbolic
+norm/dot identities and 6240 schedule visits across 1..64 layers,
+three cycles, no endpoint collisions. These are NOT committed suite
+or native GPU runs. Tests source-written; existing pinned registrations
+unchanged. No universal learned symmetry or all-input compression claim.

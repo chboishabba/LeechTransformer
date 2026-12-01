@@ -183,7 +183,7 @@ def hyperfabric_layer_at(step,layers):
     """Late-to-early absolute schedule; single-layer slot is reachable."""
     if type(step) is not int or type(layers) is not int or step<1 or layers<1:
         raise ValueError("absolute step and layers")
-    period=max(4,2*layers)
+    period=max(8,2*layers)
     return layers-1-((step-3)//period)%layers if step%period==3 else None
 
 
