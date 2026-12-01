@@ -80,12 +80,18 @@ def run(a):
     facts_path=pinned(base,spec["facts"])
     facts=[Fact(**f) for f in json.loads(facts_path.read_bytes())]
     validate_facts(facts)
+    if a.action=="fit":
+        fit_packet(a,spec,facts,base)
+        return
     model,layers,forward,encode,decode,eos,limit=open_source(spec["source"],base)
     indices=spec["layers"]
     if not indices or len(set(indices))!=len(indices) or any(type(i)is not int or not 0<=i<len(layers) for i in indices):
         raise ValueError("source layers")
-    if not 0<=a.start<a.stop<=len(facts):raise ValueError("bounded row range")
+    if a.start is None or a.stop is None or not 0<=a.start<a.stop<=len(facts):raise ValueError("bounded row range")
     device=next(model.parameters()).device
+    packet=None
+    if a.action=="evaluate":
+        packet=torch.load(pinned(base,spec["fit"]),map_location="cpu",weights_only=True)
     started=time.monotonic()
     rows=[]
     for i in range(a.start,a.stop):
@@ -99,9 +105,7 @@ def run(a):
             rows.append(dict(index=i,keys=keys,baseline=decode(out)))
         else:
             # Fit and selection packets are precomputed from disjoint shards.
-            fit_path=pinned(base,spec["fit"])
-            packet=torch.load(fit_path,map_location="cpu",weights_only=True)
-            if packet["facts_sha256"]!=spec["facts"]["sha256"]:raise ValueError("fact identity")
+            if packet["schema"]!="x369.plato-fit.v1" or packet["facts_sha256"]!=spec["facts"]["sha256"]:raise ValueError("fact identity")
             if packet["recipient_capture_manifest_sha256"]!=spec["recipient_capture_manifest_sha256"]:raise ValueError("recipient identity")
             if packet["recipient_source"]!=spec["source"]:raise ValueError("recipient source mismatch")
             if f.split!=spec["evaluate_split"]:raise ValueError("evaluation split mismatch")
@@ -119,19 +123,73 @@ def run(a):
             common,_=aligned_key_barycentre(torch.stack(keys),torch.tensor(packet["weights"],device=device))
             baseline=completion(layers[l],forward,ids,pos,None,max_tokens=spec["max_tokens"],eos=eos)
             result=completion(layers[l],forward,ids,pos,common,max_tokens=spec["max_tokens"],eos=eos)
-            rows.append(dict(index=i,donor_index=donor_i,baseline=decode(baseline),patched=decode(result),target=g.answer))
+            selfkey=packet["recipient_keys"][donor_i].to(device)
+            selfswap=completion(layers[l],forward,ids,pos,selfkey,max_tokens=spec["max_tokens"],eos=eos)
+            controls=[completion(layers[l],forward,ids,pos,key,max_tokens=spec["max_tokens"],eos=eos) for key in keys]
+            # A fixed shuffled source-row control: unrelated to target subject.
+            wrong=packet["shuffle_indices"][i]
+            shuffled=[]
+            for m in packet["maps"]:
+                key=m["recipient_mean"]+m["scale"]*((m["keys"][wrong]-m["donor_mean"])@m["rotation"])
+                shuffled.append(key.to(device))
+            noise,_=aligned_key_barycentre(torch.stack(shuffled),torch.tensor(packet["weights"],device=device))
+            randomswap=completion(layers[l],forward,ids,pos,noise,max_tokens=spec["max_tokens"],eos=eos)
+            rows.append(dict(index=i,donor_index=donor_i,baseline=decode(baseline),patched=decode(result),
+                selfswap=decode(selfswap),individual=[decode(x) for x in controls],
+                shuffled=decode(randomswap),target=g.answer))
         progress(started,len(rows),a.stop-a.start)
     atomic_save(a.output,dict(schema="x369.plato-shard.v1",manifest_sha256=digest(a.manifest),
                   facts_sha256=spec["facts"]["sha256"],source=spec["source"],action=a.action,
                   start=a.start,stop=a.stop,rows=rows))
 
 
+def fit_packet(a,spec,facts,base):
+    from scripts.x369_teacher_geometry import fit_plato_key
+    def reopen(group):
+        rows={}
+        for ref in group["shards"]:
+            x=torch.load(pinned(base,ref),map_location="cpu",weights_only=True)
+            if (x["schema"]!="x369.plato-shard.v1" or x["action"]!="capture" or
+                    x["facts_sha256"]!=spec["facts"]["sha256"] or x["manifest_sha256"]!=group["capture_manifest_sha256"] or
+                    x["source"]!=group["source"]):
+                raise ValueError("capture shard identity")
+            if [r["index"] for r in x["rows"]]!=list(range(x["start"],x["stop"])):
+                raise ValueError("capture index coverage")
+            for row in x["rows"]:
+                i=row["index"]
+                if i in rows:raise ValueError("overlapping capture shard")
+                rows[i]=row
+        if set(rows)!=set(range(len(facts))):raise ValueError("incomplete capture")
+        return torch.stack([rows[i]["keys"][group["layer"]] for i in range(len(facts))])
+    fit_ids=[i for i,f in enumerate(facts) if f.split=="train"]
+    recipient=spec["recipient"]
+    rk=reopen(recipient).double()
+    maps=[]
+    for group in spec["donors"]:
+        dk=reopen(group).double()
+        m=fit_plato_key(dk[fit_ids],rk[fit_ids])
+        maps.append(dict(keys=dk.float(),donor_mean=m.donor_mean.float(),
+            recipient_mean=m.recipient_mean.float(),rotation=m.rotation.float(),scale=m.scale.float()))
+    weights=torch.tensor(spec["weights"],dtype=torch.float32)
+    if not maps or weights.shape!=(len(maps),) or not bool(torch.isfinite(weights).all() and (weights>=0).all()) or not torch.allclose(weights.sum(),weights.new_tensor(1.)):
+        raise ValueError("admitted convex donor weights")
+    swap=[];shuffled=[]
+    for i,f in enumerate(facts):
+        peers=[j for j,g in enumerate(facts) if g.split==f.split and g.relation==f.relation and g.subject!=f.subject and g.answer!=f.answer]
+        if len(peers)<2:raise ValueError("need two distinct-answer peer facts per relation/split")
+        swap.append(peers[0]);shuffled.append(peers[1])
+    atomic_save(a.output,dict(schema="x369.plato-fit.v1",facts_sha256=spec["facts"]["sha256"],
+        recipient_capture_manifest_sha256=recipient["capture_manifest_sha256"],recipient_source=recipient["source"],
+        recipient_layer=recipient["layer"],recipient_keys=rk.float(),maps=maps,weights=weights.tolist(),
+        swap_indices=swap,shuffle_indices=shuffled,fit_ids=fit_ids,
+        fit_manifest_sha256=digest(a.manifest)))
+
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("action",choices=["capture","evaluate"])
+    p.add_argument("action",choices=["capture","fit","evaluate"])
     p.add_argument("--manifest",required=True,type=Path)
-    p.add_argument("--start",required=True,type=int)
-    p.add_argument("--stop",required=True,type=int)
+    p.add_argument("--start",type=int)
+    p.add_argument("--stop",type=int)
     p.add_argument("--output",required=True,type=Path)
     run(p.parse_args())
 
