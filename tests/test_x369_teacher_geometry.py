@@ -56,3 +56,41 @@ def test_student_gradient_with_different_width():
     assert t.grad is None
     assert m.e.weight.grad is not None
     assert torch.isfinite(m.e.weight.grad).all()
+
+
+def test_operator_cut_and_direct_head_seed():
+    from scripts.x369_teacher_geometry import pullback_attention_head, leech_head_seed
+    from types import SimpleNamespace
+    g = torch.Generator().manual_seed(91)
+    def rand(*shape):
+        return torch.randn(*shape, generator=g, dtype=torch.float64)
+    dt, ds, dh = 32, 24, 24
+    lift, project = rand(dt, ds), rand(ds, dt)
+    wq, wk, wv, wo = rand(28, dt), rand(28, dt), rand(26, dt), rand(dt, 26)
+    scale = 28**-0.5
+    args = (wq, wk, wv, wo, lift, project)
+    kw = dict(source_scale=scale, source_kind="linear_biasfree_position_independent")
+    score, value = pullback_attention_head(*args, 8, **kw)
+    expected_qk = (wq @ lift).T @ (wk @ lift) * scale
+    expected_ov = (project @ wo) @ (wv @ lift)
+    torch.testing.assert_close(score.retained()+score.residual(), expected_qk)
+    torch.testing.assert_close(value.retained()+value.residual(), expected_ov)
+    assert torch.linalg.matrix_rank(score.retained()) <= 8
+    x = rand(ds, 3)
+    torch.testing.assert_close(score.apply(x, True), expected_qk @ x)
+    with pytest.raises(ValueError):
+        pullback_attention_head(*args, 8, source_scale=scale, source_kind="rope")
+    score, value = pullback_attention_head(*args, dh, **kw)
+    kernel = torch.eye(24, dtype=torch.float64) + rand(24,24)*0.01
+    m = SimpleNamespace(head_dim=dh, num_blocks=1, scale=dh**-0.5,
+                        W_leech=kernel, qkv=SimpleNamespace(in_features=ds, bias=None),
+                        out=SimpleNamespace(bias=None))
+    q,k,v,o = leech_head_seed(m, score, value)
+    torch.testing.assert_close(q.T @ kernel @ kernel.T @ k * m.scale, expected_qk)
+    torch.testing.assert_close(o @ v, expected_ov)
+    # Consumer, not merely factor parity: causal attention and value readout.
+    history = rand(ds, 7)
+    mask = torch.ones(7, 7, dtype=torch.bool).tril()
+    a = (history.T @ expected_qk @ history).masked_fill(~mask, -torch.inf).softmax(-1)
+    b = (history.T @ q.T @ kernel @ kernel.T @ k @ history*m.scale).masked_fill(~mask, -torch.inf).softmax(-1)
+    torch.testing.assert_close(expected_ov @ history @ a.T, o @ v @ history @ b.T)
