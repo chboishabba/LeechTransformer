@@ -6,6 +6,7 @@ choices differ, the existing full-prefix path remains authoritative.
 """
 import argparse,json,time,math
 from pathlib import Path
+from models.x369_fibre_attention import length as attention_length,state_bytes
 if __package__:
     from .x369_p0_pinned_eval import owners,context
 else:
@@ -25,7 +26,7 @@ def decode(model,context_ids,budget,eos,kwargs,device,cached):
                 if len(kv)!=len(model.blocks) or len(hist)!=len(model.blocks):
                     raise ValueError("unsynchronized cache/history")
                 expected=len(context_ids)+len(result)
-                if any(k.shape[2]!=expected or v.shape[2]!=expected for k,v in kv):
+                if any(attention_length(p)!=expected for p in kv):
                     raise ValueError("cache length")
             else:out=model(x,return_expert_histories=True,**kwargs)
             logits=out[0][0,-1]
@@ -59,7 +60,7 @@ def generate(model,context_ids,budget,eos,kwargs,device,cached):
                 expected=len(context_ids)+i
                 if (kv is None or hist is None or len(kv)!=len(model.blocks) or
                     len(hist)!=len(model.blocks) or any(
-                        k.shape[2]!=expected or v.shape[2]!=expected for k,v in kv) or
+                        attention_length(p)!=expected for p in kv) or
                     any(h.shape[0]!=1 or not bool(torch.isfinite(h).all()) for h in hist)):
                     raise ValueError("invalid synchronized cache/history")
             else:out=model(x,**kwargs)
@@ -117,18 +118,21 @@ def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_his
         or model.cfg.moe_experts<2 or type(retain_history) is not bool
         or any(type(v) is not int or not 0<=v<model.cfg.vocab_size for v in context_ids)):
         raise ValueError("stream scope")
+    if archive is not None and model.cfg.attention_mode!="kv":raise ValueError("KV1 archive requires KV source")
+    peak_attention_bytes=0
     kv=hist=None;position=clock=0;resets=[];chunks=[];out=None;generated=[];stop="budget";segment_tokens=[];segment_chunks=[]
     def consume(tokens):
-        nonlocal kv,hist,position,clock,out
+        nonlocal kv,hist,position,clock,out,peak_attention_bytes
         if not tokens or position+len(tokens)>window:raise ValueError("segment bounds")
         x=torch.tensor([tokens],dtype=torch.long,device=device)
         out=model(x,use_cache=True,past_key_values=kv,past_expert_histories=hist,
             return_expert_histories=True,**kwargs)
         kv,hist=out[3],out[4];position+=len(tokens);clock+=len(tokens)
         if (len(kv)!=len(model.blocks) or len(hist)!=len(model.blocks)
-            or any(k.shape[2]!=position or v.shape[2]!=position for k,v in kv)
+            or any(attention_length(p)!=position for p in kv)
             or any(h is None or h.shape[0]!=1 or not bool(torch.isfinite(h).all()) for h in hist)):
             raise ValueError("native stream synchronization")
+        peak_attention_bytes=max(peak_attention_bytes,sum(state_bytes(p) for p in kv))
         chunks.append(len(tokens));segment_tokens.extend(tokens);segment_chunks.append(len(tokens))
         if observer is not None:observer(out,clock)
     def reopen_segment():
@@ -157,6 +161,7 @@ def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_his
         segment_reset_times=resets,source_chunk_lengths=chunks,attention_window=window,
         final_segment_position=position,retained_recurrent_history=retain_history,
         full_context_equivalence_claimed=False,unbounded_attention_claimed=False,
+        attention_mode=model.cfg.attention_mode,peak_logical_attention_state_bytes=peak_attention_bytes,
         kv_archive=None if archive is None else archive.summary())
 
 def compare(full,cached):

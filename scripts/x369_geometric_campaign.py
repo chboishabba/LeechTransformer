@@ -15,7 +15,7 @@ from scripts.run_x369_ordered_campaign import exclusive_json
 from scripts.x369_geometric_p0 import segment_schedule,segment_start,chain
 ROOT=Path(__file__).resolve().parents[1]
 ARMS=("ar_geometric","ar_adamw","block_geometric","block_adamw")
-OPTIONAL_ARMS=("ar_federated","block_federated","ar_adaptive","block_adaptive","ar_process_federated","block_process_federated","ar_adaptive_paired","block_adaptive_paired","ar_adaptive_cached","block_adaptive_cached","ar_adaptive_stream","ar_adaptive_unified","block_adaptive_unified")
+OPTIONAL_ARMS=("ar_federated","block_federated","ar_adaptive","block_adaptive","ar_process_federated","block_process_federated","ar_adaptive_paired","block_adaptive_paired","ar_adaptive_cached","block_adaptive_cached","ar_adaptive_stream","ar_adaptive_unified","block_adaptive_unified","ar_adaptive_fibre","block_adaptive_fibre","ar_adaptive_moment","block_adaptive_moment")
 
 def prepare(a):
     """Rebind an explicitly prepared old-source warm spec, not an old run.

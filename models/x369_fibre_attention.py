@@ -1,0 +1,126 @@
+"""Direct fibre and recurrent 369 attention on original Leech-LILA weights.
+Original Leech-LILA: Anatolii Kornienko. DASHI signed/triad geometry.
+Absorbed latent attention: prior art DeepSeek MLA; recurrent kernel
+attention: Katharopoulos et al. 2020. Neither mode claims original
+FP32 bit parity. Moment kernel is a different trained consumer.
+"""
+from dataclasses import dataclass
+import math
+import torch
+from torch.nn import functional as F
+
+MODES=("kv","fibre","moment369")
+
+@dataclass(frozen=True)
+class FibreState:
+    x: torch.Tensor
+
+@dataclass(frozen=True)
+class MomentState:
+    mass: torch.Tensor       # [B,H,F]
+    mixed: torch.Tensor      # [B,H,F,head_dim]
+    length: int
+
+def length(state):
+    if state is None:return 0
+    if isinstance(state,FibreState):return state.x.shape[1]
+    if isinstance(state,MomentState):return state.length
+    return state[0].shape[2]
+
+def state_tensors(state):
+    if isinstance(state,FibreState):return (state.x,)
+    if isinstance(state,MomentState):return (state.mass,state.mixed)
+    return tuple(state)
+
+def state_bytes(state):
+    return sum(t.numel()*t.element_size() for t in state_tensors(state))
+
+def visible_mask(module,T,past,explicit,device):
+    if explicit is not None:
+        if explicit.shape!=(T,past+T) or explicit.dtype!=torch.bool or explicit.device!=device or not bool(explicit.any(-1).all()):
+            raise ValueError("fibre attention mask")
+        return explicit
+    return module.causal_mask[0,0,past:past+T,:past+T]!=0
+
+def projected_output(module,y):
+    y=y.permute(0,2,1,3).contiguous().flatten(-2)
+    y=torch.matmul(y,module.out.weight.t())
+    if module.out.bias is not None:y=y+module.out.bias
+    return y
+
+def direct(module,x,past,use_cache,mask):
+    """One historical normalized activation, no materialized K/V.
+    Common key bias cancels in real softmax; value bias charged by
+    actual weight sum, including dropout. Preserve all signed fibres.
+    """
+    B,T,D=x.shape;H=module.n_heads;d=module.head_dim
+    if past is not None and (not use_cache or not isinstance(past,FibreState)):
+        raise ValueError("direct fibre state required")
+    n=length(past);X=x if past is None else torch.cat((past.x,x),1)
+    wq,wk,wv=module.qkv.weight.split(D,0)
+    b=module.qkv.bias
+    bq,bk,bv=(None,None,None) if b is None else b.split(D,0)
+    q=F.linear(x,wq,bq).reshape(B,T,H,d).transpose(1,2)
+    R=module.W_leech[:24,:24]
+    # Keep actual numerical metric, not ideal orthogonality.
+    q=q.reshape(B,H,T,-1,24)
+    q=(q@R)@R.t();q=q.reshape(B,H,T,d)
+    pulled=torch.einsum("bhtd,hdf->bhtf",q,wk.reshape(H,d,D))
+    scores=torch.matmul(pulled,X[:,None].transpose(-2,-1))*module.scale
+    scores=scores.masked_fill(~visible_mask(module,T,n,mask,x.device),float("-inf"))
+    a=module.dropout(F.softmax(scores,dim=-1))
+    mixed=a@X[:,None]
+    y=torch.einsum("bhtf,hdf->bhtd",mixed,wv.reshape(H,d,D))
+    if bv is not None:y=y+a.sum(-1,keepdim=True)*bv.reshape(1,H,1,d)
+    return projected_output(module,y),FibreState(X) if use_cache else None
+
+def phi369(x):
+    """Positive finite feature kernel: DC, signed first-order and local
+    symmetric quadratic triad moments. Unit-ball normalization bounds
+    the signed dot; quadratic feature dot is sum of squared triad dots.
+    kappa >= 3/4 in exact reals. Not exponential softmax.
+    """
+    d=x.shape[-1]
+    if d%3:raise ValueError("complete moment triads")
+    u=x.float()/torch.linalg.vector_norm(x.float(),dim=-1,keepdim=True).clamp_min(1.)
+    a,b,c=u.reshape(*u.shape[:-1],d//3,3).unbind(-1)
+    q=torch.stack((a*a,b*b,c*c,math.sqrt(2)*a*b,math.sqrt(2)*b*c,math.sqrt(2)*c*a),-1).flatten(-2)
+    return torch.cat((torch.ones_like(u[...,:1]),.5*u,.5*q),-1)
+
+def moment(module,x,past,use_cache,mask):
+    """Fixed-size active recurrent state. Current chunk uses its exact
+    finite feature kernel; past uses additive mass and mixed moments.
+    Causal or source block mask; cached prefix is immutable and every
+    cached query must see all prefix sites. No token KV retained.
+    """
+    if module.training:raise ValueError("moment369 uses frozen/eval-mode forward; gradients may still be enabled")
+    B,T,D=x.shape;H=module.n_heads;d=module.head_dim
+    if past is not None and (not use_cache or not isinstance(past,MomentState)):
+        raise ValueError("moment state required")
+    n=length(past)
+    allowed=visible_mask(module,T,n,mask,x.device)
+    if n and not bool(allowed[:,:n].all()):raise ValueError("moment state cannot reopen masked historical subset")
+    q,k,v=module.qkv(x).reshape(B,T,3,H,d).permute(2,0,3,1,4).unbind(0)
+    R=module.W_leech[:24,:24]
+    def rotate(z):return (z.reshape(B,H,T,-1,24)@R).reshape(B,H,T,d)
+    Q=phi369(rotate(q));K=phi369(rotate(k));V=v.float()
+    # In the one-token case this is a scalar local contribution,
+    # not a materialized historical attention matrix.
+    weights=(Q@K.transpose(-2,-1)).masked_fill(~allowed[:,n:],0.)
+    num=weights@V;den=weights.sum(-1,keepdim=True)
+    if past is not None:
+        num=num+Q@past.mixed
+        den=den+(Q@past.mass.unsqueeze(-1))
+    y=(num/den.clamp_min(torch.finfo(den.dtype).tiny)).to(x.dtype)
+    present=None
+    if use_cache:
+        mass=K.sum(-2);mixed=K.transpose(-2,-1)@V
+        if past is not None:mass=mass+past.mass;mixed=mixed+past.mixed
+        present=MomentState(mass,mixed,n+T)
+    return projected_output(module,y),present
+
+def attention_mode(model,mode):
+    """Explicit warm mode switch; same parameters, new registered rule."""
+    if mode not in MODES:raise ValueError("attention mode")
+    model.cfg.attention_mode=mode
+    for block in model.blocks:block.attn.attention_mode=mode

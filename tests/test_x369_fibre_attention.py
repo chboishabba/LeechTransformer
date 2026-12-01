@@ -1,0 +1,38 @@
+import unittest
+import torch
+from models.model import LeechAttention,LeechConfig
+from models.x369_fibre_attention import FibreState,MomentState,phi369,length,state_bytes
+
+class FibreAttention(unittest.TestCase):
+    def test_direct_actual_metric_bias_and_mask(self):
+        torch.manual_seed(43)
+        a=LeechAttention(LeechConfig(vocab_size=16,d_model=48,n_heads=2,n_layers=1,block_size=8,bias=True,dropout=0.)).double().eval()
+        x=torch.randn(2,6,48,dtype=torch.float64)
+        for mask in (None,torch.ones(6,6,dtype=torch.bool)):
+            a.attention_mode="kv";ref=a(x,attention_mask=mask)[0]
+            a.attention_mode="fibre";y,_=a(x,attention_mask=mask)
+            torch.testing.assert_close(y,ref,atol=1e-12,rtol=1e-12)
+        a.attention_mode="fibre";_,p=a(x[:,:3],use_cache=True)
+        self.assertIsInstance(p,FibreState)
+        y,q=a(x[:,3:],past_kv=p,use_cache=True)
+        self.assertEqual(length(q),6);self.assertEqual(state_bytes(q),x.numel()*x.element_size())
+        torch.testing.assert_close(y,a(x)[0][:,3:],atol=1e-12,rtol=1e-12)
+        self.assertEqual(length(p),3)
+    def test_moment_kernel_and_cached_block(self):
+        a=LeechAttention(LeechConfig(vocab_size=16,d_model=48,n_heads=2,n_layers=1,block_size=8,dropout=0.,attention_mode="moment369")).eval()
+        x=torch.randn(2,6,48)
+        q=phi369(torch.randn(3,24));k=phi369(torch.randn(4,24))
+        self.assertGreaterEqual(float((q@k.T).min()),.74999)
+        full=a(x)[0];_,p=a(x[:,:3],use_cache=True)
+        y,z=a(x[:,3:],past_kv=p,use_cache=True)
+        self.assertIsInstance(z,MomentState)
+        self.assertEqual(length(z),6);self.assertEqual(state_bytes(p),state_bytes(z))
+        torch.testing.assert_close(y,full[:,3:],atol=2e-6,rtol=2e-5)
+        # Cached candidate branch must not mutate the prefix.
+        mask=torch.ones(3,6,dtype=torch.bool)
+        candidate,_=a(x[:,3:],past_kv=p,use_cache=True,attention_mask=mask)
+        fullmask=torch.tril(torch.ones(6,6,dtype=torch.bool));fullmask[3:]=True
+        torch.testing.assert_close(candidate,a(x,attention_mask=fullmask)[0][:,3:],atol=2e-6,rtol=2e-5)
+        self.assertEqual(length(p),3)
+        mask[:,0]=False
+        with self.assertRaises(ValueError):a(x[:,3:],past_kv=p,use_cache=True,attention_mask=mask)

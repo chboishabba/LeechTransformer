@@ -164,6 +164,13 @@ def main_run(a):
         from scripts.x369_hyperfabric_learning import transplant_hyperfabric
         model,weld=transplant_hyperfabric(model,kind,probe,"cuda:0")
         transfer.update(weld)
+    from models.x369_fibre_attention import attention_mode
+    selected_attention={"adaptive_fibre":"fibre","adaptive_moment":"moment369"}.get(a.method,"kv")
+    require(model.cfg.attention_mode=="kv" or model.cfg.attention_mode==selected_attention,"explicit attention checkpoint/method mismatch")
+    if selected_attention!="kv":
+        require("continuation" not in s,"new attention rule requires fresh warm registration")
+        attention_mode(model,selected_attention)
+        transfer.update(attention_mode=selected_attention,original_weight_tensors_retained=True,source_function_equivalence_claimed=False)
     model,mode=initialise(model,s);model.eval()
     from scripts.x369_paired_learning import admit_pair_data,check_pair_bytes
     paired=admit_pair_data(s,spec.parent,model)
@@ -304,10 +311,10 @@ def main_run(a):
             elif parts is not None and t%4==2:
                 layer=len(parts)-1-((t//4)%len(parts))
                 q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
-            elif a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified") and t%8==7:
+            elif a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") and t%8==7:
                 from scripts.x369_adaptive_forward import adaptive_step,adaptive_family_visit,unified_family_slot
                 visit=adaptive_family_visit(t,len(model.blocks))
-                if a.method=="adaptive_unified":
+                if a.method in ("adaptive_unified","adaptive_fibre","adaptive_moment"):
                     mode,index=unified_family_slot(visit,paired is not None,stream_window is not None and a.objective=="ar")
                 elif a.method=="adaptive_paired":
                     mode,index=unified_family_slot(visit,True,False)
@@ -325,25 +332,25 @@ def main_run(a):
                     q.update(segmented_training=True,model_forward_calls=q["full_source_calls"]*((pr[0].shape[1]+stream_window-1)//stream_window))
                 else:q=adaptive_step(model,pr,index,a.sigma)
                 q.update(active_family_objective=mode,active_family_visit=index)
-            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified") else max(8,2*len(model.blocks)))==3:
+            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*len(model.blocks)))==3:
                 from scripts.x369_hyperfabric_learning import (hyperfabric_step,
                     hyperfabric_layer_at,hyperfabric_suffix_step)
                 layers=len(model.blocks)
-                if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified"):
+                if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment"):
                     from scripts.x369_adaptive_forward import adaptive_layer_at
                     layer=adaptive_layer_at(t,layers)
                 else:layer=hyperfabric_layer_at(t,layers)
                 if layer==layers-1:
                     q=hyperfabric_step(model,pr,s["learning_rate"],a.sigma)
                 else:
-                    visit=((t-3)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified") else max(8,2*layers)))//layers
-                    if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified"):
+                    visit=((t-3)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*layers)))//layers
+                    if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment"):
                         from scripts.x369_adaptive_forward import adaptive_step
-                        q=adaptive_step(model,pr,visit,a.sigma,layer=layer,reuse_local=a.method in ("adaptive_cached","adaptive_unified"))
+                        q=adaptive_step(model,pr,visit,a.sigma,layer=layer,reuse_local=a.method in ("adaptive_cached","adaptive_unified","adaptive_fibre","adaptive_moment"))
                     else:q=hyperfabric_suffix_step(model,pr,layer,visit,a.sigma)
-            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified") else max(8,2*len(model.blocks)))==5:
+            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*len(model.blocks)))==5:
                 from scripts.x369_hyperfabric_learning import endpoint_step
-                q=endpoint_step(model,pr,(t-5)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified") else max(8,2*len(model.blocks))),a.sigma)
+                q=endpoint_step(model,pr,(t-5)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*len(model.blocks))),a.sigma)
             elif opt is None and route_metric in ("fisher384","fisher_hyperfabric") and t%(2*len(model.blocks))==1:
                 from scripts.x369_route_geometry384 import metric_route_step
                 q=metric_route_step(model,pr,s["learning_rate"],a.sigma,solver_chart=route_metric)
@@ -488,6 +495,7 @@ def main_run(a):
         else:q=dict(identity=identity,complete=False,rows_done=parts[-1]["end"],rows_total=len(dev))
         print(json.dumps(q,allow_nan=False))
     elif a.action=="kv_replay":
+        require(model.cfg.attention_mode=="kv","KV archive source required")
         from scripts.x369_kv_segment_codec import replay_archive
         from scripts.x369_process_geometric_federation import source_revision
         require(a.kv_archive is not None and a.kv_segment_sha256 is not None and a.kv_index is not None and a.objective=="ar","pinned archive replay")
@@ -499,6 +507,7 @@ def main_run(a):
         exclusive_json(d/f"kv_replay_{step:06d}_{a.kv_segment_sha256}.json",q)
         print(json.dumps(q,allow_nan=False))
     elif a.action=="kv_fit":
+        require(model.cfg.attention_mode=="kv","KV fit source required")
         from scripts.x369_kv_fit import fit_model,publish_fit
         from scripts.x369_process_geometric_federation import source_revision
         require(a.kv_fit is not None and a.kv_fit_sha256 is None and a.objective=="ar","fresh fit path")
@@ -516,6 +525,7 @@ def main_run(a):
         require(a.prompt is not None and 0<a.max_tokens and (streaming or a.max_tokens<model.cfg.block_size),"generation budget")
         require(not streaming or (a.objective=="ar" and a.max_tokens<=4096),"bounded AR streaming policy")
         if streaming:
+            require(model.cfg.attention_mode=="kv" or a.decode in ("stream","stream_reset","stream_probe"),"KV-specific diagnostic requires original KV mode")
             from scripts.x369_p0_cache_probe import stream_generate
             ids=list(tok.encode(a.prompt)) or [tok.bos_id()]
             window=model.cfg.block_size if a.stream_window is None else a.stream_window
@@ -596,7 +606,7 @@ def main():
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
-    p.add_argument("--method",choices=("geometric","adamw","federated","process_federated","adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified"),default="geometric")
+    p.add_argument("--method",choices=("geometric","adamw","federated","process_federated","adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment"),default="geometric")
     p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
     p.add_argument("--eval-rows",type=int,default=4)

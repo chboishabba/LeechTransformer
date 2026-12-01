@@ -7,6 +7,7 @@ is NOT literal Dust or an unbiased full gradient estimator.
 import math
 from types import MethodType
 import torch
+from models.x369_fibre_attention import length as attention_length
 from torch.nn import functional as F
 from models.trialectic_wave_prior import unwave3,rotate3,directed_trialectic_invariants
 
@@ -480,7 +481,7 @@ def candidate_logits(model,ids,mask,context):
     h=model.tok_emb(ids).masked_fill(mask[...,None],0.)+model.pos_emb[:,p:p+T]
     attn=torch.ones((T,p+T),device=ids.device,dtype=torch.bool)
     for i,b in enumerate(model.blocks):
-        if kv[i][0].shape[2]!=p or kv[i][1].shape[2]!=p or hist[i].shape[0]!=B:
+        if attention_length(kv[i])!=p or hist[i].shape[0]!=B:
             raise ValueError("prefix history/KV mismatch")
         h,_,_=b(h,past_kv=kv[i],use_cache=True,expert_history=hist[i],
                 return_expert_history=True,student_only=model.cfg.moe_guarded_ffn,

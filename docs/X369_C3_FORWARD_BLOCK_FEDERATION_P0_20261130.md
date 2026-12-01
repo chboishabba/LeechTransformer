@@ -1724,3 +1724,45 @@ Regression source updated, unrun. Independent local NumPy/zlib
 checks: 450 predictive/lag roundtrips (255750 logical words incl
 signed-zero bit patterns; arbitrary binary16/32 words), 512 exact
 append copy-count identities. Not actual native/model test results.
+
+
+## Dec 1 — KV becomes derived: direct shared fibre and recurrent 369
+Live PR5 2e5bbcc, PR4 7a94a79, formal 4f35bfc, donor #1560
+672e226d rechecked. Existing actual LeechAttention q/k share fixed
+numerical 24D kernel; shared head pullback and signed triad feature
+owners recovered. New models/x369_fibre_attention.py:
+- fibre: retain one normalized activation per historical token,
+  query pulls back through actual R R^T and key projection;
+  common key bias removed by real softmax gauge, value projection
+  after weighted source contraction, actual attention weight sum
+  multiplies value bias (including dropout). No historical K/V.
+  Same real operator, not FP bit parity. 1/2 logical cache bytes
+  at full D, may increase per-head arithmetic; no speed claim.
+- moment369: positive finite kernel with DC, signed normalized
+  first coordinates, local symmetric quadratic triad moments,
+  phi=(1,u/2,Q(u)/2); ||u||<=1 so kappa>=3/4, local quadratic
+  dot=sum of squared triad dots. Distinct learned consumer, not
+  exact exponential softmax. Active state mass sum phi(k) and
+  mixed sum phi(k) v^T, plus logical position; FP32 accumulators.
+  Cached step contracts old moments directly plus current masked
+  chunk; no historical token KV/activation retained. Immutable
+  prefix allows independent candidate forks; reject historical
+  subset masks since aggregate cannot answer them. Uncached
+  training/prefill still uses local chunk attention matrix;
+  incremental work independent of historical token length.
+  No historical residual archive for this mode yet, segmented
+  reset still explicit and not unlimited positional support.
+- Config default kv, no parameter/state_dict additions; historical
+  complete configs allow missing attention_mode only as default.
+  New adaptive_fibre / adaptive_moment AR/block campaign arms
+  explicitly warm-switch same tensors, existing unified learner
+  and objectives. Fresh registration, no change to old runs.
+  Existing cached AR/block/stream readers use typed state length;
+  stream reports actual logical attention bytes. KV1/slab restricted
+  to original KV mode. Source-written CPU regression fixtures
+  for real direct parity, bias, mask, immutable cached candidate,
+  moment kernel positivity and fixed state size; unrun.
+Next: actual rank/baseline fit and signed residual contraction,
+matched native quality/cost and original-source diagnostics.
+Attribution original Kornienko, DeepSeek MLA absorption,
+Katharopoulos recurrent kernel attention, DASHI signed/369 geometry.

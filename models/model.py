@@ -31,6 +31,7 @@ import torch.nn.functional as F
 from models.history_orbit_moe import HistoryOrbitMoE
 from models.e8_shared_orbit_history_moe import E8SharedOrbitHistoryMoE
 from models.dense_to_signed_experts import canonical_even_input
+from models.x369_fibre_attention import length as attention_length
 
 
 @dataclass
@@ -60,8 +61,10 @@ class LeechConfig:
     moe_even_layer1_scale: float = 1.0
     # Optional additive geometric router; legacy checkpoint default off.
     moe_hyperfabric_residual: str | None = None
+    attention_mode: str = "kv"
 
     def __post_init__(self) -> None:
+        if self.attention_mode not in ("kv","fibre","moment369"):raise ValueError("attention mode")
         if self.moe_hyperfabric_residual not in (None,"pair","e8") or (self.moe_hyperfabric_residual is not None and (self.d_model!=384 or self.moe_route_geometry!="c2_c3_residual" or self.moe_shared_e8_history or self.moe_experts<2)):
             raise ValueError("hyperfabric residual requires independent native384 C3")
         assert self.d_model % self.n_heads == 0
@@ -84,6 +87,7 @@ def generate_leech_kernel(dim: int = 24) -> torch.Tensor:
 class LeechAttention(nn.Module):
     def __init__(self, cfg: LeechConfig):
         super().__init__()
+        self.attention_mode = cfg.attention_mode
         self.n_heads = cfg.n_heads
         self.head_dim = cfg.d_model // cfg.n_heads
         self.scale = self.head_dim**-0.5
@@ -113,8 +117,12 @@ class LeechAttention(nn.Module):
         Если use_cache=True, возвращает (out, present_kv).
         past_kv/present_kv: (k, v) в форме [B, H, T, head_dim].
         """
+        if self.attention_mode != "kv":
+            from models.x369_fibre_attention import direct,moment
+            if getattr(self,"_native_kv_append_owner",None) is not None:raise ValueError("KV slab only on KV source")
+            return (direct if self.attention_mode=="fibre" else moment)(self,x,past_kv,use_cache,attention_mask)
         B, T, _ = x.shape
-        past_len = past_kv[0].shape[2] if past_kv is not None else 0
+        past_len = attention_length(past_kv)
         if attention_mask is not None and ((past_kv is not None and not use_cache) or
                 attention_mask.shape != (T,T+past_len) or attention_mask.dtype != torch.bool or
                 attention_mask.device != x.device or not bool(attention_mask.any(-1).all())):
@@ -483,7 +491,7 @@ class LeechGPT(nn.Module):
         if use_cache:
             past_len = 0
             if past_key_values is not None and len(past_key_values) > 0:
-                past_len = past_key_values[0][0].size(2)
+                past_len = attention_length(past_key_values[0])
             if past_len + t > self.cfg.block_size:
                 raise ValueError(
                     f"KV-cache поддерживается только пока (past_len+t) <= block_size ({self.cfg.block_size}). "
