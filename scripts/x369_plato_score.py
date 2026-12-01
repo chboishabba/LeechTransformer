@@ -52,17 +52,27 @@ def score(spec,base):
     validate_facts(facts)
     split=spec["split"]
     if split not in ("dev","heldout"):raise ValueError("evaluation split")
+    standalone=spec.get("standalone",False)
     rows={}
+    source=None
     for ref in spec["shards"]:
         shard=torch.load(pinned(base,ref),map_location="cpu",weights_only=True)
-        if (shard["schema"]!="x369.plato-shard.v1" or shard["action"]!="evaluate"
-            or shard["fit_sha256"]!=spec["fit_sha256"]
+        if (shard["schema"]!="x369.plato-shard.v1" or shard["action"]!=("standalone" if standalone else "evaluate")
+            or (not standalone and shard["fit_sha256"]!=spec["fit_sha256"])
             or shard["manifest_sha256"]!=spec["evaluation_manifest_sha256"]
             or shard["facts_sha256"]!=spec["facts"]["sha256"]):
             raise ValueError("evaluation shard identity")
+        if source is None:source=shard["source"]
+        elif source!=shard["source"]:raise ValueError("mixed source shards")
         if [r["index"] for r in shard["rows"]]!=list(range(shard["start"],shard["stop"])):
             raise ValueError("shard row coverage")
         for r in shard["rows"]:
+            if standalone:
+                i=r["index"]
+                if not 0<=i<len(facts) or i in rows or facts[i].split!=split or r["target"]!=facts[i].answer:
+                    raise ValueError("standalone fact identity")
+                rows[i]=r
+                continue
             i,j=r["index"],r["donor_index"]
             if not 0<=i<len(facts) or not 0<=j<len(facts) or i in rows:
                 raise ValueError("duplicate or invalid index")
@@ -72,6 +82,11 @@ def score(spec,base):
             rows[i]=r
     if set(rows)!={i for i,f in enumerate(facts) if f.split==split}:
         raise ValueError("incomplete split")
+    if standalone:
+        return dict(schema="x369.plato-standalone-score.v1",split=split,
+                    facts_sha256=spec["facts"]["sha256"],source=source,
+                    denominator=len(rows),correct=sum(correct(r["completion"],r["target"]) for r in rows.values()),
+                    metric="nfkc_casefold_answer_prefix",teacher_inference=False,intervention=False)
     cohort=[(i,rows[i]["donor_index"]) for i in sorted(rows)]
     return dict(schema="x369.plato-score.v1",split=split,facts_sha256=spec["facts"]["sha256"],
                 fit_sha256=spec["fit_sha256"],cohort=cohort,
