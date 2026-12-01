@@ -103,7 +103,7 @@ def stream_language_value(model,problem,window,retain_history=True):
     if n!=y.numel():raise ValueError("segmented target coverage")
     return sum(vs)/n,sum(cs)/n,n
 
-def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_history=True,archive=None):
+def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_history=True,archive=None,observer=None):
     """Actual native recurrent continuation with explicitly segmented KV.
     A segment restart resets absolute positional embedding and attention
     KV, but may retain ALL expert histories. This is a declared new
@@ -130,6 +130,7 @@ def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_his
             or any(h is None or h.shape[0]!=1 or not bool(torch.isfinite(h).all()) for h in hist)):
             raise ValueError("native stream synchronization")
         chunks.append(len(tokens));segment_tokens.extend(tokens)
+        if observer is not None:observer(out,clock)
     def reopen_segment():
         nonlocal kv,hist,position
         if position!=window:raise ValueError("premature rollover")

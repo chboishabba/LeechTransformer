@@ -1681,3 +1681,27 @@ train-fitted reference; more elaborate recurrent/C3 learned
 predictors only worthwhile if amortized cost improves on this
 baseline. Port index bound by hash rather than repeating whole
 token sequence; aggregate decoded byte cap. Source fixtures unrun.
+
+
+## Dec 1 — active native KV append contraction
+Actual LeechAttention original use_cache now accepts a scoped
+optional native append owner. stream_slab preallocates per-layer
+K/V window, copies only new K/V into original device storage,
+returns exact logical prefix views and resets logical position
+at segment rollover; no reallocation for same layout. Old prefix
+cat payload copy count avoided reported separately from GPU time
+and peak allocation. Same original QK/softmax/V/projection; view
+strides differ, FP arithmetic parity NOT assumed. stream_slab_probe
+compares actual full visited logical logits, hidden, K/V and
+recurrent history byte hashes from original stream and candidate,
+plus generated IDs; selects original on mismatch, no timing claim
+for diagnostic. Explicit stream_slab trial remains experimental
+with no source parity certification; no default behavior change.
+Fix prior archive regression to compare reopened continuation
+against actual retained in-memory tensors, not two decoded copies.
+Native test fixtures unrun. Archive remains a storage contraction,
+slab is active execution contraction; no implied ability to attend
+all archived segments. Next query-relative active contraction:
+constant head baseline factors out of softmax in exact reals;
+nonconstant K/V residuals need actual approximation/decision bounds,
+source numerical replay and measured cost, not simply delta bytes.

@@ -133,7 +133,11 @@ class LeechAttention(nn.Module):
         k = k.reshape(B, self.n_heads, T, self.head_dim)
 
         if use_cache:
-            if past_kv is not None:
+            append_owner = getattr(self, "_native_kv_append_owner", None)
+            if append_owner is not None:
+                if self.training:raise ValueError("native KV append requires frozen inference")
+                k,v = append_owner.append(k,v,past_kv)
+            elif past_kv is not None:
                 past_k, past_v = past_kv
                 k = torch.cat([past_k, k], dim=2)
                 v = torch.cat([past_v, v], dim=2)

@@ -501,7 +501,7 @@ def main_run(a):
         print(json.dumps(dict(fit_sha256=fit.digest,bytes=len(fit.packet),scope=scope,rows=fit.meta["rows"],
             segments=fit.meta["segments"],fit_seconds=fit.meta["fit_seconds"],release_admitted=False)))
     elif a.action=="generate":
-        streaming=a.decode in ("stream","stream_reset","stream_probe","stream_archive")
+        streaming=a.decode in ("stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe")
         require(a.prompt is not None and 0<a.max_tokens and (streaming or a.max_tokens<model.cfg.block_size),"generation budget")
         require(not streaming or (a.objective=="ar" and a.max_tokens<=4096),"bounded AR streaming policy")
         if streaming:
@@ -524,7 +524,18 @@ def main_run(a):
                 v=stream_generate(model,ids,a.max_tokens,tok.eos_id(),kwargs(model),"cuda:0",window,retain,archive=archive)
                 torch.cuda.synchronize();secs=time.perf_counter()-tic
                 return dict(v,text=tok.decode(v["ids"]),seconds=secs,tokens_per_second=len(v["ids"])/max(secs,1e-12))
-            if a.decode=="stream_probe":
+            if a.decode=="stream_slab_probe":
+                from scripts.x369_native_kv_slab import probe_stream
+                q=probe_stream(model,ids,a.max_tokens,tok.eos_id(),kwargs(model),"cuda:0",window)
+                q["text"]=tok.decode(q["selected"]["ids"])
+            elif a.decode=="stream_slab":
+                from scripts.x369_native_kv_slab import attach_native_slab
+                torch.cuda.reset_peak_memory_stats()
+                with attach_native_slab(model,window) as owners:
+                    q=run_stream(True);q["native_slab"]=[o.receipt() for o in owners]
+                    q["peak_gpu_bytes"]=torch.cuda.max_memory_allocated()
+                q["native_slab_experimental"]=True;q["source_parity_checked"]=False
+            elif a.decode=="stream_probe":
                 keep=run_stream(True);reset=run_stream(False)
                 q=dict(retained=keep,reset=reset,same_generated_ids=keep["ids"]==reset["ids"],
                     matched_policy_except_recurrent_reset=True,timing_order_controlled=False)
@@ -580,7 +591,7 @@ def main():
     p.add_argument("--eval-rows",type=int,default=4)
     p.add_argument("--eval-objective",choices=("ar","block"))
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=8)
-    p.add_argument("--decode",choices=("full","cached","probe","stream","stream_reset","stream_probe","stream_archive"),default="full")
+    p.add_argument("--decode",choices=("full","cached","probe","stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe"),default="full")
     p.add_argument("--stream-window",type=int)
     p.add_argument("--kv-archive",type=Path);p.add_argument("--kv-anchor-every",type=int,default=4)
     p.add_argument("--kv-fit",type=Path);p.add_argument("--kv-fit-sha256");p.add_argument("--kv-fit-rows",type=int,default=2)

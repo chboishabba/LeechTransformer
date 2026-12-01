@@ -26,7 +26,11 @@ class KVSegmentCodec(unittest.TestCase):
             dropout=0.,moe_experts=2,moe_top_k=2,moe_expert_width=12,moe_route_geometry="c2_c3_residual")).eval()
         authority={"model":"fixture"}
         with tempfile.TemporaryDirectory() as d,torch.no_grad():
-            archive=SegmentArchive(Path(d)/"run",authority,1,2)
+            class Captured(SegmentArchive):
+                def capture(self,kv,h,logits,clock,tokens):
+                    self.original=([(k.clone(),v.clone()) for k,v in kv],[x.clone() for x in h],logits.clone())
+                    return super().capture(kv,h,logits,clock,tokens)
+            archive=Captured(Path(d)/"run",authority,1,2)
             q=stream_generate(m,[1,2,3,4,5,6,7],4,-1,kwargs(m),"cpu",3,True,archive=archive)
             a=stream_generate(m,[1,2,3,4,5,6,7],4,-1,kwargs(m),"cpu",3,True)
             self.assertEqual(q["ids"],a["ids"])
@@ -36,7 +40,7 @@ class KVSegmentCodec(unittest.TestCase):
             self.assertEqual(logits.argmax(-1).item(),q["ids"][-1])
             # Compare an actual continuation at a partial segment to
             # original in-memory bytes, including recurrent successor.
-            direct=restore(archive.previous,"cpu")
+            direct=archive.original
             ids=torch.tensor([[q["ids"][-1]]])
             for x,y in zip(m(ids,use_cache=True,past_key_values=kv,past_expert_histories=h,return_expert_histories=True,**kwargs(m))[:2],
                            m(ids,use_cache=True,past_key_values=direct[0],past_expert_histories=direct[1],return_expert_histories=True,**kwargs(m))[:2]):
