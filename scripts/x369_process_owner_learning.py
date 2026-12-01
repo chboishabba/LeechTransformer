@@ -30,7 +30,7 @@ def proposal_worker(pipe,key,session,expected,device):
         p=decode_float(raw,n,device).reshape(shape)
         with torch.no_grad():
             u=direction(p,meta["coordinate"])
-            a,b=(p-meta["sigma"]*u,p+meta["sigma"]*u)
+            a,b=(p+s*meta["sigma"]*u for s in (-1,1))
         if not all(bool(torch.isfinite(v).all()) for v in (a,b)):
             raise ValueError("nonfinite owner proposal")
         body=encode_float(a)+encode_float(b)
@@ -139,3 +139,28 @@ def process_owned_step(model,problem,owners,layer,step,sigma,timeout=10.):
         selected_candidate_sha256=wire["candidate_tensor_sha256"][chosen] if accepted else None,
         wire=wire,backward_calls=0,full_gradient_claimed=False,worker_commit=False,
         durable_rpc_commit=False,outer_checkpoint_receipt_required=True)
+
+
+def durable_publish(path,write):
+    """Linux same-directory no-overwrite publication under existing run lock.
+    Fsync file before link, fsync directory before returning. A crash
+    between checkpoint and receipt deliberately leaves an unadmitted orphan.
+    """
+    import os,tempfile
+    fd,tmp=tempfile.mkstemp(prefix="."+path.name+".",dir=path.parent)
+    try:
+        with os.fdopen(fd,"wb") as f:
+            write(f);f.flush();os.fsync(f.fileno())
+        os.link(tmp,path)
+        dirfd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(dirfd)
+        finally:os.close(dirfd)
+    finally:
+        os.unlink(tmp)
+
+def durable_checkpoint(path,payload):
+    durable_publish(path,lambda f:torch.save(payload,f))
+
+def durable_receipt(path,payload):
+    from scripts.x369_process_geometric_federation import canonical
+    durable_publish(path,lambda f:f.write(canonical(payload)+b"\n"))

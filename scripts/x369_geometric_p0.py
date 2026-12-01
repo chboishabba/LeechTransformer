@@ -62,6 +62,14 @@ def chain(root,reg):
             and q["before_model_sha256"]==(reg["initial_model_sha256"] if last is None else last["model_sha256"])
             and (last is None or q["trace"][:prev]==last["trace"]),
             "chain identity")
+        if reg.get("method")=="process_federated":
+            expected=reg["initial_source_revision"] if last is None else last["source_revision"]
+            require(q["before_source_revision"]==expected and t==prev+1,"process revision chain")
+            if t%4==2:
+                proposal=q["trace"][-1]
+                require(proposal["parent_source_revision"]==expected and
+                    proposal["candidate_source_revision"]==q["source_revision"],
+                    "owner proposal and checkpoint revision disagree")
         prev=t;last=q
     return prev,last
 
@@ -174,6 +182,14 @@ def main_run(a):
         schedule=segment_schedule(start,s["steps"],s["chunk_steps"]),
         objective_includes_resonance=s["lambda_geo"]>0,dropout_and_ste_disabled=True,
         original_optimizer_resume=False,release_admitted=False)
+    process_mode=a.method=="process_federated"
+    if process_mode:
+        from scripts.x369_process_geometric_federation import source_revision
+        from scripts.x369_process_owner_learning import durable_checkpoint,durable_receipt
+        reg["initial_source_revision"]=source_revision(model)
+        if cont is not None:
+            parent_receipt=strict_json((Path(cont["parent_run"])/f"receipt_{start:06d}.json").read_bytes())
+            require(parent_receipt["source_revision"]==reg["initial_source_revision"],"parent full source revision")
     if cont is not None:reg["continuation"]=cont
     d=a.output.resolve();mp=d/"registration.json"
     if cont is not None:
@@ -183,7 +199,7 @@ def main_run(a):
     else:
         require(a.action in ("train","eval") and (not d.exists() or not any(d.iterdir())),
                 "register new run with train/eval")
-        d.mkdir(parents=True,exist_ok=True);exclusive_json(mp,reg)
+        d.mkdir(parents=True,exist_ok=True);(durable_receipt if process_mode else exclusive_json)(mp,reg)
     step,last=chain(d,reg)
     saved=parent_saved
     if last is not None:
@@ -193,6 +209,7 @@ def main_run(a):
             "resume payload")
         model.load_state_dict(saved["model_state_dict"],strict=True)
         require(model_digest(model)==last["model_sha256"],"resume model")
+        if process_mode:require(source_revision(model)==last["source_revision"],"resume full source revision")
     if saved is not None:
         require(len(saved["trace"])==step and all(v["step"]==i+1 and v["row_indices"]==deterministic_indices(len(tr),s["batch"],i+1,s["seed"])
                 for i,v in enumerate(saved["trace"])),"resume sampler")
@@ -237,6 +254,7 @@ def main_run(a):
         elif saved:require(saved["optimizer_state_dict"] is None,"unexpected reverse optimizer state")
         end=next(t for t in reg["schedule"] if t>step);trace=[] if saved is None else list(saved["trace"])
         before=model_digest(model);torch.cuda.reset_peak_memory_stats()
+        before_revision=source_revision(model) if process_mode else None
         for t in range(step+1,end+1):
             rows=deterministic_indices(len(tr),s["batch"],t,s["seed"])
             ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
@@ -289,14 +307,22 @@ def main_run(a):
                 file_sha256(parent/f"receipt_{t:06d}.json")==cont["receipt_sha256"],"parent identity changed")
         h=model_digest(model);cp=d/f"step_{end:06d}.pt"
         require(not cp.exists(),"checkpoint exists")
-        atomic_torch(cp,dict(model_state_dict=to_cpu_tree(model.state_dict()),config=dataclasses.asdict(model.cfg),
+        (durable_checkpoint if process_mode else atomic_torch)(cp,dict(model_state_dict=to_cpu_tree(model.state_dict()),config=dataclasses.asdict(model.cfg),
             registration_sha256=file_sha256(mp),step=end,trace=trace,
             optimizer_state_dict=None if opt is None else to_cpu_tree(opt.state_dict()),rng_state=_capture_rng()))
         reopened=load_model(cp)
         require(model_digest(reopened)==h,"saved model reopen")
-        exclusive_json(d/f"receipt_{end:06d}.json",dict(registration_sha256=file_sha256(mp),
+        receipt=dict(registration_sha256=file_sha256(mp),
             start_step=step,step=end,trace=trace,model_sha256=h,before_model_sha256=before,
-            checkpoint_sha256=file_sha256(cp),release_admitted=False))
+            checkpoint_sha256=file_sha256(cp),release_admitted=False)
+        if process_mode:
+            revision=source_revision(model)
+            require(source_revision(reopened)==revision,"saved full source revision")
+            if end%4==2:
+                require(trace[-1]["parent_source_revision"]==before_revision and
+                    trace[-1]["candidate_source_revision"]==revision,"owner transaction revision")
+            receipt.update(source_revision=revision,before_source_revision=before_revision)
+        (durable_receipt if process_mode else exclusive_json)(d/f"receipt_{end:06d}.json",receipt)
     elif a.action=="eval":
         eval_kind=a.eval_objective or a.objective
         evalreg=dict(reg,objective=eval_kind)

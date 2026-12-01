@@ -1345,3 +1345,14 @@ source-written/unrun; crash fault-injection and durable filesystem
 acceptance still unpaid. Existing federated and accepted campaigns
 unchanged on pinned heads. Use explicit train --method process_federated,
 then federation_process on committed checkpoint for frozen replay.
+
+
+Process-mode publication hardened: same-directory fsynced temporary
+file, no-overwrite hard link, directory fsync for registration,
+checkpoint and receipt; checkpoint reopened and full source config/
+tensor revision compared before receipt publication. Chain links the
+full before/after revision and exact accepted owner proposal; resume
+rechecks full source identity. Existing modes keep their old publication
+rule. Explicit orphan/no-overwrite and successful chain source tests
+written, unrun. Linux filesystem contract; real fault injection and
+hardware durability still empirical.

@@ -46,3 +46,25 @@ class ProcessFederationTests(unittest.TestCase):
         name="blocks.0.moe."+q["parameter"]
         for k,v in m.state_dict().items():
             if k!=name or not q["worker_proposal_accepted"]:self.assertTrue(torch.equal(before[k],v),k)
+
+
+    def test_source_checkpoint_orphan_and_no_overwrite(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.x369_process_owner_learning import durable_checkpoint,durable_receipt
+        from scripts.x369_geometric_p0 import chain
+        from scripts.gfx803_moe_gpu_gate import file_sha256
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);reg=dict(schedule=[1],method="process_federated",
+                initial_model_sha256="old",initial_source_revision="parent")
+            mp=root/"registration.json";durable_receipt(mp,reg)
+            cp=root/"step_000001.pt";durable_checkpoint(cp,dict(value=1))
+            with self.assertRaises(ValueError):chain(root,reg)
+            with self.assertRaises(FileExistsError):durable_checkpoint(cp,dict(value=2))
+            rp=root/"receipt_000001.json"
+            q=dict(registration_sha256=file_sha256(mp),start_step=0,step=1,trace=[{}],
+                checkpoint_sha256=file_sha256(cp),before_model_sha256="old",
+                model_sha256="new",before_source_revision="parent",source_revision="child")
+            durable_receipt(rp,q)
+            self.assertEqual(chain(root,reg),(1,q))
+            with self.assertRaises(FileExistsError):durable_receipt(rp,dict(q,source_revision="other"))
