@@ -138,3 +138,33 @@ class BinaryHyperfabric(unittest.TestCase):
                 if k!="blocks.0.moe.hyperfabric_weight" or not q["route_accepted"]:
                     self.assertTrue(torch.equal(old[k],v),k)
             if q["route_accepted"]:self.assertTrue(q["full_source_replay"])
+
+
+    def test_e8_oriented_root_observation(self):
+        from models.x369_binary_hyperfabric import (e8_fixed_activation_separator,
+            e8_spatial_reflection,e8_orientation_receipt,conjugate_spatial_chart)
+        x=self.x[:,None,:].expand(2,2,384).clone()
+        h=x.clone();h[:,1]=-h[:,1]
+        torch.testing.assert_close(e8_spatial_reflection(h),conjugate_spatial_chart(h),atol=1e-10,rtol=1e-10)
+        q=e8_orientation_receipt(x,h,torch.ones(1,384,dtype=x.dtype))
+        self.assertLess(q["diagonal_feature_error_max"],1e-10)
+        w=e8_fixed_activation_separator(self.x)
+        self.assertLess(w["initial_error"],1e-10)
+        self.assertGreater(w["fixed_probe_change"],1.)
+
+    def test_endpoint_replay(self):
+        from scripts.x369_hyperfabric_learning import endpoint_step
+        from scripts.x369_geometric_learning import task,forward
+        cfg=LeechConfig(vocab_size=16,d_model=384,n_layers=1,n_heads=8,block_size=8,
+            dropout=0.,lambda_geo=.01,moe_experts=2,moe_top_k=2,moe_expert_width=12,
+            moe_even_width=12,moe_guarded_ffn=True,moe_deployed_parity=True,
+            moe_route_geometry="c2_c3_residual",moe_hyperfabric_residual="pair")
+        m=LeechGPT(cfg).eval();pr=task(torch.tensor([[1,2,3,4]]),"block",2,41,2)
+        for k in range(3):
+            old={n:v.clone() for n,v in m.state_dict().items()}
+            q=endpoint_step(m,pr,k,.001)
+            self.assertEqual(q["backward_calls"],0)
+            self.assertLessEqual(q["objective_after"],q["objective_before"])
+            self.assertEqual(q["objective_after"],float(forward(m,pr)[0]))
+            for n,v in m.state_dict().items():
+                if n!=q["parameter"] or not q["endpoint_accepted"]:self.assertTrue(torch.equal(old[n],v),n)

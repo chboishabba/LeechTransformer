@@ -250,6 +250,9 @@ def main_run(a):
                 else:
                     visit=((t-3)//max(4,2*layers))//layers
                     q=hyperfabric_suffix_step(model,pr,layer,visit,a.sigma)
+            elif opt is None and kind is not None and t%max(8,2*len(model.blocks))==5:
+                from scripts.x369_hyperfabric_learning import endpoint_step
+                q=endpoint_step(model,pr,(t-5)//max(8,2*len(model.blocks)),a.sigma)
             elif opt is None and route_metric in ("fisher384","fisher_hyperfabric") and t%(2*len(model.blocks))==1:
                 from scripts.x369_route_geometry384 import metric_route_step
                 q=metric_route_step(model,pr,s["learning_rate"],a.sigma,solver_chart=route_metric)

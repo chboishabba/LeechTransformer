@@ -262,3 +262,55 @@ def reopen_native_corner_field(field):
     if v.shape[-1:]!=(24,) or any(x.shape!=v.shape or x.dtype!=v.dtype or x.device!=v.device for x in values):
         raise ValueError("native payload mismatch")
     return torch.stack(values,dim=-2).reshape(*v.shape[:-1],384)
+
+
+def e8_spatial_reflection(x):
+    """Conjugate all four oriented A2 planes in the actual E8 chart.
+    In E8 coordinates this is -I times four orthogonal root reflections.
+    -I preserves the centrally symmetric E8 root set. The native chart
+    transport is floating point, not a bitwise storage action.
+    """
+    from models.x369_completed_torus_e8 import to_e8,from_e8,root_pairs
+    z=to_e8(hyper_chart(x).reshape(*x.shape[:-1],16,3,8))
+    for a in root_pairs(z)[:,0]:
+        z=z-(z*a).sum(-1,keepdim=True)*a
+    return hyper_reopen(from_e8(-z).reshape(x.shape))
+
+
+@torch.no_grad()
+def e8_orientation_receipt(x,h,weight):
+    """Actual E8 feature consumer, not the pair-score wedge chart.
+    Compare diagonal reflection and fixed-activation history reflection.
+    Retain the full input payload; the observed defect is not a proof
+    about all future learned transitions or selected top-k stability.
+    """
+    f=e8_features(x,h)
+    xr,hr=e8_spatial_reflection(x),e8_spatial_reflection(h)
+    both=e8_features(xr,hr);one=e8_features(x,hr)
+    if not all(bool(torch.isfinite(v).all()) for v in (f,both,one,weight)):
+        raise ValueError("nonfinite E8 orientation observation")
+    # Source passes [B,E,D]; retain all expert comparisons, including
+    # unselected candidates. A common score offset does not change routing.
+    if f.ndim!=3 or weight.shape!=(1,f.shape[-1]):
+        raise ValueError("E8 source score layout")
+    def relative(v):
+        s=torch.nn.functional.linear(v,weight).squeeze(-1)
+        return s-s[:,:1]
+    return dict(diagonal_feature_error_max=float((both-f).abs().max()),
+        fixed_activation_feature_change_max=float((one-f).abs().max()),
+        diagonal_relative_score_error_max=float((relative(both)-relative(f)).abs().max()),
+        fixed_activation_relative_score_change_max=float((relative(one)-relative(f)).abs().max()),
+        original_history_retained=True,universal_descent_claimed=False)
+
+
+@torch.no_grad()
+def e8_fixed_activation_separator(ref):
+    """Two equal zero-input observations with a separating next probe.
+    Identity/frozen history is the declared transition for this witness;
+    no assumption about a fitted recurrent update is made.
+    """
+    h=torch.zeros_like(ref);h[...,0]=1
+    z=torch.zeros_like(h)
+    return dict(initial_error=float((e8_features(z,h)-e8_features(z,-h)).abs().max()),
+        fixed_probe_change=float((e8_features(h,h)-e8_features(h,-h)).abs().max()),
+        declared_transition="identity",learned_transition_claimed=False)

@@ -111,6 +111,11 @@ def hyperfabric_step(model,problem,lr,sigma):
             if not accepted:p.copy_(old)
     q=actual if accepted else base
     orientation=None
+    if core.hyperfabric_residual=="e8":
+        from models.x369_binary_hyperfabric import e8_orientation_receipt
+        # Bounded diagnostic on the first actual source site, all experts.
+        _,h,_,_,_,_,x,_=records[0]
+        orientation=e8_orientation_receipt(x[:,None,:].expand_as(h),h,p)
     if core.hyperfabric_residual=="pair":
         from models.x369_binary_hyperfabric import pair_orientation_receipt
         orientation=pair_orientation_receipt(D,p,w)
@@ -256,3 +261,52 @@ def hyperfabric_suffix_step(model,problem,layer,visit,sigma):
         suffix_blocks=(1+sum(t["changed"] for t in trials))*(len(model.blocks)-layer),
         orientation_discarded=False,route_cell_fixed=False,backward_calls=0,
         full_gradient_claimed=False,actual_rank_certified=False)
+
+
+@torch.no_grad()
+def endpoint_step(model,problem,visit,sigma):
+    """Complete-input forward proposals for previously excluded endpoints.
+    Embedding rows are indexed by actual unmasked token occurrences;
+    position rows by actual sequence sites; final norm by native axis.
+    No prefix cache survives a changed endpoint. All other tensors fixed.
+    """
+    from scripts.x369_geometric_learning import forward,axis
+    if model.training or type(visit) is not int or visit<0 or not math.isfinite(sigma) or sigma<=0:
+        raise ValueError("endpoint replay budget")
+    x,_,_,mask,_=problem;kind=visit%3;k=visit//3
+    if kind==0:
+        p=model.tok_emb.weight
+        if p is model.head.weight:raise ValueError("tied embedding/head")
+        observed=torch.unique(x if mask is None else x[~mask],sorted=True)
+        if not observed.numel():raise ValueError("no unmasked token")
+        row=int(observed[k%observed.numel()]);j=k//observed.numel()%p.shape[-1]
+        u=axis(p.shape[-1],j,p);view=p[row];name="tok_emb.weight"
+    elif kind==1:
+        p=model.pos_emb;row=k%x.shape[1];j=k//x.shape[1]%p.shape[-1]
+        u=axis(p.shape[-1],j,p);view=p[0,row];name="pos_emb"
+    else:
+        p=model.final_norm.weight;row=None;j=k%p.numel()
+        u=axis(p.numel(),j,p);view=p;name="final_norm.weight"
+    if not p.requires_grad:raise ValueError("frozen endpoint")
+    old=view.clone();base=forward(model,problem)
+    if not bool(torch.isfinite(base[0])):raise ValueError("nonfinite baseline")
+    best=None;chosen=0;accepted=False;replay=False;trials=[]
+    try:
+        for sign in (-1,1):
+            view.copy_(old+sign*sigma*u)
+            if torch.equal(old,view):continue
+            q=forward(model,problem);v=float(q[0])
+            trials.append(dict(sign=sign,objective=v if math.isfinite(v) else None))
+            if math.isfinite(v) and v<float(base[0]) and (best is None or v<float(best[0])):
+                best=q;chosen=sign
+        if best is not None:
+            view.copy_(old+chosen*sigma*u);actual=forward(model,problem);replay=True
+            accepted=actual[2]==best[2] and all(torch.equal(a,b) for a,b in zip(actual[:2],best[:2])) and float(actual[0])<float(base[0])
+    finally:
+        if not accepted:view.copy_(old)
+    q=actual if accepted else base
+    return dict(train_ce_before=float(base[1]),train_ce_after=float(q[1]),target_tokens=base[2],
+        objective_before=float(base[0]),objective_after=float(q[0]),parameter=name,row=row,
+        coordinate=j,accepted_sign=chosen if accepted else 0,endpoint_accepted=accepted,
+        endpoint_trials=trials,parameter_delta_norm=float((view-old).norm()),full_source_replay=replay,
+        full_source_calls=1+len(trials)+int(replay),backward_calls=0,full_gradient_claimed=False)

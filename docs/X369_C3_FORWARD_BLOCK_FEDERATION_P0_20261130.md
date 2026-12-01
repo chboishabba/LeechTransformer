@@ -1248,3 +1248,20 @@ Added source test for AR/block replay, parameter isolation and schedule;
 unrun. Extra full source forwards have a cost, no speed claim. E8 root
 orientation, embedding/position credit, independent-process transaction
 and sustained matched native quality/cost remain open. Attribution unchanged.
+
+
+## Dec 1 — root-specific orientation and endpoint credit
+Actual E8 A2 conjugation is -I times four mutually orthogonal root
+reflections, transported via existing native Walsh/torus/A2 chart.
+Root invariant under diagonal Weyl action; fixed-input one-sided
+history reflection may change the actual features/relative score.
+Diagnostic on first actual final-layer source site (all experts);
+explicit zero-input +/- history then fixed nonzero activation
+separation under identity history, NOT a fitted transition proof.
+No pair-wedge substitution, no feature layout change.
+New endpoint_step covers actual observed unmasked embedding row,
+position row and final-norm weight via signed native axis proposals
+and full-source replay, strict fit improvement or restore. Untied
+head required. Explicit signed-residual lane schedule slot 5;
+no backwards or universal gradient claim. Existing source-pinned
+runs immutable; separate warm registration. Source tests unrun.
