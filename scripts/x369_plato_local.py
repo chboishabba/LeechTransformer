@@ -83,6 +83,18 @@ def run(a):
     if a.action=="fit":
         fit_packet(a,spec,facts,base)
         return
+    if a.action=="targets":
+        from scripts.x369_plato_persistent import train_targets
+        import sentencepiece as spm
+        packet=torch.load(pinned(base,spec["fit"]),map_location="cpu",weights_only=True)
+        if packet["schema"]!="x369.plato-fit.v1" or packet["facts_sha256"]!=spec["facts"]["sha256"]:
+            raise ValueError("target fit identity")
+        source=packet["recipient_source"]
+        if source["kind"]!="lila" or source["tokenizer"]["sha256"]!=spec["tokenizer"]["sha256"]:
+            raise ValueError("target recipient tokenizer")
+        tok=spm.SentencePieceProcessor(model_file=str(pinned(base,spec["tokenizer"])))
+        atomic_save(a.output,train_targets(packet,facts,tok.encode))
+        return
     model,layers,forward,encode,decode,eos,limit=open_source(spec["source"],base)
     indices=spec["layers"]
     if not indices or len(set(indices))!=len(indices) or any(type(i)is not int or not 0<=i<len(layers) for i in indices):
@@ -136,11 +148,14 @@ def run(a):
             randomswap=completion(layers[l],forward,ids,pos,noise,max_tokens=spec["max_tokens"],eos=eos)
             rows.append(dict(index=i,donor_index=donor_i,baseline=decode(baseline),patched=decode(result),
                 selfswap=decode(selfswap),individual=[decode(x) for x in controls],
-                shuffled=decode(randomswap),target=g.answer))
+                shuffled=decode(randomswap),target=g.answer,
+                recipient_donor_baseline=packet["recipient_baseline"][donor_i],
+                donor_baselines=[m["baseline"][donor_i] for m in packet["maps"]]))
         progress(started,len(rows),a.stop-a.start)
     atomic_save(a.output,dict(schema="x369.plato-shard.v1",manifest_sha256=digest(a.manifest),
                   facts_sha256=spec["facts"]["sha256"],source=spec["source"],action=a.action,
-                  start=a.start,stop=a.stop,rows=rows))
+                  start=a.start,stop=a.stop,rows=rows,
+                  fit_sha256=spec["fit"]["sha256"] if a.action=="evaluate" else None))
 
 
 def fit_packet(a,spec,facts,base):
@@ -160,15 +175,18 @@ def fit_packet(a,spec,facts,base):
                 if i in rows:raise ValueError("overlapping capture shard")
                 rows[i]=row
         if set(rows)!=set(range(len(facts))):raise ValueError("incomplete capture")
-        return torch.stack([rows[i]["keys"][group["layer"]] for i in range(len(facts))])
+        return (torch.stack([rows[i]["keys"][group["layer"]] for i in range(len(facts))]),
+                [rows[i]["baseline"] for i in range(len(facts))])
     fit_ids=[i for i,f in enumerate(facts) if f.split=="train"]
     recipient=spec["recipient"]
-    rk=reopen(recipient).double()
+    rk,rb=reopen(recipient)
+    rk=rk.double()
     maps=[]
     for group in spec["donors"]:
-        dk=reopen(group).double()
+        dk,db=reopen(group)
+        dk=dk.double()
         m=fit_plato_key(dk[fit_ids],rk[fit_ids])
-        maps.append(dict(keys=dk.float(),donor_mean=m.donor_mean.float(),
+        maps.append(dict(keys=dk.float(),baseline=db,source=group["source"],layer=group["layer"],donor_mean=m.donor_mean.float(),
             recipient_mean=m.recipient_mean.float(),rotation=m.rotation.float(),scale=m.scale.float()))
     weights=torch.tensor(spec["weights"],dtype=torch.float32)
     if not maps or weights.shape!=(len(maps),) or not bool(torch.isfinite(weights).all() and (weights>=0).all()) or not torch.allclose(weights.sum(),weights.new_tensor(1.)):
@@ -180,13 +198,13 @@ def fit_packet(a,spec,facts,base):
         swap.append(peers[0]);shuffled.append(peers[1])
     atomic_save(a.output,dict(schema="x369.plato-fit.v1",facts_sha256=spec["facts"]["sha256"],
         recipient_capture_manifest_sha256=recipient["capture_manifest_sha256"],recipient_source=recipient["source"],
-        recipient_layer=recipient["layer"],recipient_keys=rk.float(),maps=maps,weights=weights.tolist(),
+        recipient_layer=recipient["layer"],recipient_keys=rk.float(),recipient_baseline=rb,maps=maps,weights=weights.tolist(),
         swap_indices=swap,shuffle_indices=shuffled,fit_ids=fit_ids,
         fit_manifest_sha256=digest(a.manifest)))
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("action",choices=["capture","fit","evaluate"])
+    p.add_argument("action",choices=["capture","fit","evaluate","targets"])
     p.add_argument("--manifest",required=True,type=Path)
     p.add_argument("--start",type=int)
     p.add_argument("--stop",type=int)
