@@ -35,7 +35,7 @@ class PairedLearning(unittest.TestCase):
         from models.model import LeechConfig,LeechGPT
         from scripts.x369_geometric_learning import task
         from scripts.x369_paired_learning import paired_step
-        cfg=LeechConfig(vocab_size=16,d_model=24,n_layers=1,n_heads=4,block_size=8,
+        cfg=LeechConfig(vocab_size=16,d_model=24,n_layers=1,n_heads=1,block_size=8,
             dropout=0.,moe_experts=2,moe_top_k=2,moe_expert_width=12,
             moe_route_geometry="c2_c3_residual")
         m=LeechGPT(cfg).eval()

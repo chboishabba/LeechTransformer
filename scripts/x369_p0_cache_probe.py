@@ -103,7 +103,7 @@ def stream_language_value(model,problem,window,retain_history=True):
     if n!=y.numel():raise ValueError("segmented target coverage")
     return sum(vs)/n,sum(cs)/n,n
 
-def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_history=True):
+def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_history=True,archive=None):
     """Actual native recurrent continuation with explicitly segmented KV.
     A segment restart resets absolute positional embedding and attention
     KV, but may retain ALL expert histories. This is a declared new
@@ -117,7 +117,7 @@ def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_his
         or model.cfg.moe_experts<2 or type(retain_history) is not bool
         or any(type(v) is not int or not 0<=v<model.cfg.vocab_size for v in context_ids)):
         raise ValueError("stream scope")
-    kv=hist=None;position=clock=0;resets=[];chunks=[];out=None;generated=[];stop="budget"
+    kv=hist=None;position=clock=0;resets=[];chunks=[];out=None;generated=[];stop="budget";segment_tokens=[]
     def consume(tokens):
         nonlocal kv,hist,position,clock,out
         if not tokens or position+len(tokens)>window:raise ValueError("segment bounds")
@@ -129,10 +129,12 @@ def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_his
             or any(k.shape[2]!=position or v.shape[2]!=position for k,v in kv)
             or any(h is None or h.shape[0]!=1 or not bool(torch.isfinite(h).all()) for h in hist)):
             raise ValueError("native stream synchronization")
-        chunks.append(len(tokens))
+        chunks.append(len(tokens));segment_tokens.extend(tokens)
     def reopen_segment():
         nonlocal kv,hist,position
         if position!=window:raise ValueError("premature rollover")
+        if archive is not None:archive.capture(kv,hist,out[0][:,-1],clock,segment_tokens)
+        segment_tokens.clear()
         resets.append(clock);kv=None;position=0
         if not retain_history:hist=None
     with torch.inference_mode():
@@ -148,11 +150,13 @@ def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_his
             if j+1==budget:break
             if position==window:reopen_segment()
             consume([v])
+    if archive is not None:archive.capture(kv,hist,out[0][:,-1],clock,segment_tokens)
     return dict(ids=generated,stop=stop,prompt_ids=list(context_ids),prompt_tokens=len(context_ids),
         consumed_tokens=clock,unconsumed_generated_suffix=len(context_ids)+len(generated)-clock,
         segment_reset_times=resets,source_chunk_lengths=chunks,attention_window=window,
         final_segment_position=position,retained_recurrent_history=retain_history,
-        full_context_equivalence_claimed=False,unbounded_attention_claimed=False)
+        full_context_equivalence_claimed=False,unbounded_attention_claimed=False,
+        kv_archive=None if archive is None else archive.summary())
 
 def compare(full,cached):
     import torch

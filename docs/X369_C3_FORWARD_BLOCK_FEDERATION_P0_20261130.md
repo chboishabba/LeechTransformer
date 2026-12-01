@@ -1632,3 +1632,33 @@ paired corpus and explicit stream window for matched controls and
 combined arm. Existing warm registration, bounded native chunks,
 CE/perplexity, generation and resource receipts retained.
 No old registration mutation; regression source unrun.
+
+
+## Dec 1 — exact baseline-relative KV segment archive
+Re-audited PR5 adeb5be, PR4 7a94a79, formal 191d71e. Reuse
+JQ1 bounded decompression, signed/orbit prediction and immutable
+publication rather than identifying a KV cache with selected MoE
+state. New KV1 per-port raw, byte-plane, temporal XOR lag,
+previous same-layout segment, signed previous and C3 permutation,
+native per-head centroid (fitted from actual learned K/V, stored
+explicitly; no learned predictor network claim). Smallest complete
+framed packet selected; residual exact IEEE bytes, not FP subtraction.
+All predictor bytes, framing, segment and receipt costs reported.
+Archive all K/V, recurrent H, last logits and actual consumed
+token segment and clock at rollover/final; source/registration/
+checkpoint scope, immutable fsynced files, per-port and segment
+digests, exact readback, periodic anchor (default 4), one previous
+decoded segment in host memory. Reopen from anchor, no cross-model
+baseline, no lossy state identification. New generate --decode
+stream_archive --kv-archive FRESH_DIR [--kv-anchor-every 4].
+Host NumPy/zlib storage work explicitly separate from native GPU
+neural execution. No active attention memory or wall-time win
+asserted; archive retention adds I/O and host memory. Reopened
+logical bytes not original layout/allocator, actual consumer replay
+remains separate. User run fixtures unrun. Correct existing
+stream/paired test configurations to complete 24D attention heads.
+Next: native in-window append contraction and attention-baseline
+factorization with measured signed residual, exact original
+consumer guard. Learned predictor trained on fit-only segments
+and checked on held-out segments, with predictor storage/compute
+charged, is a further step, not required for exact reopening.
