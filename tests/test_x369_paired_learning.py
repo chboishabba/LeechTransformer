@@ -21,3 +21,10 @@ class PairedLearning(unittest.TestCase):
             m["cases"][0]["interaction"]["evidence_ref"]="c1"
             m["cases"][1]["before"]["ids"]=[1]
             with self.assertRaises(ValueError):admit()
+
+
+    def test_family_case_coverage(self):
+        for families in range(1,13):
+            for cases in range(1,13):
+                seen={(v%families,(v//families+v%families)%cases) for v in range(families*cases)}
+                self.assertEqual(len(seen),families*cases)

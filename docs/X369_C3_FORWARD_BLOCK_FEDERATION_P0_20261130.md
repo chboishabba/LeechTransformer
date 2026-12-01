@@ -1549,3 +1549,25 @@ paired_eval one dev case per invocation, heldout not used. Same
 AR/block campaign arms available, compare ordinary metrics plus
 separate paired/interaction metrics. Fresh warm registration, no
 same-rule continuation for paired asset yet. Native tests unrun.
+
+
+## Dec 1 — native local contraction on real route proposals
+New optional adaptive_cached matched arm, same update schedule.
+During baseline capture retain actual selected expert-local port
+inputs and outputs at the changed route layer only, bounded 32MiB.
+No guessed arithmetic: match expert invocation, tensor shape,
+dtype/device/layout and original signed bytes of both activation
+and incoming history. Reuse ONLY on explicit route-weight trial
+with no parameter alias; all local expert/transition/orientation
+weights frozen for this trial. Different groups, signed zero,
+history or input => execute original port. Source still recomputes
+route selection, weighted reduction and downstream suffix.
+Winning full source replay has cache removed; objective mismatch
+rolls back. No cross-step cache or global quotient, no claim that
+comparison cost beats recomputation. Report capture bytes,
+reused/recomputed port counts, matched native time and quality.
+Paired case schedule now cycles each parameter family through every
+declared train case over successive family cycles; campaign evaluates
+same paired development manifest on control and paired arms at
+existing milestones (only when explicit manifest supplied).
+Heldout remains untouched. No kernel/GPU execution or new gate.

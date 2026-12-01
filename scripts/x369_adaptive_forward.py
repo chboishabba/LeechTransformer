@@ -5,6 +5,7 @@ proposals, not derivatives at routing discontinuities.
 """
 import math
 from types import MethodType
+from contextlib import contextmanager
 import torch
 from scripts.x369_geometric_learning import suffix,forward,direction
 from models.x369_binary_hyperfabric import score_features
@@ -64,6 +65,52 @@ def signed_basis(p,rows,visit):
             basis.append(v/norm);kinds.append(kind)
     return basis,kinds
 
+class RetainedLocalTransport:
+    """Bounded native cache within ONE route-parameter proposal step.
+    Only expert-local inputs are reusable. Routing, mixture reduction,
+    all history transitions and later layers remain original source.
+    Cache key includes ordered batch layout and exact input bytes;
+    output/next-history/sign are from the same original port.
+    """
+    def __init__(self,core,max_bytes=32*1024*1024):
+        self.core=core;self.max_bytes=max_bytes;self.entries={};self.bytes=0
+        self.hits=0;self.misses=0;self.capture_calls=0
+    @staticmethod
+    def same(x,y):
+        return (x.shape==y.shape and x.dtype==y.dtype and x.device==y.device
+            and x.stride()==y.stride() and
+            torch.equal(x.contiguous().reshape(-1).view(torch.uint8),
+                        y.contiguous().reshape(-1).view(torch.uint8)))
+    @contextmanager
+    def attach(self,capture=False):
+        c=self.core
+        if c.training or "local_transport" in c.__dict__:raise ValueError("unmodified local transport")
+        original=c.local_transport;cursor={}
+        def port(_self,e,x,h,train_sign=False):
+            if train_sign:raise ValueError("native eval transport only")
+            i=cursor.get(e,0);cursor[e]=i+1;key=(e,i)
+            if capture:
+                q=original(e,x,h,False);self.capture_calls+=1
+                n=sum(v.numel()*v.element_size() for v in (x,h,*q))
+                # Gathered input layout is retained only for contiguous
+                # tensors; no changing GEMM shape or signed zero policy.
+                if self.bytes+n<=self.max_bytes and all(v.is_contiguous() for v in (x,h,*q)):
+                    self.entries[key]=tuple(v.detach().clone() for v in (x,h,*q));self.bytes+=n
+                return q
+            old=self.entries.get(key)
+            if old is not None and self.same(x,old[0]) and self.same(h,old[1]):
+                self.hits+=1
+                return old[2:]
+            self.misses+=1
+            return original(e,x,h,False)
+        c.local_transport=MethodType(port,c)
+        try:yield
+        finally:delattr(c,"local_transport")
+    def receipt(self):
+        return dict(retained_bytes=self.bytes,retained_calls=len(self.entries),
+            baseline_calls=self.capture_calls,reused_calls=self.hits,recomputed_calls=self.misses,
+            bytes_cap=self.max_bytes,original_winner_replay=True)
+
 @torch.no_grad()
 def capture_baseline(model,problem,layer,core=None):
     """One actual source forward, retain the complete input of the chosen
@@ -100,7 +147,7 @@ def capture_baseline(model,problem,layer,core=None):
     return base,(boundaries[0] if boundaries else None),(torch.cat(rows) if rows else None)
 
 @torch.no_grad()
-def adaptive_step(model,problem,visit,sigma,layer=None,objective=None):
+def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_local=False):
     """Earlier router or general parameter family. Recompute complete
     affected suffix for every trial. Full source verifies baseline and
     winning objective; no route-cell or derivative assumption.
@@ -108,6 +155,7 @@ def adaptive_step(model,problem,visit,sigma,layer=None,objective=None):
     if model.training or type(visit) is not int or visit<0 or not math.isfinite(sigma) or sigma<=0:
         raise ValueError("adaptive scope")
     if objective is not None and layer is not None:raise ValueError("joint objective uses full source trials")
+    if reuse_local and layer is None:raise ValueError("only explicit route-weight updates may reuse local ports")
     families=None;core=None
     if layer is not None:
         if not 0<=layer<len(model.blocks)-1:raise ValueError("earlier route")
@@ -124,11 +172,18 @@ def adaptive_step(model,problem,visit,sigma,layer=None,objective=None):
     aliases=[n for n,q in model.named_parameters(remove_duplicate=False) if q is p]
     full_trials=objective is not None or layer is None or len(aliases)!=1
     full=lambda:forward(model,problem) if objective is None else objective()
-    if objective is None:
+    retained=RetainedLocalTransport(core) if reuse_local and not full_trials else None
+    if retained is not None:
+        with retained.attach(capture=True):
+            source,boundary,design=capture_baseline(model,problem,layer,core)
+    elif objective is None:
         source,boundary,design=capture_baseline(model,problem,None if full_trials else layer,core)
     else:source,boundary,design=full(),None,None
     if not bool(torch.isfinite(source[0])):raise ValueError("nonfinite source")
-    evaluate=full if full_trials else (lambda:suffix(model,problem,layer,boundary))
+    def evaluate():
+        if full_trials:return full()
+        if retained is None:return suffix(model,problem,layer,boundary)
+        with retained.attach():return suffix(model,problem,layer,boundary)
     base=source
     old=p.clone();directions,kinds=signed_basis(p,design,coordinate)
     base_value=float(base[0]);best=None;best_tensor=None;best_label=None
@@ -168,7 +223,7 @@ def adaptive_step(model,problem,visit,sigma,layer=None,objective=None):
     finally:
         if not accepted:p.copy_(old)
     q=actual if accepted else source
-    return dict(joint_objective=objective is not None,objective_components_before=source[3] if objective is not None else None,
+    return dict(local_transport_cache=None if retained is None else retained.receipt(),joint_objective=objective is not None,objective_components_before=source[3] if objective is not None else None,
         objective_components_after=q[3] if objective is not None else None,train_ce_before=float(source[1]),train_ce_after=float(q[1]),target_tokens=source[2],
         objective_before=base_value,objective_after=float(q[0]),parameter=name,layer=layer,
         native_coordinate=coordinate,active_parameter_families=families,direction_kinds=kinds,

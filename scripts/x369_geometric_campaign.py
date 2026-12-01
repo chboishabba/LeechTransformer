@@ -15,7 +15,7 @@ from scripts.run_x369_ordered_campaign import exclusive_json
 from scripts.x369_geometric_p0 import segment_schedule,segment_start,chain
 ROOT=Path(__file__).resolve().parents[1]
 ARMS=("ar_geometric","ar_adamw","block_geometric","block_adamw")
-OPTIONAL_ARMS=("ar_federated","block_federated","ar_adaptive","block_adaptive","ar_process_federated","block_process_federated","ar_adaptive_paired","block_adaptive_paired")
+OPTIONAL_ARMS=("ar_federated","block_federated","ar_adaptive","block_adaptive","ar_process_federated","block_process_federated","ar_adaptive_paired","block_adaptive_paired","ar_adaptive_cached","block_adaptive_cached")
 
 def prepare(a):
     """Rebind an explicitly prepared old-source warm spec, not an old run.
@@ -128,6 +128,12 @@ def advance(a):
     dev=np.load((a.spec.parent/s["dev_ids"]["path"]).resolve(),mmap_mode="r",allow_pickle=False)
     n=(len(dev)+a.eval_rows-1)//a.eval_rows
     require(n>0,"empty development")
+    pair_n=0
+    if "paired_training" in s:
+        p=(a.spec.resolve().parent/s["paired_training"]["path"]).resolve(strict=True)
+        require(sha(p)==s["paired_training"]["sha256"],"paired corpus bytes")
+        pair_n=sum(q["split"]=="development" for q in strict_json(p.read_bytes())["cases"])
+        require(pair_n>0,"empty paired development")
     reg=dict(schema="x369.geometric-campaign.v1",spec_sha256=sha(a.spec),
         source_head=s["source_head"],arms=list(selected),schedule=schedule,milestones=milestones,
         prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,eval_rows=a.eval_rows,workers=a.workers,
@@ -153,6 +159,15 @@ def advance(a):
             require(q["complete"] is True and q["identity"]["step"]==step and
                 q["identity"]["objective"]==kind and q["identity"]["ids_sha256"]==s["dev_ids"]["sha256"],
                 "evaluation identity")
+        if pair_n:
+            out=a.output/arm/f"paired_dev_{step:06d}.json"
+            for _ in range(pair_n):
+                if out.exists():break
+                invoke(a,arm,"paired_eval")
+            require(out.exists(),"complete matched paired development")
+            q=strict_json(out.read_bytes())
+            require(q["complete"] is True and q["identity"]["step"]==step and
+                q["identity"]["manifest_sha256"]==s["paired_training"]["sha256"],"paired development identity")
     with run_lock(a.output.resolve()):
         a.output.mkdir(parents=True,exist_ok=True);mp=a.output/"campaign.json"
         if mp.exists():require(strict_json(mp.read_bytes())==reg,"campaign changed")

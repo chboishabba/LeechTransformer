@@ -10,7 +10,7 @@ from torch.nn import functional as F
 from models.paired_intervention_geometry_loss import paired_training_objective,ACTION_LABELS
 from scripts.x369_corpus_admission import require,strict_json,digest
 from scripts.x369_geometric_learning import forward,kwargs
-from scripts.x369_adaptive_forward import adaptive_step
+from scripts.x369_adaptive_forward import adaptive_step,adaptive_parameter
 
 def admit_pair_data(spec,base,model):
     cfg=spec.get("paired_training")
@@ -77,7 +77,8 @@ def paired_value(model,case,geometry_weight):
 @torch.no_grad()
 def paired_step(model,problem,data,visit,sigma):
     # Absolute visit chooses one reviewed case and parameter family.
-    cases=data["rows"]["train"];case=cases[visit%len(cases)];cfg=data["config"]
+    cases=data["rows"]["train"];_,_,cycle,families=adaptive_parameter(model,visit)
+    case=cases[(cycle+visit%families)%len(cases)];cfg=data["config"]
     def objective():
         base,ce,n=forward(model,problem)
         value,details=paired_value(model,case,cfg["geometry_weight"])
