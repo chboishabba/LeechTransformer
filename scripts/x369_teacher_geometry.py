@@ -1,0 +1,170 @@
+"""Frozen teacher targets for the original LeechGPT learner.
+
+Original Leech-LILA: Anatolii Kornienko (10.5281/zenodo.18784424).
+DASHI extension. Orthogonal Procrustes and relational distillation are
+prior art; Stanford Hazy Research, Plato's Key (2026-11-25), motivates
+functional cross-model transport. This is not their hidden-key protocol.
+No teacher execution or model download inside the student optimizer.
+"""
+from dataclasses import dataclass
+import math
+import torch
+from torch.nn import functional as F
+from scripts.audit_x369_ordered_signed_task import gram as gram369
+
+
+def _matrix(x):
+    if x.ndim != 2 or min(x.shape) < 1 or not x.is_floating_point():
+        raise ValueError("nonempty floating [matched anchors,features]")
+    if not bool(torch.isfinite(x).all()):
+        raise ValueError("nonfinite anchor")
+    return x
+
+
+def _paired(x, y):
+    _matrix(x); _matrix(y)
+    if x.shape[0] != y.shape[0] or x.device != y.device or x.dtype != y.dtype:
+        raise ValueError("matched anchors/device/precision required")
+
+
+def gram_readout(x):
+    """Same six polynomial coordinates as existing exact 369 task."""
+    if x.shape[-1] % 3:
+        raise ValueError("complete triads required")
+    d = x.reshape(*x.shape[:-1], -1, 3).unbind(-1)
+    return torch.stack(gram369(d), dim=-1)
+
+
+def relational_loss(student, teacher):
+    """Rotation-invariant sample relations, including unequal widths.
+    Local anchor batches only; not a global Gram materialization.
+    """
+    _paired(student, teacher)
+    s = F.normalize(student, dim=-1)
+    t = F.normalize(teacher.detach(), dim=-1)
+    return F.mse_loss(s @ s.T, t @ t.T)
+
+
+@dataclass(frozen=True)
+class Chart:
+    mean: torch.Tensor
+    basis: torch.Tensor
+
+    def encode(self, x):
+        return (x - self.mean) @ self.basis
+
+    def decode(self, z):
+        return z @ self.basis.T + self.mean
+
+
+@torch.no_grad()
+def fit_charts(teacher, student, rank):
+    """Train anchors ONLY. Shared rank, independent PCA, then Procrustes.
+    Caller owns split admission; not permitted to fit on evaluation rows.
+    """
+    _paired(teacher, student)
+    if type(rank) is not int or not 1 <= rank <= min(
+            teacher.shape[0]-1, teacher.shape[1], student.shape[1]):
+        raise ValueError("shared centered rank")
+    def pca(x):
+        m = x.mean(0)
+        _, _, vh = torch.linalg.svd(x-m, full_matrices=False)
+        return Chart(m, vh[:rank].T.contiguous())
+    t, s = pca(teacher), pca(student)
+    u, _, vh = torch.linalg.svd(t.encode(teacher).T @ s.encode(student),
+                               full_matrices=False)
+    # Rotate the teacher basis so its coordinates agree with student.
+    return Chart(t.mean, t.basis @ (u @ vh)), s
+
+
+def split(chart, x):
+    z = chart.encode(x)
+    residual = x-chart.decode(z)
+    return z, residual
+
+
+def transport(source, target, x):
+    return target.decode(source.encode(x))
+
+
+def cycle_defect(a, b, c, x):
+    return transport(b,c,transport(a,b,x))-transport(a,c,x)
+
+
+def chart_loss(student, teacher, teacher_chart, student_chart):
+    _paired(student, teacher)
+    z, _ = split(student_chart, student)
+    ref, _ = split(teacher_chart, teacher.detach())
+    return F.mse_loss(z, ref)
+
+
+def structured_triads_loss(student, teacher):
+    """Matched chart coordinates only; Gram cannot observe global sign."""
+    _paired(student, teacher)
+    if student.shape != teacher.shape:
+        raise ValueError("same structured chart required")
+    return F.mse_loss(gram_readout(student), gram_readout(teacher.detach()))
+
+
+def topk_bucket_loss(logits, ids, probs, other, temperature=1.):
+    """KL over named common-vocabulary tokens plus one complement bucket.
+    NOT exact full-vocabulary KL. No renormalization of top-k alone.
+    Caller must prove identical tokenizer and token order first.
+    """
+    if not math.isfinite(temperature) or temperature <= 0:
+        raise ValueError("positive temperature")
+    _matrix(logits)
+    if ids.ndim != 2 or ids.dtype != torch.long or ids.shape != probs.shape or ids.shape[0] != logits.shape[0] or other.shape != logits.shape[:1] or not 0 < ids.shape[1] < logits.shape[1]:
+        raise ValueError("topk layout")
+    if any(v.device != logits.device for v in (ids,probs,other)):
+        raise ValueError("same device")
+    if not bool(((ids >= 0)&(ids < logits.shape[1])).all()):
+        raise ValueError("token range")
+    ordered=ids.sort(-1).values
+    if bool((ordered[:,1:] == ordered[:,:-1]).any()):
+        raise ValueError("duplicate token")
+    p = torch.cat((probs.detach(),other.detach()[:,None]),-1)
+    if not bool(torch.isfinite(p).all() and (p >= 0).all()) or not torch.allclose(p.sum(-1),torch.ones_like(other),atol=1e-5,rtol=1e-5):
+        raise ValueError("probability mass")
+    l = logits.float()/temperature
+    logz = l.logsumexp(-1,keepdim=True)
+    selected = l.gather(-1,ids)-logz
+    excluded = l.scatter(-1,ids,float("-inf"))
+    tail = excluded.logsumexp(-1,keepdim=True)-logz
+    logq = torch.cat((selected,tail),-1)
+    return temperature**2 * (torch.xlogy(p,p)-p*logq).sum(-1).mean()
+
+
+def student_objective(model, inputs, targets, anchors, teacher_hidden,
+                      *, geometry_weight=1., teacher_chart=None,
+                      student_chart=None, chart_weight=0.,
+                      soft=None, soft_weight=0., forward_kwargs=None):
+    """Actual original model forward; differentiable student loss.
+    anchors: [N,2] admitted batch/position coordinates paired to teacher.
+    Teacher targets must be pre-extracted on the exact same causal prefix,
+    aligned by text boundary, not by unrelated tokenizer token indices.
+    Does not mutate model, optimizer, sampler, or registered run identity.
+    """
+    if anchors.ndim != 2 or anchors.shape[1] != 2 or anchors.dtype != torch.long or not len(anchors):
+        raise ValueError("anchor indices")
+    if inputs.ndim != 2 or anchors.device != inputs.device or not bool(((anchors>=0)&(anchors<anchors.new_tensor(inputs.shape))).all()):
+        raise ValueError("anchor range/device")
+    if any(not math.isfinite(w) or w<0 for w in (geometry_weight,chart_weight,soft_weight)):
+        raise ValueError("nonnegative finite weights")
+    logits, hidden, base, _ = model(inputs, targets=targets, **(forward_kwargs or {}))
+    if base is None or hidden.ndim!=3:
+        raise ValueError("original LeechGPT output")
+    rows=hidden[anchors[:,0],anchors[:,1]]
+    rel=relational_loss(rows,teacher_hidden)
+    total=base+geometry_weight*rel
+    if chart_weight:
+        if teacher_chart is None or student_chart is None:
+            raise ValueError("frozen fit charts required")
+        total=total+chart_weight*chart_loss(rows,teacher_hidden,teacher_chart,student_chart)
+    if soft_weight:
+        if soft is None:
+            raise ValueError("common-tokenizer target required")
+        total=total+soft_weight*topk_bucket_loss(logits[anchors[:,0],anchors[:,1]],*soft)
+    if not bool(torch.isfinite(total)):
+        raise FloatingPointError("nonfinite student distillation")
+    return total, {"base":base.detach(),"relational":rel.detach()}
