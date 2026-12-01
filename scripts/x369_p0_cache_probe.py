@@ -6,7 +6,7 @@ choices differ, the existing full-prefix path remains authoritative.
 """
 import argparse,json,time,math
 from pathlib import Path
-from models.x369_fibre_attention import length as attention_length,state_bytes
+from models.x369_fibre_attention import length as attention_length,state_bytes,rollover
 if __package__:
     from .x369_p0_pinned_eval import owners,context
 else:
@@ -76,7 +76,7 @@ def generate(model,context_ids,budget,eos,kwargs,device,cached):
     return dict(ids=ids,stop=stop,min_observed_top1_margin=min_margin,
                 cache_equivalence_certified=False)
 
-def stream_language_value(model,problem,window,retain_history=True):
+def stream_language_value(model,problem,window,retain_history=True,retain_attention=False):
     """Teacher-forced original AR source under explicit segmented policy.
     Every token target counted once, including the cross-segment target
     from the last position before reset. No hidden-state detachment claim
@@ -90,11 +90,15 @@ def stream_language_value(model,problem,window,retain_history=True):
         or type(window) is not int or not 1<=window<=model.cfg.block_size
         or type(retain_history) is not bool or model.cfg.moe_experts<2):
         raise ValueError("segmented AR objective")
-    h=None;vs=[];cs=[];ns=[]
+    if retain_attention and model.cfg.attention_mode!="moment369":raise ValueError("only moment state spans attention segments")
+    h=None;attention=None;vs=[];cs=[];ns=[]
     with torch.no_grad():
         for begin in range(0,x.shape[1],window):
             z=x[:,begin:begin+window].contiguous();target=y[:,begin:begin+window].contiguous()
-            q=model(z,return_expert_histories=True,past_expert_histories=h if retain_history else None,**kwargs(model))
+            prior=h if retain_history else (None if attention is None else [torch.zeros_like(v) for v in h])
+            q=model(z,return_expert_histories=True,past_expert_histories=prior,
+                use_cache=retain_attention,past_key_values=attention,**kwargs(model))
+            if retain_attention:attention=[rollover(v) for v in q[3]]
             h=q[4]
             if len(h)!=len(model.blocks) or any(a is None or not bool(torch.isfinite(a).all()) for a in h):
                 raise ValueError("invalid segmented recurrent state")
@@ -104,7 +108,7 @@ def stream_language_value(model,problem,window,retain_history=True):
     if n!=y.numel():raise ValueError("segmented target coverage")
     return sum(vs)/n,sum(cs)/n,n
 
-def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_history=True,archive=None,observer=None):
+def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_history=True,archive=None,observer=None,retain_attention=False):
     """Actual native recurrent continuation with explicitly segmented KV.
     A segment restart resets absolute positional embedding and attention
     KV, but may retain ALL expert histories. This is a declared new
@@ -118,6 +122,7 @@ def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_his
         or model.cfg.moe_experts<2 or type(retain_history) is not bool
         or any(type(v) is not int or not 0<=v<model.cfg.vocab_size for v in context_ids)):
         raise ValueError("stream scope")
+    if retain_attention and model.cfg.attention_mode!="moment369":raise ValueError("only recurrent moments may span segments")
     if archive is not None and model.cfg.attention_mode!="kv":raise ValueError("KV1 archive requires KV source")
     peak_attention_bytes=0
     kv=hist=None;position=clock=0;resets=[];chunks=[];out=None;generated=[];stop="budget";segment_tokens=[];segment_chunks=[]
@@ -140,8 +145,8 @@ def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_his
         if position!=window:raise ValueError("premature rollover")
         if archive is not None:archive.capture(kv,hist,out[0][:,-1],clock,segment_tokens,segment_chunks)
         segment_tokens.clear();segment_chunks.clear()
-        resets.append(clock);kv=None;position=0
-        if not retain_history:hist=None
+        resets.append(clock);kv=[rollover(v) for v in kv] if retain_attention else None;position=0
+        if not retain_history:hist=[torch.zeros_like(v) for v in hist] if retain_attention else None
     with torch.inference_mode():
         for begin in range(0,len(context_ids),window):
             if position==window:reopen_segment()
@@ -162,6 +167,8 @@ def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_his
         final_segment_position=position,retained_recurrent_history=retain_history,
         full_context_equivalence_claimed=False,unbounded_attention_claimed=False,
         attention_mode=model.cfg.attention_mode,peak_logical_attention_state_bytes=peak_attention_bytes,
+        retained_attention_moments=retain_attention,
+        moment_history_tokens=None if model.cfg.attention_mode!="moment369" else [v.total for v in kv],
         kv_archive=None if archive is None else archive.summary())
 
 def compare(full,cached):

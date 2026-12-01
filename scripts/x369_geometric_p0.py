@@ -327,7 +327,7 @@ def main_run(a):
                 elif mode=="stream":
                     from scripts.x369_p0_cache_probe import stream_language_value
                     def stream_objective():
-                        return stream_language_value(model,pr,stream_window,True)+(dict(window=stream_window,retained_history=True),)
+                        return stream_language_value(model,pr,stream_window,True,model.cfg.attention_mode=="moment369")+(dict(window=stream_window,retained_history=True,retained_attention=model.cfg.attention_mode=="moment369"),)
                     q=adaptive_step(model,pr,index,a.sigma,objective=stream_objective)
                     q.update(segmented_training=True,model_forward_calls=q["full_source_calls"]*((pr[0].shape[1]+stream_window-1)//stream_window))
                 else:q=adaptive_step(model,pr,index,a.sigma)
@@ -400,7 +400,7 @@ def main_run(a):
         from scripts.x369_p0_cache_probe import stream_language_value
         require(stream_window is not None,"explicit stream development policy")
         identity=dict(step=step,model_sha256=model_digest(model),registration_sha256=file_sha256(mp),
-            ids_sha256=s["dev_ids"]["sha256"],window=stream_window)
+            ids_sha256=s["dev_ids"]["sha256"],window=stream_window,attention_mode=model.cfg.attention_mode)
         root=d/f"stream_dev_shards_{step:06d}";root.mkdir(exist_ok=True)
         parts=[];executed=False
         for i in range(len(dev)):
@@ -413,11 +413,18 @@ def main_run(a):
                 w,reset,m=stream_language_value(model,pr,stream_window,False)
                 require(n==m and n>0 and all(bool(torch.isfinite(k)) for k in (v,w,keep,reset)),"stream dev target parity")
                 require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
-                exclusive_json(out,dict(identity=identity,index=i,target_tokens=n,retained_ce=float(keep),reset_ce=float(reset)))
+                extra={}
+                if model.cfg.attention_mode=="moment369":
+                    for key,retain_h in (("moment_retained_ce",True),("moment_only_ce",False)):
+                        v,ce,count=stream_language_value(model,pr,stream_window,retain_h,True)
+                        require(count==n and bool(torch.isfinite(v)) and bool(torch.isfinite(ce)),"moment dev target parity")
+                        extra[key]=float(ce)
+                exclusive_json(out,dict(identity=identity,index=i,target_tokens=n,retained_ce=float(keep),reset_ce=float(reset),**extra))
                 executed=True
             row=strict_json(out.read_bytes())
             require(row["identity"]==identity and row["index"]==i and row["target_tokens"]==dev.shape[1]-1
                 and all(math.isfinite(row[k]) for k in ("retained_ce","reset_ce")),"stream dev shard")
+            if model.cfg.attention_mode=="moment369":require(all(math.isfinite(row[k]) for k in ("moment_retained_ce","moment_only_ce")),"moment dev shard")
             parts.append(row)
         complete=len(parts)==len(dev);q=dict(identity=identity,complete=complete,rows_done=len(parts),rows_total=len(dev))
         if complete:
@@ -426,6 +433,10 @@ def main_run(a):
             z=math.fsum(v["target_tokens"]*v["reset_ce"] for v in parts)/n
             q.update(target_tokens=n,retained_ce=k,reset_ce=z,retained_perplexity=math.exp(k),reset_perplexity=math.exp(z),
                 same_teacher_forced_targets=True,release_admitted=False)
+            if model.cfg.attention_mode=="moment369":
+                for key in ("moment_retained_ce","moment_only_ce"):
+                    q[key]=math.fsum(v["target_tokens"]*v[key] for v in parts)/n
+                    q[key.replace("_ce","_perplexity")]=math.exp(q[key])
             out=d/f"stream_dev_{step:06d}.json"
             if out.exists():require(strict_json(out.read_bytes())==q,"stream eval changed")
             else:exclusive_json(out,q)
@@ -521,11 +532,11 @@ def main_run(a):
         print(json.dumps(dict(fit_sha256=fit.digest,bytes=len(fit.packet),scope=scope,rows=fit.meta["rows"],
             segments=fit.meta["segments"],fit_seconds=fit.meta["fit_seconds"],release_admitted=False)))
     elif a.action=="generate":
-        streaming=a.decode in ("stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe")
+        streaming=a.decode in ("stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe")
         require(a.prompt is not None and 0<a.max_tokens and (streaming or a.max_tokens<model.cfg.block_size),"generation budget")
         require(not streaming or (a.objective=="ar" and a.max_tokens<=4096),"bounded AR streaming policy")
         if streaming:
-            require(model.cfg.attention_mode=="kv" or a.decode in ("stream","stream_reset","stream_probe"),"KV-specific diagnostic requires original KV mode")
+            require(model.cfg.attention_mode=="kv" or a.decode in ("stream","stream_reset","stream_probe","stream_moment","stream_moment_probe"),"KV-specific diagnostic requires original KV mode")
             from scripts.x369_p0_cache_probe import stream_generate
             ids=list(tok.encode(a.prompt)) or [tok.bos_id()]
             window=model.cfg.block_size if a.stream_window is None else a.stream_window
@@ -540,12 +551,18 @@ def main_run(a):
                 authority=dict(source_revision=source_revision(model),registration_sha256=file_sha256(mp),
                     step=step,window=window,retain_history=True,train_ids_sha256=s["train_ids"]["sha256"])
                 archive=SegmentArchive(a.kv_archive.resolve(),authority,len(model.blocks),a.kv_anchor_every,fit)
-            def run_stream(retain):
+            require(a.decode not in ("stream_moment","stream_moment_probe") or model.cfg.attention_mode=="moment369","moment stream requires moment learner")
+            def run_stream(retain,retain_attention=False):
                 torch.cuda.synchronize();tic=time.perf_counter()
-                v=stream_generate(model,ids,a.max_tokens,tok.eos_id(),kwargs(model),"cuda:0",window,retain,archive=archive)
+                v=stream_generate(model,ids,a.max_tokens,tok.eos_id(),kwargs(model),"cuda:0",window,retain,archive=archive,retain_attention=retain_attention)
                 torch.cuda.synchronize();secs=time.perf_counter()-tic
                 return dict(v,text=tok.decode(v["ids"]),seconds=secs,tokens_per_second=len(v["ids"])/max(secs,1e-12))
-            if a.decode=="stream_slab_probe":
+            if a.decode=="stream_moment_probe":
+                keep=run_stream(True,True);reset=run_stream(True,False)
+                q=dict(retained=keep,reset=reset,same_generated_ids=keep["ids"]==reset["ids"],
+                    matched_policy_except_attention_moment_reset=True,timing_order_controlled=False)
+            elif a.decode=="stream_moment":q=run_stream(True,True)
+            elif a.decode=="stream_slab_probe":
                 from scripts.x369_native_kv_slab import probe_stream
                 q=probe_stream(model,ids,a.max_tokens,tok.eos_id(),kwargs(model),"cuda:0",window)
                 q["text"]=tok.decode(q["selected"]["ids"])
@@ -612,7 +629,7 @@ def main():
     p.add_argument("--eval-rows",type=int,default=4)
     p.add_argument("--eval-objective",choices=("ar","block"))
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=8)
-    p.add_argument("--decode",choices=("full","cached","probe","stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe"),default="full")
+    p.add_argument("--decode",choices=("full","cached","probe","stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe"),default="full")
     p.add_argument("--stream-window",type=int)
     p.add_argument("--kv-archive",type=Path);p.add_argument("--kv-anchor-every",type=int,default=4)
     p.add_argument("--kv-fit",type=Path);p.add_argument("--kv-fit-sha256");p.add_argument("--kv-fit-rows",type=int,default=2)

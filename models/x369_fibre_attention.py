@@ -17,9 +17,15 @@ class FibreState:
 
 @dataclass(frozen=True)
 class MomentState:
-    mass: torch.Tensor       # [B,H,F]
-    mixed: torch.Tensor      # [B,H,F,head_dim]
-    length: int
+    mass: torch.Tensor       # [B,H,F], normalized by total count
+    mixed: torch.Tensor      # [B,H,F,head_dim], normalized by total count
+    length: int              # position within current segment
+    total: int               # independent historical count
+
+def rollover(state):
+    if not isinstance(state,MomentState) or state.total<state.length:
+        raise ValueError("moment rollover")
+    return MomentState(state.mass,state.mixed,0,state.total)
 
 def length(state):
     if state is None:return 0
@@ -100,6 +106,8 @@ def moment(module,x,past,use_cache,mask):
     n=length(past)
     allowed=visible_mask(module,T,n,mask,x.device)
     if n and not bool(allowed[:,:n].all()):raise ValueError("moment state cannot reopen masked historical subset")
+    if past is not None and mask is not None and past.total!=n:
+        raise ValueError("explicit mask cannot address cross-segment aggregate")
     q,k,v=module.qkv(x).reshape(B,T,3,H,d).permute(2,0,3,1,4).unbind(0)
     R=module.W_leech[:24,:24]
     def rotate(z):return (z.reshape(B,H,T,-1,24)@R).reshape(B,H,T,d)
@@ -108,15 +116,23 @@ def moment(module,x,past,use_cache,mask):
     # not a materialized historical attention matrix.
     weights=(Q@K.transpose(-2,-1)).masked_fill(~allowed[:,n:],0.)
     num=weights@V;den=weights.sum(-1,keepdim=True)
+    total=0 if past is None else past.total
     if past is not None:
-        num=num+Q@past.mixed
-        den=den+(Q@past.mass.unsqueeze(-1))
+        if total<n or total<1:raise ValueError("moment clock")
+        # Common normalization cancels in the quotient. Scale by total
+        # plus local chunk length, NOT segment position, to avoid growing
+        # sums. Finite precision can still lose very small increments.
+        w=total/(total+T);local=1./(total+T)
+        num=num*local+w*(Q@past.mixed)
+        den=den*local+w*(Q@past.mass.unsqueeze(-1))
     y=(num/den.clamp_min(torch.finfo(den.dtype).tiny)).to(x.dtype)
     present=None
     if use_cache:
-        mass=K.sum(-2);mixed=K.transpose(-2,-1)@V
-        if past is not None:mass=mass+past.mass;mixed=mixed+past.mixed
-        present=MomentState(mass,mixed,n+T)
+        mass=K.mean(-2);mixed=(K.transpose(-2,-1)@V)/T
+        if past is not None:
+            w=total/(total+T);local=T/(total+T)
+            mass=local*mass+w*past.mass;mixed=local*mixed+w*past.mixed
+        present=MomentState(mass,mixed,n+T,total+T)
     return projected_output(module,y),present
 
 def attention_mode(model,mode):

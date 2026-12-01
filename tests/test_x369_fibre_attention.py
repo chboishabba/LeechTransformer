@@ -36,3 +36,20 @@ class FibreAttention(unittest.TestCase):
         self.assertEqual(length(p),3)
         mask[:,0]=False
         with self.assertRaises(ValueError):a(x[:,3:],past_kv=p,use_cache=True,attention_mask=mask)
+
+
+    def test_moment_independent_clock_and_cross_segment(self):
+        from models.x369_fibre_attention import rollover
+        a=LeechAttention(LeechConfig(vocab_size=16,d_model=48,n_heads=2,n_layers=1,block_size=8,dropout=0.,attention_mode="moment369")).eval()
+        x=torch.randn(1,6,48)
+        _,p=a(x[:,:3],use_cache=True)
+        rolled=rollover(p)
+        self.assertEqual(length(rolled),0)
+        self.assertEqual(rolled.total,3)
+        y,z=a(x[:,3:],past_kv=rolled,use_cache=True)
+        self.assertEqual(length(z),3)
+        self.assertEqual(z.total,6)
+        self.assertEqual(state_bytes(z),state_bytes(p))
+        torch.testing.assert_close(y,a(x)[0][:,3:],atol=2e-6,rtol=2e-5)
+        self.assertIs(rolled.mass,p.mass)
+        self.assertIs(rolled.mixed,p.mixed)

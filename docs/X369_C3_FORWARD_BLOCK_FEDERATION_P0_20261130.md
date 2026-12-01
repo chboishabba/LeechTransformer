@@ -1766,3 +1766,22 @@ Next: actual rank/baseline fit and signed residual contraction,
 matched native quality/cost and original-source diagnostics.
 Attribution original Kornienko, DeepSeek MLA absorption,
 Katharopoulos recurrent kernel attention, DASHI signed/369 geometry.
+
+
+### Cross-segment moment recurrence
+Separate segment position from logical historical count. Moment
+state holds normalized mass/mixed averages and independent total;
+query numerator/denominator use common normalization, exact
+real recurrence, avoids unbounded sums but finite precision can
+still lose tiny increments. Rollover resets positional index
+without clearing moments. stream_moment / stream_moment_probe
+explicitly retain active attention across segment boundaries
+while retaining expert history; original stream reset remains
+control. Segmented AR auxiliary training for adaptive_moment
+now actually carries both moment state and expert history.
+Same-target development reports four policies: reset both,
+retain expert only, retain moments only, retain both. No
+unlimited full-softmax equivalence, no arbitrary historical
+subset mask support, no learned long-context quality claim.
+Tests written for independent clock and exact-real moment
+rollover with fixed input activations. User runs native acceptance.
