@@ -42,7 +42,16 @@ def score_rows(rows):
     donor_known=[r for r in rows if any(correct(x,r["target"]) for x in r["donor_baselines"])]
     # Not Stanford dark memory: recipient missed one ordinary prompt.
     recipient_missed=[r for r in donor_known if not correct(r["recipient_donor_baseline"],r["target"])]
-    return dict(all=summarize(rows),all_known=summarize(eligible),
+    bank_result=None
+    if any(r.get("bank") for r in rows):
+        from scripts.x369_plato_bounds import finite_key_ceiling
+        labels=[(b["index"],b["kind"]) for b in rows[0]["bank"]]
+        if not labels or len(set(labels))!=len(labels) or any([(b["index"],b["kind"]) for b in r["bank"]]!=labels for r in rows):
+            raise ValueError("same finite bank required on all demands")
+        table=torch.tensor([[correct(b["text"],r["target"]) for b in r["bank"]] for r in rows],dtype=torch.bool)
+        bank_result=finite_key_ceiling(table)
+        bank_result["labels"]=labels
+    return dict(finite_bank=bank_result,all=summarize(rows),all_known=summarize(eligible),
                 recipient_single_prompt_missed=summarize(recipient_missed),
                 metric="nfkc_casefold_answer_prefix",original_dark_memory_screen=False)
 
