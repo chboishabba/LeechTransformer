@@ -137,6 +137,12 @@ def admission(s,base):
         if k=="config" and v is None:continue
         p[k]=(base/v["path"]).resolve(strict=True)
         require(file_sha256(p[k])==v["sha256"],"input identity "+k)
+    if "plato_keys" in s:
+        v=s["plato_keys"]
+        require(s["initialization"]=="warm" and math.isfinite(v["weight"]) and v["weight"]>0,
+                "persistent transfer requires warm recipient and positive objective weight")
+        p["plato_keys"]=(base/v["path"]).resolve(strict=True)
+        require(file_sha256(p["plato_keys"])==v["sha256"],"train key packet identity")
     require(s["train_ids"]["sha256"]!=s["dev_ids"]["sha256"],"same training and development bytes")
     return p
 
@@ -234,6 +240,21 @@ def run(a):
     require(str(gpu["architecture"]).startswith("gfx803"),"native device")
     donor=load_model(p["teacher"],p.get("config"));model,mode=initialise(donor,s);del donor
     tr,dev,tok=validate_data(model,p,s)
+    key_objective=None
+    if "plato_keys" in p:
+        from scripts.x369_plato_persistent import KeyObjective
+        packet=torch.load(p["plato_keys"],map_location="cpu",weights_only=True)
+        source=packet["recipient_source"]
+        require(source["kind"]=="lila" and source["mode"]==s["mode"]
+            and source["checkpoint"]["sha256"]==s["teacher"]["sha256"]
+            and source["tokenizer"]["sha256"]==s["tokenizer"]["sha256"]
+            and (source.get("config") or {}).get("sha256")==(s.get("config") or {}).get("sha256"),
+            "key recipient source identity")
+        layer=packet["recipient_layer"]
+        require(type(layer) is int and 0<=layer<len(model.blocks),"key layer")
+        key_objective=KeyObjective(packet,tr,model.blocks[layer],s["plato_keys"]["weight"])
+        require(all(v["key"].shape==(model.cfg.d_model,) for v in packet["records"]),"key width")
+        del packet
     trainable=[n for n,v in model.named_parameters() if v.requires_grad]
     a.batch=s["batch"];a.steps=s["steps"];a.save_every=s["chunk_steps"];a.seed=s["seed"]
     a.learning_rate=s["learning_rate"];a.grad_clip=s["grad_clip"]
@@ -245,6 +266,9 @@ def run(a):
         artifact_role="P0 active geometric LeechGPT; no quality promotion",
         objective="original next-token CE + explicit resonance loss",
         optimizer_policy="reset on first step; restore thereafter",heldout_selection=False)
+    if key_objective is not None:
+        a.run_settings.update(objective="original objective + transported same-prefix keys",
+                              key_coverage=key_objective.coverage)
     kwargs=mode["forward_kwargs"];d=a.output.resolve();a.output_dir=d/"training"
     if a.action=="preflight":
         model.to("cuda:0").eval()
@@ -290,11 +314,12 @@ def run(a):
         a.stop_after=next(t for t in schedule(s) if t>step)
         frozen_before=partition_digest(model,"frozen");moe_before=partition_digest(model,"moe")
         result=train(model,tr,a,optimizer=opt,previous=previous,device="cuda:0",
-             forward_kwargs=kwargs,gradient_policy=gradient_policy,
+             forward_kwargs=kwargs,gradient_policy=gradient_policy,objective=key_objective,
              progress=lambda v:print(json.dumps(dict(step=v["step"],target=a.steps,
                 ce=v["train_loss_nats"],perplexity=math.exp(v["train_loss_nats"]),
                 tokens_per_second=v["train_tokens_per_second"],peak_bytes=v["gpu_peak_allocated_bytes"],
-                active_gradients=v["gradient_coverage"]["nonzero_moe_total"])),flush=True))
+                active_gradients=v["gradient_coverage"]["nonzero_moe_total"],
+                teacher_geometry=v.get("teacher_geometry"))),flush=True))
         require(source_identity(ROOT,s["source_head"])==src and admission(s,a.spec.resolve().parent)==p
                 and mode_contract(model,s["mode"])==mode,"source/execution changed")
         frozen_after=partition_digest(model,"frozen");moe_after=partition_digest(model,"moe")
