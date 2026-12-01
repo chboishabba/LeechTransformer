@@ -196,8 +196,11 @@ def main_run(a):
         require(len(saved["trace"])==step and all(v["step"]==i+1 and v["row_indices"]==deterministic_indices(len(tr),s["batch"],i+1,s["seed"])
                 for i,v in enumerate(saved["trace"])),"resume sampler")
         if parent_saved is not None:require(saved["trace"][:start]==parent_saved["trace"],"parent trace changed")
-    if a.action=="federation":
-        from scripts.x369_local_geometric_federation import compare
+    if a.action in ("federation","federation_process"):
+        if a.action=="federation_process":
+            from scripts.x369_process_geometric_federation import compare_process as compare
+        else:
+            from scripts.x369_local_geometric_federation import compare
         require(2<=a.workers<=model.cfg.moe_experts,"worker count")
         groups=[list(range(i,model.cfg.moe_experts,a.workers)) for i in range(a.workers)]
         ids=torch.as_tensor(dev[:1,:min(8,dev.shape[1])].copy(),dtype=torch.long)
@@ -207,7 +210,7 @@ def main_run(a):
                 attention_mask=attn.cuda(),denoise_mask=mask.cuda(),refinement_prefix=prefix,**kwargs(model))
         else:result=compare(model,ids,groups,"cuda:0",**kwargs(model))
         result.update(step=step,registration_sha256=file_sha256(mp),release_admitted=False)
-        exclusive_json(d/f"federation_{step:06d}_{a.workers}.json",result)
+        exclusive_json(d/f"{a.action}_{step:06d}_{a.workers}.json",result)
         print(json.dumps(result,allow_nan=False));return
     parts=None
     if a.action=="train" and a.method=="federated":
@@ -362,7 +365,7 @@ def main_run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("train","eval","generate","status","federation"))
+    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")

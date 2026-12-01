@@ -1265,3 +1265,24 @@ and full-source replay, strict fit improvement or restore. Untied
 head required. Explicit signed-residual lane schedule slot 5;
 no backwards or universal gradient claim. Existing source-pinned
 runs immutable; separate warm registration. Source tests unrun.
+
+
+## Dec 1 — independent-process source square
+Reuse PR4 FAS1/JQ1/FXW1 and original selected executor, not a new wire
+codec. New federation_process action: one spawned owner process across
+all layers, CPU snapshot partitioned by existing Partition, FP32 exact
+wire and unique per-owner authenticated sequences, model/owner digest,
+layer/expert/batch and full incoming source history commitment.
+The selected per-expert batch is preserved, source applies original
+ordered reduction and retains inactive histories. Each actual visited
+step is compared byte-for-byte to original source output, ALL histories,
+ordered IDs/signs/weights; full logits/hidden/histories and cached
+block revision traces also compared. Source step is admitted only
+after all selected replies and replay; on failure abandon session,
+no partial returned history. Worker advances session on reply and
+does not own mutable histories. This is frozen inference/diagnostic,
+not durable exactly-once, remote optimizer, WAN or speed claim.
+Existing immutable training checkpoints remain source authority.
+CPU source fixture and native action unrun. Source process + workers
+co-resident, duplicated reference, no production memory claim.
+Run new registered head with same args and action federation_process.
