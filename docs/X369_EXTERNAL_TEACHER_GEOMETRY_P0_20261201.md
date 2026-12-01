@@ -615,3 +615,96 @@ test 55314422e11055bdc24ebbf85808c62bcaaf013f.
 Synthetic scoring and tensor-state erasure only; no external checkpoint,
 full harness, native GPU or kernel run. Preserve Kornienko, upstream
 benchmark and research attribution and JMD/DASHI distinctions.
+
+
+## 2 December — DSpine optional generation donor; not new core learner
+Original source: Haohui Zhang, Keyu Chen, Haocheng Sun, Weibo Gu, Ruizhi
+Qiao, Xing Sun, Bo Jiang, Draft in Parallel, Condition Through Depth:
+Adjacent Causal Injection for Speculative Decoding, arXiv:2609.36173v2,
+10 Oct 2026 (https://arxiv.org/abs/2609.36173), official project
+https://dspine-project.github.io/ and implementation
+https://github.com/Tencent/DSpine. Later project credits include Bo Ke,
+Zhan Yin, Jianfeng He, Yinsong Liu. Attribute original paper and later
+implementation separately. Original speculative decoding prior art:
+Leviathan/Kalman/Matias and Chen et al. (2023), parallel DFlash donor.
+Original Leech-LILA Kornienko, JMD independent architecture, DASHI
+extensions remain distinct. Abstract, official project and indexed
+source section 4/4.1 recovered; full PDF and exact remaining equations
+could not be fetched. No upstream code copied or full paper reproduced.
+
+Paper donor: shallow predicted features in target output embedding
+space, gated adjacent predecessor writes at each draft layer, final
+predecessor-token embedding substitution and K-by-K transition cache,
+layerwise cosine supervision. Reported 3.77 -> 4.82 mean acceptance
+length and +23.3% SGLang throughput on Qwen3-8B vs DFlash. Not a LILA
+speed/quality measurement; do not multiply with unrelated results.
+Later model card uses a different training corpus/checkpoint and scores.
+
+Reopened actual x369_geometric_learning.refine, committed_prefix,
+candidate_logits, original LeechBlock and existing block roadmap.
+Existing absorbing mask refinement already supports same-model
+parallel candidate rollout from immutable prefix, independent expert
+history branches. Native DSpine-inspired opt-in AdjacentWrite uses a
+low-rank learned feature chart, independent simultaneous predecessor
+writes, zero gain at init, fixed external output-embedding supervision.
+No mandatory layers or second model; no claiming exact original gate.
+Use only provisional draft branch. Full-prefix hook path currently
+uncached; hooks removed before ordinary target verification.
+Existing block attention can mix all candidate positions, so the
+one-hop-per-depth bound applies only to the isolated injection path.
+For constant linear scalar coefficient a and nilpotent predecessor
+shift S: (I+aS)^L=sum_{j<=min(L,B-1)} choose(L,j)a^j S^j.
+Local SymPy 1.14.0 check of this identity for B=1..8,L=0..8:
+72/72 exact. Script:
+  import sympy as s
+  from math import comb
+  a=s.symbols('a')
+  for n in range(1,9):
+      S=s.zeros(n)
+      for i in range(1,n):S[i,i-1]=1
+      for l in range(9):
+          A=(s.eye(n)+a*S)**l
+          B=sum((comb(l,j)*a**j*S**j for j in range(min(l,n-1)+1)),s.zeros(n))
+          assert A.applyfunc(s.expand)==B
+
+Greedy target verification: ordinary logits on committed prefix plus
+draft; commit longest correct prefix then target correction/bonus,
+respect EOS/budget. No rejected candidate history survives. Exact
+deterministic equivalence requires causal prefix-consistent argmax;
+batch shape/FP drift can violate it in practice. Agda #1550
+X369AdjacentDraftCommitExact f78cc196 proves bounded commit is a
+prefix of serial for deterministic target state, imports original
+immutable prefix theorem owner; kernel unrun. Sampled rejection
+distribution proof and cached-state rollback not implemented.
+
+Leech #5 924787e2/3779679f adjacent write and verification,
+36b45a6d regression, d906d7d4 native same-checkpoint assay.
+Actual local CPU replay 3/3 pytest in 1.48s, torch 2.10.0+cpu,
+OMP/MKL threads=1, timeout 90, source blobs verified:
+25a42d94f6fad1729c5ee95588d6d0c5158b00d9 and
+04f5d960e493e340f9489fa2ae5ba704ef9a5539.
+Exhaustive 9534 finite draft/target/budget combinations, 500
+synthetic cumulative-history causal logit checks, zero-gain and
+one-step dependency/gradient checks. No native target or trained
+draft checkpoint, no measured acceleration, no CI. Actual source
+hook path not exercised by these synthetic tests.
+
+Native assay manifest x369.adjacent-draft-assay.v1: source_head,
+source (pinned active LILA source as in Plato; student for guarded,
+deployed for unguarded), prompt, max_tokens, block, rounds,
+optional writes:{path,sha256,rank} (trained state, not auto-fit).
+  timeout 90s python -m scripts.x369_adjacent_draft_assay --manifest SPEC --output NEW_RECEIPT
+Same fixed context truncation and budget for serial/verified paths.
+Reports target greedy token/EOS parity, acceptance, all draft/verify
+time; mismatch refuses promotion. Full prefix replay intentionally
+conservative; same full model repeated for draft can be slower.
+Use original cached/full native parity owner before cache/fused
+implementation; optimize only if total cost per emitted token falls.
+Next optional generation cut: train compact shared/shallow write
+chart on train-only target embeddings, retain final transition-cache
+and original paper source reproduction as separate obligations;
+verify actual recurrence, candidate-cache rollback, sampled decoding
+and native warmed timing. Not a new P0 gate: main priority remains
+actual pretrained geometry -> smaller hardware-tier checkpoint ->
+normal benchmark quality -> residual training. Parallel signals
+remain independent, no new mandatory learner architecture.
