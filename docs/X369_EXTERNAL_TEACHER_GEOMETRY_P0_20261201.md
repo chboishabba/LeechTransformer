@@ -138,3 +138,35 @@ No new requirement to prove TOE, universal model equivalence, or complete
 all comparison arms before ordinary P0 use. TOE/369 supplies the candidate
 structural carrier; evidence of cross-model transport is relevant but not
 proof of physical universality. Original LILA attribution unchanged.
+
+
+## 1 Dec source-theorem and multi-teacher correction
+Controlling companion [DASHI #1550 roadmap](https://github.com/chboishabba/dashi_agda/blob/formal/x369-future-quotient-20261124/Docs/roadmaps/X369PlatonicJEPAExternalTeacherTOEWeld20261201.md)
+reads the original Huh/Cheung/Wang/Isola ICML 2024, Balestriero/LeCun
+arXiv:2610.39302 sections 2 and Appendix A, Cheng/Liu/Yau/Ré Stanford
+Plato's Key 25 Nov, and Koepke/Zverev/Ginosar/Efros arXiv:2604.18572.
+Preserve original Kornienko Leech-LILA and upstream mathematics credits.
+The exact source scaled Procrustes (mean + Frobenius spread ratio, not
+PCA rank fit), finite whitened-MSE positive graph spectral oracle, and
+admitted common-consumer fusion with mandatory donor masks and explicit
+source residuals now exist in x369_teacher_geometry and regressions.
+Do not claim a teacher fusion is a complete model merge or that averaging
+QK and OV preserves nonlinear consumer behaviour. Test consensus, unique
+specialist and conflicting/unknown evidence separately. Top-k selects
+within the demanded consumer, not globally best model. Evaluate oracle
+union vs student and maintain gap ledger; mandatory donors cannot be
+excluded by confidence ranking, budget insufficiency refuses.
+
+Reopened TOE #1291 source-forward indexed cube, #1550 joint future
+consumer, original 384 metric, E8/Leech carrier, and master 13-centre
+pullback/pushforward exact source. SLR #80 actual Rust relational source
+observations and ordered polarity family reused via existing native SLR
+signed support/three-view/appraisal adapters; do not implement semantics
+in Python or require SLR for ordinary language pretraining. Use source
+and query provenance to propose verified positive/negative/partial pairs,
+retain separately licensed residuals; bind Q to demand, K to matching
+observation coordinates, V to source readout. This is an optional
+neural interface, not a claim PNF is literal learned attention.
+Actual source model adapters, checkpoint installation, registered joint
+learner and GPU acceptance remain open; spectral theorem full kernel
+proof remains open. No remote model execution or uploads.
