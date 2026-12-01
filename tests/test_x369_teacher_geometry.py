@@ -94,3 +94,44 @@ def test_operator_cut_and_direct_head_seed():
     a = (history.T @ expected_qk @ history).masked_fill(~mask, -torch.inf).softmax(-1)
     b = (history.T @ q.T @ kernel @ kernel.T @ k @ history*m.scale).masked_fill(~mask, -torch.inf).softmax(-1)
     torch.testing.assert_close(expected_ov @ history @ a.T, o @ v @ history @ b.T)
+
+
+def test_plato_key_original_scale_and_heldout_rotation():
+    from scripts.x369_teacher_geometry import fit_plato_key
+    g=torch.Generator().manual_seed(77)
+    x=torch.randn(30,6,generator=g,dtype=torch.float64)
+    q,_=torch.linalg.qr(torch.randn(6,6,generator=g,dtype=x.dtype))
+    y=3*x@q+2
+    m=fit_plato_key(x[:20],y[:20])
+    torch.testing.assert_close(m.scale,x.new_tensor(3.))
+    torch.testing.assert_close(m(x[20:]),y[20:])
+
+
+def test_jepa_spectral_whitening_and_nonunique_refusal():
+    from scripts.x369_teacher_geometry import spectral_positive_chart
+    # symmetric stochastic graph with nonconstant eigenvalues .6,.2,0
+    a=torch.tensor([[1,1,1,1],[1,1,-1,-1],[1,-1,1,-1],[1,-1,-1,1]],dtype=torch.float64)/2
+    p=(a @ torch.diag(torch.tensor([1.,.6,.2,0.],dtype=a.dtype)) @ a.T)/4
+    f,gap,K=spectral_positive_chart(p,1)
+    torch.testing.assert_close(gap,a.new_tensor(.4))
+    torch.testing.assert_close(f.mean(0),a.new_zeros(1))
+    torch.testing.assert_close(f.T@f/4,a.new_ones(1,1))
+    torch.testing.assert_close(K@f,.6*f)
+    with pytest.raises(ValueError):
+        spectral_positive_chart(torch.ones_like(p)/16,1)
+
+
+def test_teacher_fusion_mandatory_specialist_and_residual_reopening():
+    from scripts.x369_teacher_geometry import fuse_teacher_consumers
+    v=torch.tensor([[1.,0.],[-1.,0.],[0.,4.]])
+    q=torch.tensor([5.,4.,-2.])
+    available=torch.tensor([True,True,True])
+    mandatory=torch.tensor([False,False,True])
+    f=fuse_teacher_consumers(v,q,available,2,mandatory)
+    assert f.weights[2]>0 and f.weights[1]==0
+    for i in range(3):
+        torch.testing.assert_close(f.reopen(i),v[i])
+    with pytest.raises(ValueError):
+        fuse_teacher_consumers(v,q,available,1,torch.tensor([True,False,True]))
+    with pytest.raises(ValueError):
+        fuse_teacher_consumers(v,q,~available,2)
