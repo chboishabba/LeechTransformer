@@ -311,3 +311,80 @@ Source-written on the same model, not a parallel learner.
   next refinements, not required for first AdamW hidden-key transfer.
   No CI. Attribution retained; original Stanford intervention distinct
   from DASHI persistent optimization, no physical TOE claim.
+
+
+## 2 December — minimum computation, not just alignment
+User target: inherit 90–95% of otherwise required student learning from
+Kimi/frontier pretrained geometry and realize it with fewer neurons,
+parameters and active operations. Explicit hypothesis, not measured
+savings. Three distinct bounds: frozen transfer, minimal sufficient
+carrier, executable standalone parameter/compute frontier.
+
+Original Cheng/Liu/Yau/Ré study (https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key):
+55% median self-swap is a reference not an upper bound; other tokens
+retain original subject information. 41% median transfer, median 73%
+pairwise retention (60–93%). Key-only swap still uses recipient weights.
+Do not promote these to fraction of pretraining recovered. Test full
+causal port and operator inheritance separately; dark memories are not
+new parametric facts.
+
+Reused master X369R4HistoryObservabilityRankMaxCut20261117 and its
+original circulant Gram DC/rotating rank 0/1/2/3 classification,
+ConsumerDescentMinimalObserverExact, ConsumerObserverJoinResidualExact,
+X369InputIndexedFutureConsumerExact. Rank of a single head is not
+sufficiency for later reads/transitions. Exact minimal finite quotient
+by joint future observations; arbitrary nonlinear/discrete codes not
+bounded by linear rank. All retained residuals and teacher-free state
+storage/compute charged; no cardinality-to-speed promotion.
+
+New x369_plato_bounds:
+* finite_key_ceiling: exact max over a fixed finite bank, independent
+  per-demand oracle and max count within each declared collision fibre.
+  This is an upper bound for any map limited to the stated bank, NOT all
+  rotations/continuous keys. It is a lower bound on unrestricted oracle
+  capacity. A shared map may not attain per-demand oracle. Agda #1550
+  X369PlatonicFiniteKeyCeilingExact proves finite maximum bound and
+  witness, sum across groups, reuses consumer descent; kernel unrun.
+* Eckart–Young–Mirsky (1936/1960) minimum rank-r matrix Frobenius tail;
+  output energy is not task accuracy. For centered train matrices X,Y,
+  thin SVD X=U S V^T (nonzero singulars at recorded tolerance), Z=U^T Y.
+  optimal squared rank-r prediction error =
+  ||Y-U Z||_F^2 + sum_{j>r} sigma_j(Z)^2.
+  Left factor V S^-1 P_r, right factor diag(t_r) Q_r^T; train-only
+  reduced rank regression, no gradient. Numerical tolerance and casting
+  scope the actual fit. Original scaled Procrustes remains default.
+  Add rank to each donor group in fit manifest to opt in; evaluate
+  rank candidates on same actual recipient and dev cohort, export
+  winning rank map via existing persistent target pipeline.
+* Strict argmax margin >2 epsilon certifies preserved answer token
+  if epsilon independently bounds actual logit discrepancies. No
+  downstream Lipschitz assumption from activation distances.
+* Optional eval manifest bank_indices: fixed distinct TRAIN row IDs,
+  same candidates across demands (recipient key, fused key, each mapped
+  donor key). Runs actual recipient generation for each; scorer records
+  exact finite-bank oracle. Bound child workload, report bank identity;
+  don't choose bank or rank from heldout. Train bank need not include
+  correct heldout keys; low bank oracle is not a universal no-go.
+
+Kimi K3.1 Pro source card https://huggingface.co/moonshotai/Kimi-K3.1-Pro
+describes Stable LatentMoE, KDA and gated sparse latent attention.
+Do not load whole 2.8T checkpoint into RX580. Need pinned actual source
+config, license, tensor layout/quantization and exact KDA transitions,
+attention residual mixing, sparse selection and expert routing. Extract
+bounded source blocks offline (weight and/or actual activation receipts);
+no pretending generic QKV adapter is KDA. Kimi source config/license
+could not be retrieved in this cut; no weight download or real teacher
+run. First use supported smaller model for end-to-end functional rank
+curve while source-specific donor work proceeds. Do not gate normal P0.
+
+Next whole-network cut: joint actual attention/MLP/readout/transition
+observable matrices, rank tails and margin tests; projected original
+operator factors, structured C3/E8/369 factor comparison, actual
+narrower LILA config/checkpoint (not only narrow adapter on fixed model),
+standalone zero-step quality, residual learning and total cost. Count
+params, active ops, bytes, measured latency, quality vs matched ordinary
+pretraining; include extraction/transport and retained data. 90–95%
+training reduction means 10–20x student training compute before overhead,
+not automatically 90–95% accuracy or 10–20x inference. No run or kernel
+acceptance claimed; new regression sources unexecuted. Original authors
+and JMD/DASHI distinctions retained; no physical TOE promotion.
