@@ -168,3 +168,110 @@ def student_objective(model, inputs, targets, anchors, teacher_hidden,
     if not bool(torch.isfinite(total)):
         raise FloatingPointError("nonfinite student distillation")
     return total, {"base":base.detach(),"relational":rel.detach()}
+
+
+# Direct operator transport (column-vector convention). Unlike activation
+# distillation, this gives a weight initialization before any student update.
+# Linear, bias-free, position-independent source operators only. A teacher
+# with RoPE, input-dependent Q/K normalization or other position/state
+# dependence needs an explicit effective operator adapter before admission.
+
+@dataclass(frozen=True)
+class OperatorCut:
+    left: torch.Tensor
+    right: torch.Tensor
+    tail_left: torch.Tensor
+    tail_right: torch.Tensor
+
+    def retained(self):
+        return self.left @ self.right
+
+    def residual(self):
+        return self.tail_left @ self.tail_right
+
+    def apply(self, x, include_residual=False):
+        y = self.left @ (self.right @ x)
+        if include_residual:
+            y = y + self.tail_left @ (self.tail_right @ x)
+        return y
+
+
+@torch.no_grad()
+def factor_operator(left, right, rank):
+    """SVD via skinny QR factors; retain signed discarded operator factors.
+
+    left @ right is the target operator. No teacher-width square product.
+    The residual reconstructs the projected operator, not missing teacher
+    coordinates. Floating reconstruction is numerical, not bitwise.
+    """
+    _matrix(left); _matrix(right)
+    if (left.shape[1] != right.shape[0] or left.device != right.device
+            or left.dtype != right.dtype or type(rank) is not int
+            or not 1 <= rank <= min(left.shape[0], right.shape[1])):
+        raise ValueError("operator factors/rank")
+    qa, ra = torch.linalg.qr(left, mode="reduced")
+    qb, rb = torch.linalg.qr(right.T, mode="reduced")
+    u, s, vh = torch.linalg.svd(ra @ rb.T, full_matrices=False)
+    a = (qa @ u) * s.sqrt()
+    b = s.sqrt()[:, None] * (vh @ qb.T)
+    k = min(rank, s.numel())
+    # Pad retained factors to actual student head capacity.
+    return OperatorCut(F.pad(a[:, :k], (0, rank-k)),
+                       F.pad(b[:k], (0, 0, 0, rank-k)),
+                       a[:, k:], b[k:])
+
+
+@torch.no_grad()
+def pullback_attention_head(wq, wk, wv, wo, lift, project, rank, *,
+                            source_scale, source_kind):
+    """Transport one admitted linear source head into student coordinates.
+
+    Teacher x = lift @ student x; student output = project @ teacher output.
+    GQA callers must supply the actual corresponding shared KV head.
+    Source biases, RoPE, QK normalization and nonlinearity are NOT silently
+    ignored. source_kind is a caller admission assertion, not certification.
+    """
+    if source_kind != "linear_biasfree_position_independent":
+        raise ValueError("source needs effective positional/nonlinear adapter")
+    if not math.isfinite(source_scale) or source_scale <= 0:
+        raise ValueError("positive source scale")
+    for x in (wq, wk, wv, wo, lift, project):
+        _matrix(x)
+        if x.dtype != lift.dtype or x.device != lift.device:
+            raise ValueError("matched operator dtype/device")
+    dt, ds = lift.shape
+    if (wq.shape != wk.shape or wq.shape[1] != dt or
+            wv.shape[1] != dt or wo.shape != (dt, wv.shape[0]) or
+            project.shape != (ds, dt)):
+        raise ValueError("source head/chart shapes")
+    q, k = wq @ lift, wk @ lift
+    score = factor_operator(q.T * source_scale, k, rank)
+    value = factor_operator(project @ wo, wv @ lift, rank)
+    return score, value
+
+
+@torch.no_grad()
+def leech_head_seed(module, score, value):
+    """Return actual LeechAttention head parameter candidates, no mutation.
+
+    Includes its source-owned 24D Q/K kernel and score scale. Biasful
+    modules are refused rather than changing affine terms silently.
+    Caller must select layer/head and evaluate on an independent split.
+    """
+    d = module.head_dim
+    width = module.qkv.in_features
+    if module.qkv.bias is not None or module.out.bias is not None:
+        raise ValueError("biasful target requires affine transport")
+    if d % 24 or module.num_blocks != d // 24:
+        raise ValueError("Leech block geometry")
+    for cut in (score, value):
+        if cut.left.shape != (width, d) or cut.right.shape != (d, width):
+            raise ValueError("student operator dimensions")
+    kernel = module.W_leech[:24, :24].to(score.left)
+    metric = torch.block_diag(*([kernel @ kernel.T] * module.num_blocks))
+    q = torch.linalg.solve(metric.T, score.left.T)
+    k = score.right / module.scale
+    v, o = value.right, value.left
+    if not all(bool(torch.isfinite(x).all()) for x in (q, k, v, o)):
+        raise FloatingPointError("nonfinite seed")
+    return q, k, v, o
