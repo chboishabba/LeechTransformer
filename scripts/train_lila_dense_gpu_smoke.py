@@ -191,7 +191,7 @@ def _optimizer_state_compatible(optimizer, state):
 
 
 def train(model, rows, args, *, optimizer=None, previous=None, progress=None,
-          device="cuda:0", forward_kwargs=None, gradient_policy=None):
+          device="cuda:0", forward_kwargs=None, gradient_policy=None, objective=None):
     """One bounded invocation. Caller owns HIP attestation and checkpoint I/O."""
     if optimizer is None:
         optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
@@ -227,7 +227,11 @@ def train(model, rows, args, *, optimizer=None, previous=None, progress=None,
         # exactly the same token values in a contiguous layout before calling
         # that unchanged model implementation.
         inputs, targets = ids[:, :-1].contiguous(), ids[:, 1:].contiguous()
-        logits, _, loss, _ = model(inputs, targets=targets, **(forward_kwargs or {}))
+        objective_report = None
+        if objective is None:
+            logits, _, loss, _ = model(inputs, targets=targets, **(forward_kwargs or {}))
+        else:
+            logits, loss, objective_report = objective(model, inputs, targets, indices, forward_kwargs or {})
         if loss is None or not bool(torch.isfinite(logits).all()):
             raise FloatingPointError("nonfinite GPU dense logits/objective")
         ce = F.cross_entropy(logits.reshape(-1, logits.shape[-1]),
@@ -263,6 +267,8 @@ def train(model, rows, args, *, optimizer=None, previous=None, progress=None,
                 "row_indices": indices}
         if gradient_report is not None:
             item["gradient_coverage"] = gradient_report
+        if objective_report is not None:
+            item["teacher_geometry"] = objective_report
         trace.append(item)
         if progress:
             progress(item)
