@@ -463,3 +463,73 @@ search rate and missed necessary retrieval, privacy and freshness.
 No assumption that Common Crawl coverage is complete or growth is
 stationary. Availability side channel is optional, not mandatory P0
 dependency or a claim that these retrieval decisions are implemented.
+
+
+## 2 December — controlling endpoint-first agent clarification
+Supersedes any interpretation of the availability side channel as a
+mandatory retrieval router. Reverse solve from actual endpoint consumers:
+(1) correct useful answer/proof/plan or completed authorized action,
+(2) grounding and honest uncertainty on the required scope/time,
+(3) executable ordinary reasoning, tool composition, sensor use and
+    adaptive observation, with feedback,
+(4) cost/latency, standalone neural quality and memory tier.
+For each endpoint, pull back necessary observable distinctions and
+authority, then the minimal joint recurrent state and learned operators.
+Use original future-consumer descent, indexed observer join and
+minimal sufficient carrier. Do not shrink only factual key accuracy.
+Use mathematical proof and compositional/tool tasks, heldout new
+combinations, no teacher at inference. Measure cost per successful
+endpoint including tools, context, private source permissions and
+resident/cold data. 90–95% pretraining avoidance remains a target.
+Primary path remains real teacher geometry -> actual smaller checkpoint
+-> zero-step and residual learner; optional availability not a blocker.
+
+Actual owner re-audit: master HistoryIndexedProofExperimentActionLoopExact
+(think/look/test/act), DeliberativeCyberneticLoopBidiExact (ask/listen/
+deliberate), SequentialRelationalExperimentPlannerExact (possible
+outcomes, closure, worst-case budget), ResidualSalienceSchedulerBidiExact
+(consumer separating priority does not create admission),
+PredicateNormalWorldModelCore (Phi/Psi proposal only, rollout/action
+gate), ActionRolloutPullbackCore (dependency invalidation), and
+CoarseFineBranchAccessibilityExact (coarse observation not accessibility).
+New DASHI #1550 X369EndpointAvailabilityPriorExact (161d18e0)
+wraps existing candidates and certified plans with forgettable prior,
+constructive two-world collision (same public score, different sky),
+and unchanged proposal boundary. Source-written, kernel unrun.
+
+Small optional parallel latent z(q)=W[h(q);ontology(q)]+b, rank 1/3/8
+comparison; per-channel sigmoid readouts, including public corpus,
+institutional/private authorized source, local sensor/tool as appropriate.
+Public-only scalar red/green is a valid first baseline. Ontology-informed
+coordinates can be supplied by existing native PNF/SLR plus corpus
+statistics; compare hidden-only, ontology-only, joint and disabled.
+Availability is likelihood of an adequate observation via a declared
+channel, query class, time/access and search-budget protocol; not truth,
+not relevance alone, not existence/absence or authorization. Could fit
+offline on bounded corpus shards with known index positives and sampled
+eligible query trials; no corpus crawl/download performed. Use source/
+institution/time splits, separate unattempted/denied/censored from actual
+failed eligible attempt; no public-negative propagation to private sources.
+Track channel calibration/Brier and coverage separately, not punish
+proprietary content for absent labels. Selection bias remains; sampled
+eligible attempts do not identify unobserved population probabilities.
+Use prior as feature of learned world model and OODA deliberation, never
+hard veto or automatic tool invocation. General tool reasoning is primary;
+specific retrieval training is optional supplemental calibration. Compare
+endpoints with prior disabled vs enabled, search when useful and justified,
+authorized sensor/action success, cost, abstention calibration; no forced
+search frequency objective. Authorized webcam/window/robot/public camera
+could establish local sky if time/place/view match; general forecast may
+not. Never access private cameras or move devices without authority.
+
+New scripts/x369_availability_prior.py c9a281ef, tests 0500695b:
+59 parameters for synthetic width8 + onto4, rank3, 5 channels. Local CPU
+PyTorch 2.10.0, 3/3 pytest in 1.41s, all 64 binary censor-mask patterns
+within one test. Git blob matched de301fd2c900a64f1d59ad56c24e9508d507d5e7
+and e12fa7d6e1fa6820a9ac62bc6a30f4820bcf2c0e. No CI. This tests
+differentiability and exact masking/denominators, not learned availability
+or general agent performance. Not wired into active P0 checkpoint,
+no ontology embeddings/trial corpus acquired, no native GPU execution.
+Keep as optional head and existing authority ports; do not create a
+Python semantic engine or separate agent. Original Leech-LILA Kornienko,
+JMD independent work and DASHI extensions remain separately attributed.
