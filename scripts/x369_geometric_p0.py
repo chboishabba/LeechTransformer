@@ -505,6 +505,14 @@ def main_run(a):
             else:exclusive_json(out,q)
         else:q=dict(identity=identity,complete=False,rows_done=parts[-1]["end"],rows_total=len(dev))
         print(json.dumps(q,allow_nan=False))
+    elif a.action=="fibre_assay":
+        from scripts.x369_fibre_assay import assay
+        require(a.objective=="ar" and 3<=a.fibre_tokens<=65,"bounded AR fibre assay")
+        ids=torch.as_tensor(dev[:1,:min(a.fibre_tokens,dev.shape[1])].copy(),device="cuda:0",dtype=torch.long)
+        q=assay(model,ids,a.fibre_block,a.fibre_tolerance)
+        q.update(step=step,registration_sha256=file_sha256(mp),release_admitted=False)
+        exclusive_json(d/f"fibre_assay_{step:06d}_{a.fibre_tokens}_{a.fibre_block}_{a.fibre_tolerance}.json",q)
+        print(json.dumps(q,allow_nan=False))
     elif a.action=="kv_replay":
         require(model.cfg.attention_mode=="kv","KV archive source required")
         from scripts.x369_kv_segment_codec import replay_archive
@@ -532,11 +540,11 @@ def main_run(a):
         print(json.dumps(dict(fit_sha256=fit.digest,bytes=len(fit.packet),scope=scope,rows=fit.meta["rows"],
             segments=fit.meta["segments"],fit_seconds=fit.meta["fit_seconds"],release_admitted=False)))
     elif a.action=="generate":
-        streaming=a.decode in ("stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe")
+        streaming=a.decode in ("stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe","stream_fibre_tree")
         require(a.prompt is not None and 0<a.max_tokens and (streaming or a.max_tokens<model.cfg.block_size),"generation budget")
         require(not streaming or (a.objective=="ar" and a.max_tokens<=4096),"bounded AR streaming policy")
         if streaming:
-            require(model.cfg.attention_mode=="kv" or a.decode in ("stream","stream_reset","stream_probe","stream_moment","stream_moment_probe"),"KV-specific diagnostic requires original KV mode")
+            require(model.cfg.attention_mode=="kv" or a.decode in ("stream","stream_reset","stream_probe","stream_moment","stream_moment_probe","stream_fibre_tree"),"KV-specific diagnostic requires original KV mode")
             from scripts.x369_p0_cache_probe import stream_generate
             ids=list(tok.encode(a.prompt)) or [tok.bos_id()]
             window=model.cfg.block_size if a.stream_window is None else a.stream_window
@@ -557,7 +565,12 @@ def main_run(a):
                 v=stream_generate(model,ids,a.max_tokens,tok.eos_id(),kwargs(model),"cuda:0",window,retain,archive=archive,retain_attention=retain_attention)
                 torch.cuda.synchronize();secs=time.perf_counter()-tic
                 return dict(v,text=tok.decode(v["ids"]),seconds=secs,tokens_per_second=len(v["ids"])/max(secs,1e-12))
-            if a.decode=="stream_moment_probe":
+            if a.decode=="stream_fibre_tree":
+                from models.x369_fibre_tree import attach_tree
+                with attach_tree(model,a.fibre_block,a.fibre_tolerance) as owners:
+                    q=run_stream(True);q["tree"]=[o.receipt() for o in owners]
+                q["experimental_approximation"]=True;q["native_rounding_certified"]=False
+            elif a.decode=="stream_moment_probe":
                 keep=run_stream(True,True);reset=run_stream(True,False)
                 q=dict(retained=keep,reset=reset,same_generated_ids=keep["ids"]==reset["ids"],
                     matched_policy_except_attention_moment_reset=True,timing_order_controlled=False)
@@ -619,7 +632,7 @@ def main_run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit","kv_replay"))
+    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit","kv_replay","fibre_assay"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
@@ -629,10 +642,12 @@ def main():
     p.add_argument("--eval-rows",type=int,default=4)
     p.add_argument("--eval-objective",choices=("ar","block"))
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=8)
-    p.add_argument("--decode",choices=("full","cached","probe","stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe"),default="full")
+    p.add_argument("--decode",choices=("full","cached","probe","stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe","stream_fibre_tree"),default="full")
     p.add_argument("--stream-window",type=int)
     p.add_argument("--kv-archive",type=Path);p.add_argument("--kv-anchor-every",type=int,default=4)
     p.add_argument("--kv-fit",type=Path);p.add_argument("--kv-fit-sha256");p.add_argument("--kv-fit-rows",type=int,default=2)
+    p.add_argument("--fibre-tokens",type=int,default=17);p.add_argument("--fibre-block",type=int,default=4)
+    p.add_argument("--fibre-tolerance",type=float,default=.02)
     p.add_argument("--kv-index",type=int);p.add_argument("--kv-segment-sha256");p.add_argument("--kv-replay-tokens",type=int,default=128)
     p.add_argument("--generation-receipt",type=Path)
     p.add_argument("--leech-lift",type=Path);p.add_argument("--leech-lift-sha256")

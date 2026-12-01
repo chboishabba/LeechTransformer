@@ -1785,3 +1785,30 @@ unlimited full-softmax equivalence, no arbitrary historical
 subset mask support, no learned long-context quality claim.
 Tests written for independent clock and exact-real moment
 rollover with fixed input activations. User runs native acceptance.
+
+
+### Query-relative signed fibre contraction on original softmax
+New native FibreTree keeps original fine source activations in
+immutable short blocks, mean and max Euclidean residual radius,
+no historical K/V. At single-token query, pulled source query
+norm times block residual radius bounds score spread in reals.
+Accepted block replaces repeated logits by centroid score+log(n)
+and exact mean value; other blocks retain original token sites.
+All original fine blocks remain reopenable; prefill/masked chunks
+refine all. Output envelope uses real softmax L1 <=
+min(2,exp(2 delta)-1) and original value/output norms; native
+rounding NOT certified. User selects explicit score tolerance,
+zero is real equality gate, default .02 trial. No default
+change or guaranteed speed; vectorized score test still incurs
+native reduction/synchronization and selected-site concatenation.
+stream_fibre_tree on adaptive_fibre registration. fibre_assay
+same frozen weights, same teacher-forced tokens, native KV/fibre/
+tree/moment consumers, CE, max logit delta, top1 agreement,
+logical state bytes, native elapsed/peak, actual joint key/value
+Gram participation ratio (not exact rank). One fixed order,
+tree diagnostic overhead charged, no performance acceptance.
+This makes real coarse/fine active support contraction concrete;
+fixed-size moments separate learned kernel, fine history retained
+only for tree at present. Actual lower rank parameterisation and
+long-range residual reopening from moment archive remain next
+obligations. Source tests written, unrun.

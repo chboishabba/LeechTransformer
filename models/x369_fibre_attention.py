@@ -31,11 +31,13 @@ def length(state):
     if state is None:return 0
     if isinstance(state,FibreState):return state.x.shape[1]
     if isinstance(state,MomentState):return state.length
+    if getattr(state,"fibre_tree_state",False):return state.length
     return state[0].shape[2]
 
 def state_tensors(state):
     if isinstance(state,FibreState):return (state.x,)
     if isinstance(state,MomentState):return (state.mass,state.mixed)
+    if getattr(state,"fibre_tree_state",False):return tuple(t for b in state.blocks for t in (b.x,b.mean,b.radius))
     return tuple(state)
 
 def state_bytes(state):
@@ -54,31 +56,37 @@ def projected_output(module,y):
     if module.out.bias is not None:y=y+module.out.bias
     return y
 
-def direct(module,x,past,use_cache,mask):
-    """One historical normalized activation, no materialized K/V.
-    Common key bias cancels in real softmax; value bias charged by
-    actual weight sum, including dropout. Preserve all signed fibres.
-    """
+def pull_query(module,x):
     B,T,D=x.shape;H=module.n_heads;d=module.head_dim
+    wq,wk,_=module.qkv.weight.split(D,0)
+    bq=None if module.qkv.bias is None else module.qkv.bias[:D]
+    q=F.linear(x,wq,bq).reshape(B,T,H,d).transpose(1,2)
+    R=module.W_leech[:24,:24]
+    q=q.reshape(B,H,T,-1,24)
+    q=((q@R)@R.t()).reshape(B,H,T,d)
+    return torch.einsum("bhtd,hdf->bhtf",q,wk.reshape(H,d,D))
+
+def read_values(module,a,X):
+    D=X.shape[-1];H=module.n_heads;d=module.head_dim
+    wv=module.qkv.weight[2*D:].reshape(H,d,D)
+    y=torch.einsum("bhtf,hdf->bhtd",a@X[:,None],wv)
+    if module.qkv.bias is not None:
+        y=y+a.sum(-1,keepdim=True)*module.qkv.bias[2*D:].reshape(1,H,1,d)
+    return projected_output(module,y)
+
+def direct(module,x,past,use_cache,mask):
+    """One historical normalized activation, no materialized K/V."""
+    owner=getattr(module,"_fibre_tree_owner",None)
+    if owner is not None and use_cache:
+        return owner.forward(module,x,past,mask)
+    B,T,D=x.shape
     if past is not None and (not use_cache or not isinstance(past,FibreState)):
         raise ValueError("direct fibre state required")
     n=length(past);X=x if past is None else torch.cat((past.x,x),1)
-    wq,wk,wv=module.qkv.weight.split(D,0)
-    b=module.qkv.bias
-    bq,bk,bv=(None,None,None) if b is None else b.split(D,0)
-    q=F.linear(x,wq,bq).reshape(B,T,H,d).transpose(1,2)
-    R=module.W_leech[:24,:24]
-    # Keep actual numerical metric, not ideal orthogonality.
-    q=q.reshape(B,H,T,-1,24)
-    q=(q@R)@R.t();q=q.reshape(B,H,T,d)
-    pulled=torch.einsum("bhtd,hdf->bhtf",q,wk.reshape(H,d,D))
-    scores=torch.matmul(pulled,X[:,None].transpose(-2,-1))*module.scale
+    scores=(pull_query(module,x)@X[:,None].transpose(-2,-1))*module.scale
     scores=scores.masked_fill(~visible_mask(module,T,n,mask,x.device),float("-inf"))
     a=module.dropout(F.softmax(scores,dim=-1))
-    mixed=a@X[:,None]
-    y=torch.einsum("bhtf,hdf->bhtd",mixed,wv.reshape(H,d,D))
-    if bv is not None:y=y+a.sum(-1,keepdim=True)*bv.reshape(1,H,1,d)
-    return projected_output(module,y),FibreState(X) if use_cache else None
+    return read_values(module,a,X),FibreState(X) if use_cache else None
 
 def phi369(x):
     """Positive finite feature kernel: DC, signed first-order and local

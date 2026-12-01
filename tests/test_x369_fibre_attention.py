@@ -53,3 +53,23 @@ class FibreAttention(unittest.TestCase):
         torch.testing.assert_close(y,a(x)[0][:,3:],atol=2e-6,rtol=2e-5)
         self.assertIs(rolled.mass,p.mass)
         self.assertIs(rolled.mixed,p.mixed)
+
+
+    def test_tree_coarse_exact_identical_fibre_and_refinement(self):
+        from models.x369_fibre_tree import FibreTree
+        a=LeechAttention(LeechConfig(vocab_size=16,d_model=48,n_heads=2,n_layers=1,block_size=8,dropout=0.,attention_mode="fibre")).eval()
+        x=torch.randn(1,1,48).expand(1,4,48).clone()
+        with torch.no_grad():
+            y=torch.randn(1,1,48)
+            ref,p=a(x,use_cache=True)
+            target,_=a(y,past_kv=p,use_cache=True)
+            o=FibreTree(4,0.)
+            _,p=o.forward(a,x,None,None)
+            out,q=o.forward(a,y,p,None)
+            torch.testing.assert_close(out,target,atol=2e-6,rtol=2e-5)
+            self.assertEqual(o.receipt()["active_sites"],2)
+            self.assertEqual(q.length,5);self.assertEqual(p.length,4)
+            # Distinct blocks must refine at zero tolerance.
+            o=FibreTree(4,0.);_,p=o.forward(a,torch.randn_like(x),None,None)
+            out,q=o.forward(a,y,p,None)
+            self.assertEqual(o.receipt()["refined_tokens"],5)
