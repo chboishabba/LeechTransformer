@@ -94,3 +94,15 @@ class FibreAttention(unittest.TestCase):
             torch.testing.assert_close(y,a(z)[0][:,2:],atol=2e-6,rtol=2e-5)
             a.moment_feature="369"
             with self.assertRaises(ValueError):a(z[:,2:],past_kv=p,use_cache=True)
+
+
+    def test_tied_head_proposal_reopens_complete_source(self):
+        from models.model import LeechGPT
+        from scripts.x369_geometric_learning import task,geometric_step
+        m=LeechGPT(LeechConfig(vocab_size=16,d_model=24,n_heads=1,n_layers=1,block_size=8,
+            dropout=0.,tie_weights=True,moe_experts=2,moe_top_k=2,moe_expert_width=12,
+            moe_route_geometry="c2_c3_residual",attention_mode="fibre")).eval()
+        pr=task(torch.tensor([[1,2,3,4,5]]),"ar",0,43,1)
+        with torch.no_grad():q=geometric_step(m,pr,2,.001,.001)
+        self.assertTrue(q["tied_readout_full_source_proposal"])
+        self.assertLessEqual(q["objective_after"],q["objective_before"])

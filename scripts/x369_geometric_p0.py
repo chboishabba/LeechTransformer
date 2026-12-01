@@ -216,7 +216,7 @@ def main_run(a):
         require(d!=parent and not d.is_relative_to(parent) and not parent.is_relative_to(d),"separate continuation directory")
     if mp.exists():require(strict_json(mp.read_bytes())==reg,"registration changed")
     else:
-        require(a.action in ("train","eval") and (not d.exists() or not any(d.iterdir())),
+        require(a.action in ("train","eval","preflight") and (not d.exists() or not any(d.iterdir())),
                 "register new run with train/eval")
         d.mkdir(parents=True,exist_ok=True);(durable_receipt if process_mode else exclusive_json)(mp,reg)
     step,last=chain(d,reg)
@@ -283,7 +283,15 @@ def main_run(a):
         from scripts.x369_local_geometric_federation import Partition,owned_step
         parts=[Partition(b.moe,training_groups,"cuda:0") for b in model.blocks]
     model.to("cuda:0")
-    if a.action=="train":
+    if a.action=="preflight":
+        from scripts.x369_attention_preflight import preflight
+        ids=torch.as_tensor(tr[:1,:min(9,tr.shape[1])].copy(),device="cuda:0",dtype=torch.long)
+        q=preflight(model,ids,a.objective,a.preflight_case,s["seed"],a.rounds,s["learning_rate"],a.sigma,retrieval)
+        require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"preflight source changed")
+        q.update(step=step,registration_sha256=file_sha256(mp))
+        exclusive_json(d/f"preflight_{step:06d}_{a.preflight_case}.json",q)
+        print(json.dumps(q,allow_nan=False))
+    elif a.action=="train":
         if not step:
             # Actual source prefix/suffix equality on fixed first fit window.
             ids=torch.as_tensor(tr[:1].copy(),device="cuda:0",dtype=torch.long)
@@ -649,7 +657,7 @@ def main_run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit","kv_replay","fibre_assay"))
+    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit","kv_replay","fibre_assay","preflight"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
@@ -664,6 +672,7 @@ def main():
     p.add_argument("--fine-archive",type=Path)
     p.add_argument("--kv-archive",type=Path);p.add_argument("--kv-anchor-every",type=int,default=4)
     p.add_argument("--kv-fit",type=Path);p.add_argument("--kv-fit-sha256");p.add_argument("--kv-fit-rows",type=int,default=2)
+    p.add_argument("--preflight-case",choices=("forward","cache","memory","update"),default="forward")
     p.add_argument("--fibre-tokens",type=int,default=17);p.add_argument("--fibre-block",type=int,default=4)
     p.add_argument("--fibre-tolerance",type=float,default=.02)
     p.add_argument("--kv-index",type=int);p.add_argument("--kv-segment-sha256");p.add_argument("--kv-replay-tokens",type=int,default=128)

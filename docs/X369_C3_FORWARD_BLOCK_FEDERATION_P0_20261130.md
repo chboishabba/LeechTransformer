@@ -1866,3 +1866,31 @@ counts. Host archival codec remains experimental, no speed
 assertion. No new experiment required for ordinary P0.
 Source tests written, unrun. Readiness still requires actual
 native short sanity and sustained quality/cost curves.
+
+
+### Pre-run readiness, not another research programme
+Recovered actual head_credit restriction: original readout-only
+gradient is not a full gradient of tied input/output weights.
+geometric_step now uses that gradient only as a proposal when
+storage aliases tok_emb; full original source must admit it,
+then recompute prefix/suffix before the next signed block
+proposal. Untied path unchanged in meaning; rollback on error.
+Optional bounded preflight action, fresh or existing pinned
+registration, cases forward/cache/memory/update on <=9 fit
+tokens. Forward checks actual prefix/suffix exact equality,
+cache reports native drift for AR continuation or block fork,
+memory checks retained and optional hybrid fixture, update
+disposable ordinary head/block proposal and objective descent.
+No checkpoint published, no dev selection; finite source
+fixtures unrun. Run cases separately under existing <=90s
+wrapper, do not make preflight a global theorem gate.
+Campaign prepare flags for stream window, moment feature and
+hybrid catalog/mix/temperature, pin all in warm spec. For first
+run compare existing adaptive_unified KV control against
+adaptive_fibre and adaptive_moment on same warm weights/tokens;
+AR and block objective curves separately. Optional signed2
+feature and hybrid compare against ordinary 369 in distinct
+registered spec or frozen assay. No larger programme prerequisite.
+Further rank fit only after measured joint rank and actual
+quality/compute; unbounded archive search, learned retrieval,
+long-horizon drift and native fused kernels remain refinements.

@@ -42,6 +42,12 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
     require(type(a.steps) is int and a.steps>=a.chunk_steps>0,"budget")
     if a.route_metric is not None:new["route_metric"]=a.route_metric
     if a.hyperfabric_residual is not None:new["hyperfabric_residual"]=a.hyperfabric_residual
+    if a.stream_training_window is not None:new["stream_training_window"]=a.stream_training_window
+    if a.moment_feature is not None:new["moment_feature"]=a.moment_feature
+    if a.moment_catalog is not None:
+        from scripts.x369_moment_hybrid import policy
+        require(new.get("stream_training_window") is not None,"hybrid needs stream window")
+        new["moment_retrieval"]=policy(dict(catalog=a.moment_catalog,mix=a.moment_mix,temperature=a.moment_temperature))
     for k,p in assets.items():new[k]=dict(s[k],path=p)
     if "paired_training" in s:
         p=(a.spec.resolve().parent/s["paired_training"]["path"]).resolve(strict=True)
@@ -212,6 +218,10 @@ def main():
     z.add_argument("--chunk-steps",type=int,default=1)
     z.add_argument("--route-metric",choices=("source_euclidean","fisher384","fisher_hyperfabric"))
     z.add_argument("--hyperfabric-residual",choices=("pair","e8"))
+    z.add_argument("--stream-training-window",type=int)
+    z.add_argument("--moment-feature",choices=("369","signed2"))
+    z.add_argument("--moment-catalog",type=int);z.add_argument("--moment-mix",type=float,default=.25)
+    z.add_argument("--moment-temperature",type=float,default=1.)
     z=sub.add_parser("extend")
     for k in ("spec","old-checkout","parent-run","output"):z.add_argument("--"+k,type=Path,required=True)
     z.add_argument("--parent-step",type=int,required=True);z.add_argument("--source-head",required=True)

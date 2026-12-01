@@ -81,11 +81,15 @@ def suffix(model,problem,layer,h):
     return loss(model,h,model.head(h),y,mask)
 
 @torch.no_grad()
-def head_credit(model,h,targets,mask):
+def shared_readout(model):
+    return (model.head.weight is model.tok_emb.weight or
+        model.head.weight.untyped_storage().data_ptr()==model.tok_emb.weight.untyped_storage().data_ptr())
+
+def head_credit(model,h,targets,mask,proposal_only=False):
     """Exact real CE derivative via forward sufficient statistics.
     No backprop; resonance loss is independent of this untied head.
     """
-    if model.head.weight is model.tok_emb.weight:raise ValueError("tied head")
+    if shared_readout(model) and not proposal_only:raise ValueError("tied head requires complete source replay")
     x=h.reshape(-1,h.shape[-1]) if mask is None else h[mask]
     y=targets.flatten() if mask is None else targets[mask]
     p=torch.softmax(model.head(x),-1)
@@ -432,12 +436,21 @@ def geometric_step(model,problem,step,lr,sigma):
     boundary=prefix_state(model,problem,layer)
     h=suffix_hidden(model,problem,layer,boundary)
     z=model.head(h);base,ce,n=loss(model,h,z,y,mask)
-    old=model.head.weight.clone()
-    grad=head_credit(model,h,y,mask)
-    model.head.weight.copy_(old-lr*grad)
-    trial,_,_=loss(model,h,model.head(h),y,mask)
-    head_accept=bool(torch.isfinite(trial) and trial<=base)
-    if not head_accept:model.head.weight.copy_(old)
+    old=model.head.weight.clone();shared=shared_readout(model)
+    grad=head_credit(model,h,y,mask,proposal_only=shared)
+    head_accept=False
+    try:
+        model.head.weight.copy_(old-lr*grad)
+        # For tied embeddings this is only a readout-derived proposal:
+        # input embeddings and every block change, so full source
+        # evaluation is necessary before retaining any update.
+        trial=forward(model,problem)[0] if shared else loss(model,h,model.head(h),y,mask)[0]
+        head_accept=bool(torch.isfinite(trial) and trial<=base)
+    finally:
+        if not head_accept:model.head.weight.copy_(old)
+    if shared and head_accept:
+        boundary=prefix_state(model,problem,layer)
+        h=suffix_hidden(model,problem,layer,boundary)
     if name=="moe.c3_residual_weight":
         # Prior exact relative-score weld: remove only common unary gauge.
         # Keep every signed/DC relational coordinate. Phase axes first.
@@ -459,7 +472,7 @@ def geometric_step(model,problem,step,lr,sigma):
         p.copy_(old);raise ValueError("line search replay failed")
     return dict(train_ce_before=float(ce),train_ce_after=float(final_ce),
         objective_before=float(base),objective_after=float(final),target_tokens=n,
-        head_accepted=head_accept,layer=layer,parameter=name,coordinate=coordinate,
+        head_accepted=head_accept,tied_readout_full_source_proposal=shared,layer=layer,parameter=name,coordinate=coordinate,
         accepted_sign=chosen,prefix_blocks=layer,
         suffix_blocks=4*(len(model.blocks)-layer),backward_calls=0,
         full_gradient_claimed=False)
