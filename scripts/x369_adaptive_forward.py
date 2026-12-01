@@ -21,6 +21,14 @@ def adaptive_layer_at(step,layers):
         raise ValueError("absolute schedule")
     return layers-1-((step-3)//8)%layers if step%8==3 else None
 
+def unified_family_slot(visit,paired=False,stream=False):
+    """Same model, independently cycling active objective families.
+    Optional supervision does not block ordinary native learning.
+    """
+    if type(visit) is not int or visit<0:raise ValueError("absolute family visit")
+    modes=["ordinary"]+(["paired"] if paired else [])+(["stream"] if stream else [])
+    return modes[visit%len(modes)],visit//len(modes)
+
 def native_coordinate(p,k):
     # All tensor ranks, including scalar and positional endpoints.
     # Native complement is retained even when observed rows are deficient.
@@ -169,7 +177,9 @@ def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_loca
     # A shared parameter may also affect an earlier block or endpoint.
     # Fall back to complete source trials for any alias, never reuse its
     # potentially stale boundary. Normal unified network is untied.
-    aliases=[n for n,q in model.named_parameters(remove_duplicate=False) if q is p]
+    # Distinct Parameter objects can share storage; be conservative.
+    aliases=[n for n,q in model.named_parameters(remove_duplicate=False)
+             if q is p or q.untyped_storage().data_ptr()==p.untyped_storage().data_ptr()]
     full_trials=objective is not None or layer is None or len(aliases)!=1
     full=lambda:forward(model,problem) if objective is None else objective()
     retained=RetainedLocalTransport(core) if reuse_local and not full_trials else None

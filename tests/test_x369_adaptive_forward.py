@@ -57,3 +57,12 @@ class AdaptiveForward(unittest.TestCase):
                 self.assertEqual(adaptive_family_visit(7+k*p,L),k)
                 self.assertIsNone(adaptive_layer_at(7+k*p,L))
                 self.assertEqual(adaptive_layer_at(3+k*p,L),L-1-k%L)
+
+
+    def test_unified_objectives_do_not_skip_family_indices(self):
+        from scripts.x369_adaptive_forward import unified_family_slot
+        for paired in (False,True):
+            for stream in (False,True):
+                modes=["ordinary"]+(["paired"] if paired else [])+(["stream"] if stream else [])
+                for visit in range(64):
+                    self.assertEqual(unified_family_slot(visit,paired,stream),(modes[visit%len(modes)],visit//len(modes)))

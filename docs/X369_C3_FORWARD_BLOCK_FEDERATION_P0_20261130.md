@@ -1611,3 +1611,24 @@ but incremental KV execution inside segment; numerical parity
 between chunked teacher-forced and incremental remains empirical.
 Source tests written for one-segment parity, all target coverage,
 joint paired objective and absence of unknown-action penalty.
+
+
+## Dec 1 — one active integrated arm
+adaptive_unified (AR or block) uses the same model/checkpoint chain,
+same final signed Fisher, earlier adaptive signed source trials
+with scoped local reuse, dedicated endpoints and slot7 objective
+rotation. Ordinary active-family traversal always present; optional
+paired and segmented AR objectives each get independent absolute
+family cursors when explicit assets/settings supplied. No separate
+reasoning model and no requirement for a paired corpus or stream
+policy for ordinary P0. Block arm does not substitute AR segmented
+training for its block objective. Existing single-component arms
+remain matched ablations; no claim they are distinct architectures.
+Conservative parameter alias check includes shared storage, not
+just object identity, before any retained boundary or cache.
+First comparison: ar/block adaptive vs adaptive_unified without
+optional supervision isolates the local reuse; then supply reviewed
+paired corpus and explicit stream window for matched controls and
+combined arm. Existing warm registration, bounded native chunks,
+CE/perplexity, generation and resource receipts retained.
+No old registration mutation; regression source unrun.

@@ -304,38 +304,46 @@ def main_run(a):
             elif parts is not None and t%4==2:
                 layer=len(parts)-1-((t//4)%len(parts))
                 q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
-            elif a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream") and t%8==7:
-                from scripts.x369_adaptive_forward import adaptive_step,adaptive_family_visit
+            elif a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified") and t%8==7:
+                from scripts.x369_adaptive_forward import adaptive_step,adaptive_family_visit,unified_family_slot
                 visit=adaptive_family_visit(t,len(model.blocks))
-                if a.method=="adaptive_paired" and visit%2==1:
+                if a.method=="adaptive_unified":
+                    mode,index=unified_family_slot(visit,paired is not None,stream_window is not None and a.objective=="ar")
+                elif a.method=="adaptive_paired":
+                    mode,index=unified_family_slot(visit,True,False)
+                elif a.method=="adaptive_stream":
+                    mode,index=unified_family_slot(visit,False,True)
+                else:mode,index="ordinary",visit
+                if mode=="paired":
                     from scripts.x369_paired_learning import paired_step
-                    q=paired_step(model,pr,paired,visit//2,a.sigma)
-                elif a.method=="adaptive_stream" and visit%2==1:
+                    q=paired_step(model,pr,paired,index,a.sigma)
+                elif mode=="stream":
                     from scripts.x369_p0_cache_probe import stream_language_value
                     def stream_objective():
                         return stream_language_value(model,pr,stream_window,True)+(dict(window=stream_window,retained_history=True),)
-                    q=adaptive_step(model,pr,visit//2,a.sigma,objective=stream_objective)
+                    q=adaptive_step(model,pr,index,a.sigma,objective=stream_objective)
                     q.update(segmented_training=True,model_forward_calls=q["full_source_calls"]*((pr[0].shape[1]+stream_window-1)//stream_window))
-                else:q=adaptive_step(model,pr,visit//2 if a.method in ("adaptive_paired","adaptive_stream") else visit,a.sigma)
-            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream") else max(8,2*len(model.blocks)))==3:
+                else:q=adaptive_step(model,pr,index,a.sigma)
+                q.update(active_family_objective=mode,active_family_visit=index)
+            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified") else max(8,2*len(model.blocks)))==3:
                 from scripts.x369_hyperfabric_learning import (hyperfabric_step,
                     hyperfabric_layer_at,hyperfabric_suffix_step)
                 layers=len(model.blocks)
-                if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream"):
+                if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified"):
                     from scripts.x369_adaptive_forward import adaptive_layer_at
                     layer=adaptive_layer_at(t,layers)
                 else:layer=hyperfabric_layer_at(t,layers)
                 if layer==layers-1:
                     q=hyperfabric_step(model,pr,s["learning_rate"],a.sigma)
                 else:
-                    visit=((t-3)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream") else max(8,2*layers)))//layers
-                    if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream"):
+                    visit=((t-3)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified") else max(8,2*layers)))//layers
+                    if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified"):
                         from scripts.x369_adaptive_forward import adaptive_step
-                        q=adaptive_step(model,pr,visit,a.sigma,layer=layer,reuse_local=a.method=="adaptive_cached")
+                        q=adaptive_step(model,pr,visit,a.sigma,layer=layer,reuse_local=a.method in ("adaptive_cached","adaptive_unified"))
                     else:q=hyperfabric_suffix_step(model,pr,layer,visit,a.sigma)
-            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream") else max(8,2*len(model.blocks)))==5:
+            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified") else max(8,2*len(model.blocks)))==5:
                 from scripts.x369_hyperfabric_learning import endpoint_step
-                q=endpoint_step(model,pr,(t-5)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream") else max(8,2*len(model.blocks))),a.sigma)
+                q=endpoint_step(model,pr,(t-5)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified") else max(8,2*len(model.blocks))),a.sigma)
             elif opt is None and route_metric in ("fisher384","fisher_hyperfabric") and t%(2*len(model.blocks))==1:
                 from scripts.x369_route_geometry384 import metric_route_step
                 q=metric_route_step(model,pr,s["learning_rate"],a.sigma,solver_chart=route_metric)
@@ -542,7 +550,7 @@ def main():
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
-    p.add_argument("--method",choices=("geometric","adamw","federated","process_federated","adaptive","adaptive_paired","adaptive_cached","adaptive_stream"),default="geometric")
+    p.add_argument("--method",choices=("geometric","adamw","federated","process_federated","adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified"),default="geometric")
     p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
     p.add_argument("--eval-rows",type=int,default=4)
