@@ -275,3 +275,88 @@ def leech_head_seed(module, score, value):
     if not all(bool(torch.isfinite(x).all()) for x in (q, k, v, o)):
         raise FloatingPointError("nonfinite seed")
     return q, k, v, o
+
+
+# Multi-teacher union is not raw parameter averaging. Every candidate is
+# already transported to the SAME typed consumer and causal boundary.
+@dataclass(frozen=True)
+class TeacherFusion:
+    common: torch.Tensor
+    residuals: torch.Tensor
+    weights: torch.Tensor
+    admitted: torch.Tensor
+
+    def reopen(self, index):
+        return self.common + self.residuals[index]
+
+
+def fuse_teacher_consumers(values, quality, admitted, k, required=None):
+    """One demand, comparable consumer readouts, dev-calibrated scores.
+
+    values: [teacher,...]; quality and admitted: [teacher].
+    required marks unique-capability donors for this demand. Top-k is a
+    budget, not proof of coverage. Reject if it cannot fit required donors.
+    Residuals retain all admitted alternatives, even unselected ones.
+    Teacher/source IDs and independent semantic admission belong to caller.
+    """
+    n = values.shape[0]
+    if (values.ndim < 2 or n < 1 or not values.is_floating_point()
+            or quality.shape != (n,) or not quality.is_floating_point()
+            or admitted.shape != (n,) or admitted.dtype != torch.bool
+            or quality.device != values.device or admitted.device != values.device
+            or type(k) is not int or not 1 <= k <= n):
+        raise ValueError("typed teacher fusion layout")
+    if not bool(torch.isfinite(values).all() and torch.isfinite(quality).all()):
+        raise ValueError("finite teacher observations")
+    if required is None:
+        required = torch.zeros_like(admitted)
+    if required.shape != (n,) or required.dtype != torch.bool or required.device != admitted.device:
+        raise ValueError("required teacher mask")
+    if bool((required & ~admitted).any()) or int(required.sum()) > k:
+        raise ValueError("uncovered required teacher")
+    if not bool(admitted.any()):
+        raise ValueError("no admitted teacher for demand")
+    remaining = admitted & ~required
+    count = min(k-int(required.sum()), int(remaining.sum()))
+    selected = required.clone()
+    if count:
+        # Stable tie ordering by input index. Caller pins donor order.
+        order = torch.argsort(quality.masked_fill(~remaining, -torch.inf),
+                              descending=True, stable=True)
+        selected[order[:count]] = True
+    weights = quality.masked_fill(~selected, -torch.inf).softmax(0)
+    common = (values * weights.reshape(n, *([1]*(values.ndim-1)))).sum(0)
+    return TeacherFusion(common, values-common, weights, admitted.clone())
+
+
+@torch.no_grad()
+def spectral_positive_chart(pairs, rank):
+    """Balestriero/LeCun 2026 section 2.1 finite whitened MSE oracle.
+
+    pairs is the symmetric nonnegative joint probability table Pi;
+    row sums are p>0. Returns weighted spectral coordinates and gap.
+    A nonpositive boundary gap refuses a unique chart claim. Does not
+    implement the full SIGReg distributional objective or noninjective
+    observation alignment. The dense oracle is for bounded fixture only.
+    """
+    _matrix(pairs)
+    n = pairs.shape[0]
+    if (pairs.shape != (n,n) or type(rank) is not int or not 1 <= rank < n-1
+            or not bool((pairs>=0).all()) or not torch.allclose(pairs,pairs.T)
+            or not torch.allclose(pairs.sum(),pairs.new_tensor(1.))):
+        raise ValueError("symmetric joint probability and nonconstant rank")
+    p = pairs.sum(1)
+    if not bool((p>0).all()):
+        raise ValueError("full marginal support")
+    # Explicit orthogonal complement of sqrt(p), even if eigenvalue 1
+    # is degenerate. Do not simply discard arbitrary top eigenvector.
+    root = p.sqrt()
+    q,_ = torch.linalg.qr(root[:,None],mode="complete")
+    h = q[:,1:]
+    kernel = pairs/root[:,None]/root[None,:]
+    lam,v = torch.linalg.eigh(h.T @ kernel @ h)
+    gap = lam[-rank]-lam[-rank-1]
+    if not bool(gap > torch.finfo(pairs.dtype).eps*32):
+        raise ValueError("nonunique or numerically unresolved spectral cut")
+    coordinates = (h @ v[:,-rank:])/root[:,None]
+    return coordinates, gap, kernel
