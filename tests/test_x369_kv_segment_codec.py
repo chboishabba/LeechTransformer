@@ -24,12 +24,12 @@ class KVSegmentCodec(unittest.TestCase):
         torch.manual_seed(43)
         m=LeechGPT(LeechConfig(vocab_size=16,d_model=24,n_heads=1,n_layers=1,block_size=8,
             dropout=0.,moe_experts=2,moe_top_k=2,moe_expert_width=12,moe_route_geometry="c2_c3_residual")).eval()
-        authority={"model":"fixture"}
+        authority={"model":"fixture","window":3,"retain_history":True}
         with tempfile.TemporaryDirectory() as d,torch.no_grad():
             class Captured(SegmentArchive):
-                def capture(self,kv,h,logits,clock,tokens):
+                def capture(self,kv,h,logits,clock,tokens,chunks):
                     self.original=([(k.clone(),v.clone()) for k,v in kv],[x.clone() for x in h],logits.clone())
-                    return super().capture(kv,h,logits,clock,tokens)
+                    return super().capture(kv,h,logits,clock,tokens,chunks)
             archive=Captured(Path(d)/"run",authority,1,2)
             q=stream_generate(m,[1,2,3,4,5,6,7],4,-1,kwargs(m),"cpu",3,True,archive=archive)
             a=stream_generate(m,[1,2,3,4,5,6,7],4,-1,kwargs(m),"cpu",3,True)
@@ -45,6 +45,11 @@ class KVSegmentCodec(unittest.TestCase):
             for x,y in zip(m(ids,use_cache=True,past_key_values=kv,past_expert_histories=h,return_expert_histories=True,**kwargs(m))[:2],
                            m(ids,use_cache=True,past_key_values=direct[0],past_expert_histories=direct[1],return_expert_histories=True,**kwargs(m))[:2]):
                 self.assertEqual(bytes_of(x),bytes_of(y))
+            from scripts.x369_kv_segment_codec import replay_archive
+            replay=replay_archive(m,archive.root,authority,3,last["segment_id"],"cpu",32)
+            self.assertEqual(replay["original_tokens_replayed"],10)
+            self.assertTrue(replay["original_chunks_replayed"])
+            self.assertEqual(replay["original_next_token"],q["ids"][-1])
             with self.assertRaises(ValueError):reopen_archive(archive.root,{"model":"wrong"},3)
 
 

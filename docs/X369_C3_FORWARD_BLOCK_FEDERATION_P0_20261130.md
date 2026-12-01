@@ -1705,3 +1705,22 @@ all archived segments. Next query-relative active contraction:
 constant head baseline factors out of softmax in exact reals;
 nonconstant K/V residuals need actual approximation/decision bounds,
 source numerical replay and measured cost, not simply delta bytes.
+
+
+## Dec 1 — exact archived chunk path and source consumer replay
+Segment identity now retains actual ordered input chunk lengths,
+not just token IDs, to avoid silently changing native GEMM shapes
+on reference replay. Per-port hash binds that index. Added bounded
+kv_replay action: pinned segment index+digest, same model/registration/
+train/window, re-execute original segment/within-segment chunk
+path from start, verify actual K/V/H/logit bytes at each boundary,
+restore selected archived state on native device, compare original
+next token and next step logits/hidden/KV/H including rollover.
+Original reference selected on mismatch; no global native parity
+claim or default execution change. Reference replay is a separate
+diagnostic, at most 512 consumed tokens, not required to reopen
+a compressed packet. Report exact segment digests in archive summary.
+Regression source updated, unrun. Independent local NumPy/zlib
+checks: 450 predictive/lag roundtrips (255750 logical words incl
+signed-zero bit patterns; arbitrary binary16/32 words), 512 exact
+append copy-count identities. Not actual native/model test results.

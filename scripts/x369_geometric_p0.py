@@ -487,6 +487,17 @@ def main_run(a):
             else:exclusive_json(out,q)
         else:q=dict(identity=identity,complete=False,rows_done=parts[-1]["end"],rows_total=len(dev))
         print(json.dumps(q,allow_nan=False))
+    elif a.action=="kv_replay":
+        from scripts.x369_kv_segment_codec import replay_archive
+        from scripts.x369_process_geometric_federation import source_revision
+        require(a.kv_archive is not None and a.kv_segment_sha256 is not None and a.kv_index is not None and a.objective=="ar","pinned archive replay")
+        window=model.cfg.block_size if a.stream_window is None else a.stream_window
+        authority=dict(source_revision=source_revision(model),registration_sha256=file_sha256(mp),step=step,
+            window=window,retain_history=True,train_ids_sha256=s["train_ids"]["sha256"])
+        q=replay_archive(model,a.kv_archive,authority,a.kv_index,a.kv_segment_sha256,"cuda:0",a.kv_replay_tokens)
+        require(source_revision(model)==authority["source_revision"] and source_identity(ROOT,s["source_head"])==src,"replay source changed")
+        exclusive_json(d/f"kv_replay_{step:06d}_{a.kv_segment_sha256}.json",q)
+        print(json.dumps(q,allow_nan=False))
     elif a.action=="kv_fit":
         from scripts.x369_kv_fit import fit_model,publish_fit
         from scripts.x369_process_geometric_federation import source_revision
@@ -581,7 +592,7 @@ def main_run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit"))
+    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit","kv_replay"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
@@ -595,6 +606,7 @@ def main():
     p.add_argument("--stream-window",type=int)
     p.add_argument("--kv-archive",type=Path);p.add_argument("--kv-anchor-every",type=int,default=4)
     p.add_argument("--kv-fit",type=Path);p.add_argument("--kv-fit-sha256");p.add_argument("--kv-fit-rows",type=int,default=2)
+    p.add_argument("--kv-index",type=int);p.add_argument("--kv-segment-sha256");p.add_argument("--kv-replay-tokens",type=int,default=128)
     p.add_argument("--generation-receipt",type=Path)
     p.add_argument("--leech-lift",type=Path);p.add_argument("--leech-lift-sha256")
     p.add_argument("--future-edges",type=int,default=16);p.add_argument("--future-seconds",type=float,default=30.)
