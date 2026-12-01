@@ -1501,3 +1501,25 @@ matched campaign, native gfx803, <=90s chunk wrapper and existing
 dev/generation owners. Do not block this training on global future
 quotient, lattice membership, kernel or WAN. Those research
 claims remain separately scoped. No speed/quality measurement yet.
+
+
+## Dec 1 — whole-system operational stalk weld
+User direction: geometry-forward, whole first then fine; #1560 is
+donor, not separate neural dependency. Rechecked Leech #5 1d5cd92,
+#4 7a94a79; DASHI #1550 36b350d8, #1560 7390f743, #1094
+f883fdb, #1095 4498b98, #1265 b765776, #1291 c68b44f. Existing
+HistoryOrbitMoE source and selected owner duplicated the same
+orientation/expert/transition arithmetic. Extracted actual
+local_transport as common execution port (not a new observer).
+Normal step and selected owner now consume same operator; source
+still owns route, weight reduction in expert ID order, inactive
+history. Activation, history, orientation, output and successor
+are separate typed roles. No new parameter/state_dict, no zero
+shortcut or altered floating reduction, no performance claim.
+Native/source and selected-port byte parity regression written.
+Whole remaining path: independent paired/interaction target
+training on this same model, exact context transport and local
+guarded reuse (only when actual bytes/consumer squares pay it),
+variable-depth history support (not an arbitrary fixed-width
+network universality assertion), matched training and generation.
+No new P0 decision gate. Existing pinned runs untouched.

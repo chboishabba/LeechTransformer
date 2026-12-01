@@ -261,6 +261,32 @@ class HistoryOrbitMoE(nn.Module):
         norms=torch.linalg.vector_norm(h.double(),dim=-1,keepdim=True)
         return h*(cap/norms.clamp_min(1e-30)).clamp(max=1.).to(h.dtype)
 
+    def local_transport(self, e, raw_x, old_h, train_sign=False):
+        """One heterogeneous expert port, shared by source and selected owner.
+
+        Activation/history are distinct inputs; orientation is a signed
+        control readout, not semantic opposition. Output and next history
+        are distinct stalks. Preserve native batch grouping and operation
+        order (including IEEE zero signs); no zero skipping or altered
+        reduction inferred from the abstract port.
+        """
+        z = torch.cat((raw_x,old_h),dim=-1)
+        if self.route_geometry != "raw":
+            score = 2 * torch.nn.functional.linear(z, self.orientation.weight, None)
+            first = (z != 0).to(torch.int64).argmax(dim=-1, keepdim=True)
+            fallback = torch.sign(z.gather(-1, first))
+            sign = torch.where(score == 0, fallback, torch.sign(score))
+        else:
+            score = self.orientation(z)-self.orientation(-z)
+            sign = torch.where(score >= 0,torch.ones_like(score),-torch.ones_like(score))
+        if train_sign:
+            soft = torch.tanh(score/self.temperature)
+            sign = sign.detach()+(soft-soft.detach())
+        canon_x,canon_h = sign*raw_x,sign*old_h
+        y_c = self.experts[e](torch.cat((canon_x,canon_h),dim=-1))
+        h_c = self.transitions[e](torch.cat((canon_h,canon_x,y_c),dim=-1))
+        return sign*y_c,self.cap_history(sign*h_c),sign
+
     def step(self, x: torch.Tensor, history: torch.Tensor,
              train_sign: bool = False):
         ids,weights=self.select_source_experts(x,history)
@@ -277,28 +303,7 @@ class HistoryOrbitMoE(nn.Module):
             b_idx, slot = positions.unbind(1)
             raw_x = x.index_select(0,b_idx)
             old_h = history[b_idx,e]
-            z = torch.cat((raw_x,old_h),dim=-1)
-            if self.route_geometry != "raw":
-                # This is the bias-free odd part of the learned orientation
-                # scorer. An exact zero score on a nonzero state needs an
-                # antipodally consistent tie-break (first nonzero component).
-                score = 2 * torch.nn.functional.linear(z, self.orientation.weight, None)
-                first = (z != 0).to(torch.int64).argmax(dim=-1, keepdim=True)
-                fallback = torch.sign(z.gather(-1, first))
-                sign = torch.where(score == 0, fallback, torch.sign(score))
-                # At the unique fixed point z=0, sign=0 and the selected
-                # output/history remain zero, as required by oddness.
-            else:
-                score = self.orientation(z)-self.orientation(-z)
-                sign = torch.where(score >= 0,torch.ones_like(score),-torch.ones_like(score))
-            if train_sign:
-                soft = torch.tanh(score/self.temperature)
-                sign = sign.detach()+(soft-soft.detach())
-            canon_x,canon_h = sign*raw_x,sign*old_h
-            y_c = self.experts[e](torch.cat((canon_x,canon_h),dim=-1))
-            h_c = self.transitions[e](torch.cat((canon_h,canon_x,y_c),dim=-1))
-            y = sign*y_c
-            updated_h = self.cap_history(sign*h_c)
+            y,updated_h,sign = self.local_transport(e,raw_x,old_h,train_sign)
             if selected_y is not None:selected_y[b_idx,slot]=y
             contribution = y*weights[b_idx,slot,None]
             result = result.index_add(0,b_idx,contribution)
@@ -352,23 +357,7 @@ class HistoryOrbitMoE(nn.Module):
             rows,slots=positions.unbind(1)
             raw_x=x.index_select(0,rows)
             h=selected_histories[rows,slots]
-            z=torch.cat((raw_x,h),dim=-1)
-            if self.route_geometry!="raw":
-                score=2*torch.nn.functional.linear(z,self.orientation.weight,None)
-                first=(z!=0).to(torch.int64).argmax(dim=-1,keepdim=True)
-                fallback=torch.sign(z.gather(-1,first))
-                sign=torch.where(score==0,fallback,torch.sign(score))
-            else:
-                score=self.orientation(z)-self.orientation(-z)
-                sign=torch.where(score>=0,torch.ones_like(score),-torch.ones_like(score))
-            if train_sign:
-                soft=torch.tanh(score/self.temperature)
-                sign=sign.detach()+(soft-soft.detach())
-            cx,ch=sign*raw_x,sign*h
-            yc=self.experts[e](torch.cat((cx,ch),dim=-1))
-            hc=self.transitions[e](torch.cat((ch,cx,yc),dim=-1))
-            y=sign*yc
-            new_h=self.cap_history(sign*hc)
+            y,new_h,sign=self.local_transport(e,raw_x,h,train_sign)
             unweighted[rows,slots]=y
             if selected_weights is not None:
                 result=result.index_add(0,rows,y*selected_weights[rows,slots,None])
