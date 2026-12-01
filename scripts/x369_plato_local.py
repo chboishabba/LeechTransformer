@@ -66,7 +66,7 @@ def open_source(spec,base):
     tok=AutoTokenizer.from_pretrained(root,local_files_only=True,trust_remote_code=False)
     dtype={"float32":torch.float32,"float16":torch.float16}[spec["dtype"]]
     model=AutoModelForCausalLM.from_pretrained(root,local_files_only=True,trust_remote_code=False,
-                    torch_dtype=dtype,attn_implementation="eager").to(device).eval()
+                    torch_dtype=dtype,attn_implementation="eager",use_safetensors=True).to(device).eval()
     layers=model.get_submodule(spec["layers"])
     eos=tok.eos_token_id
     if type(eos)is not int:raise ValueError("explicit single EOS required")
@@ -104,6 +104,12 @@ def run(a):
     packet=None
     if a.action=="evaluate":
         packet=torch.load(pinned(base,spec["fit"]),map_location="cpu",weights_only=True)
+        if spec["evaluate_split"]=="heldout":
+            selected=torch.load(pinned(base,spec["selection"]),map_location="cpu",weights_only=True)
+            if (selected["schema"]!="x369.plato-selection.v1" or selected["selection_split"]!="dev" or
+                selected["facts_sha256"]!=spec["facts"]["sha256"] or selected["selected_fit_sha256"]!=spec["fit"]["sha256"]):
+                raise ValueError("heldout requires frozen dev selection")
+        elif spec["evaluate_split"]!="dev":raise ValueError("evaluation split")
     started=time.monotonic()
     rows=[]
     for i in range(a.start,a.stop):
@@ -115,6 +121,11 @@ def run(a):
             keys={l:capture_key(layers[l],lambda:forward(ids),pos).float().cpu() for l in indices}
             out=completion(layers[indices[0]],forward,ids,pos,None,max_tokens=spec["max_tokens"],eos=eos)
             rows.append(dict(index=i,keys=keys,baseline=decode(out)))
+        elif a.action=="standalone":
+            if spec["source"]["kind"]!="lila" or f.split!=spec["evaluate_split"] or f.split not in ("dev","heldout"):
+                raise ValueError("standalone recipient and evaluation split")
+            out=completion(layers[indices[0]],forward,ids,pos,None,max_tokens=spec["max_tokens"],eos=eos)
+            rows.append(dict(index=i,completion=decode(out),target=f.answer))
         else:
             # Fit and selection packets are precomputed from disjoint shards.
             if packet["schema"]!="x369.plato-fit.v1" or packet["facts_sha256"]!=spec["facts"]["sha256"]:raise ValueError("fact identity")
@@ -204,7 +215,7 @@ def fit_packet(a,spec,facts,base):
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("action",choices=["capture","fit","evaluate","targets"])
+    p.add_argument("action",choices=["capture","fit","evaluate","targets","standalone"])
     p.add_argument("--manifest",required=True,type=Path)
     p.add_argument("--start",type=int)
     p.add_argument("--stop",type=int)
