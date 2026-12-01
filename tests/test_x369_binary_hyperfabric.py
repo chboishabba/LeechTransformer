@@ -114,3 +114,27 @@ class BinaryHyperfabric(unittest.TestCase):
                 a,b=z.reshape(*shape[:-1],16//(2*stride),2,stride).unbind(-2)
                 z=torch.stack((a+b,a-b),dim=-2).reshape(shape)
             self.assertTrue(torch.equal(walsh16(y,axis),(z*.25).movedim(-1,axis)))
+
+
+    def test_hyperfabric_suffix_schedule_and_replay(self):
+        from scripts.x369_hyperfabric_learning import hyperfabric_layer_at,hyperfabric_suffix_step
+        from scripts.x369_geometric_learning import task,forward
+        self.assertEqual([hyperfabric_layer_at(i,1) for i in (1,3,7)],[None,0,0])
+        self.assertEqual([hyperfabric_layer_at(i,3) for i in (3,9,15,21)],[2,1,0,2])
+        cfg=LeechConfig(vocab_size=16,d_model=384,n_layers=2,n_heads=8,block_size=8,
+            dropout=0.,lambda_geo=.01,moe_experts=2,moe_top_k=2,moe_expert_width=12,
+            moe_even_width=12,moe_guarded_ffn=True,moe_deployed_parity=True,
+            moe_route_geometry="c2_c3_residual",moe_hyperfabric_residual="pair")
+        m=LeechGPT(cfg).eval();ids=torch.tensor([[1,2,3,4]])
+        for kind,visit in (("ar",0),("block",1)):
+            pr=task(ids,kind,2,41,2);old={k:v.clone() for k,v in m.state_dict().items()}
+            q=hyperfabric_suffix_step(m,pr,0,visit,.001)
+            self.assertEqual(q["backward_calls"],0)
+            self.assertLessEqual(q["objective_after"],q["objective_before"])
+            self.assertEqual(q["objective_after"],float(forward(m,pr)[0]))
+            self.assertFalse(q["orientation_discarded"])
+            self.assertNotIn("select_source_experts",m.blocks[0].moe.__dict__)
+            for k,v in m.state_dict().items():
+                if k!="blocks.0.moe.hyperfabric_weight" or not q["route_accepted"]:
+                    self.assertTrue(torch.equal(old[k],v),k)
+            if q["route_accepted"]:self.assertTrue(q["full_source_replay"])

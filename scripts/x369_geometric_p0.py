@@ -241,9 +241,15 @@ def main_run(a):
             if parts is not None and t%4==2:
                 layer=len(parts)-1-((t//4)%len(parts))
                 q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
-            elif opt is None and kind is not None and t%(2*len(model.blocks))==3:
-                from scripts.x369_hyperfabric_learning import hyperfabric_step
-                q=hyperfabric_step(model,pr,s["learning_rate"],a.sigma)
+            elif opt is None and kind is not None and t%max(4,2*len(model.blocks))==3:
+                from scripts.x369_hyperfabric_learning import (hyperfabric_step,
+                    hyperfabric_layer_at,hyperfabric_suffix_step)
+                layers=len(model.blocks);layer=hyperfabric_layer_at(t,layers)
+                if layer==layers-1:
+                    q=hyperfabric_step(model,pr,s["learning_rate"],a.sigma)
+                else:
+                    visit=((t-3)//max(4,2*layers))//layers
+                    q=hyperfabric_suffix_step(model,pr,layer,visit,a.sigma)
             elif opt is None and route_metric in ("fisher384","fisher_hyperfabric") and t%(2*len(model.blocks))==1:
                 from scripts.x369_route_geometry384 import metric_route_step
                 q=metric_route_step(model,pr,s["learning_rate"],a.sigma,solver_chart=route_metric)

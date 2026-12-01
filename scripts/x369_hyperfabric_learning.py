@@ -172,3 +172,87 @@ def signed_pair_fisher(D,w,contrast,g,damping=1e-3,iters=32,tolerance=1e-5):
     x,info=fisher_direction(D,w,g,damping=damping,iters=iters,tolerance=tolerance)
     info.update(solver="full_signed_primal",dual_attempt=attempt,orientation_retained=True)
     return x,info
+
+
+def hyperfabric_layer_at(step,layers):
+    """Late-to-early absolute schedule; single-layer slot is reachable."""
+    if type(step) is not int or type(layers) is not int or step<1 or layers<1:
+        raise ValueError("absolute step and layers")
+    period=max(4,2*layers)
+    return layers-1-((step-3)//period)%layers if step%period==3 else None
+
+
+@torch.no_grad()
+def hyperfabric_suffix_step(model,problem,layer,visit,sigma):
+    """Earlier-layer signed source rows and retained native complement.
+    Recompute all downstream routes/history; no derivative transport claim.
+    """
+    from types import MethodType
+    from scripts.x369_geometric_learning import prefix_state,suffix,forward
+    if (model.training or not 0<=layer<len(model.blocks)-1 or
+        type(visit) is not int or visit<0 or not math.isfinite(sigma) or sigma<=0):
+        raise ValueError("earlier-layer replay budget")
+    core=model.blocks[layer].moe;p=core.hyperfabric_weight
+    if not p.requires_grad or core.hyperfabric_residual not in ("pair","e8"):
+        raise ValueError("active hyperfabric source")
+    if ("select_source_experts" in core.__dict__ or
+        getattr(core,"route_probe_action",None) is not None or
+        hasattr(core,"_retained_hyperfabric_features")):
+        raise ValueError("unmodified source required")
+    old=p.clone();boundary=prefix_state(model,problem,layer)
+    source=forward(model,problem);rows=[]
+    original=core.select_source_experts
+    def observe(_self,x,h):
+        ids,w=original(x,h)
+        if ids.shape[1]!=2:raise ValueError("top-two relative source")
+        f=score_features(x[:,None,:].expand_as(h),h,core.hyperfabric_residual)
+        chosen=f[torch.arange(x.shape[0],device=x.device)[:,None],ids]
+        d=chosen[:,0]-chosen[:,1]
+        if not bool(torch.isfinite(d).all()):raise ValueError("nonfinite source rows")
+        rows.append(d)
+        return ids,w
+    core.select_source_experts=MethodType(observe,core)
+    try:base=suffix(model,problem,layer,boundary)
+    finally:delattr(core,"select_source_experts")
+    if not rows or source[2]!=base[2] or not all(torch.equal(a,b) for a,b in zip(source[:2],base[:2])):
+        raise ValueError("full source and retained prefix disagree")
+    if not bool(torch.isfinite(base[0])):raise ValueError("nonfinite source objective")
+    D=torch.cat(rows);norms=D.norm(dim=-1)
+    active=(norms>0).nonzero(as_tuple=False).flatten()
+    # Already in coefficient chart. Preserve all signs; no second transform.
+    u=torch.zeros_like(p);coordinate=None;row=None
+    if visit%2==0 and active.numel():
+        row=int(active[(visit//2)%active.numel()]);u[0]=D[row]/norms[row]
+        direction_kind="source_signed_relative"
+    else:
+        coordinate=(visit//2)%p.shape[-1];u[0,coordinate]=1
+        direction_kind="retained_native_coordinate"
+    if not bool(torch.isfinite(u).all()):raise ValueError("nonfinite direction")
+    trials=[];best=None;chosen=0;accepted=False;replayed=False
+    try:
+        for sign in (-1,1):
+            p.copy_(old+sign*sigma*u)
+            if torch.equal(p,old):
+                trials.append(dict(sign=sign,changed=False));continue
+            q=suffix(model,problem,layer,boundary);v=float(q[0])
+            trials.append(dict(sign=sign,changed=True,objective=v if math.isfinite(v) else None))
+            if math.isfinite(v) and v<float(base[0]) and (best is None or v<float(best[0])):
+                best=q;chosen=sign
+        if best is not None:
+            p.copy_(old+chosen*sigma*u)
+            actual=forward(model,problem);replayed=True
+            accepted=(actual[2]==best[2] and all(torch.equal(a,b) for a,b in zip(actual[:2],best[:2]))
+                and float(actual[0])<float(source[0]))
+    finally:
+        if not accepted:p.copy_(old)
+    q=actual if accepted else source
+    return dict(train_ce_before=float(source[1]),train_ce_after=float(q[1]),
+        objective_before=float(source[0]),objective_after=float(q[0]),target_tokens=source[2],
+        layer=layer,parameter="moe.hyperfabric_weight",hyperfabric_kind=core.hyperfabric_residual,
+        direction_kind=direction_kind,observed_rows=D.shape[0],nonzero_rows=active.numel(),
+        observed_row=row,coordinate=coordinate,route_accepted=accepted,route_trials=trials,
+        accepted_sign=chosen if accepted else 0,route_parameter_delta_norm=float((p-old).norm()),
+        full_source_replay=replayed,full_source_calls=1+int(replayed),prefix_blocks=layer,
+        suffix_blocks=(1+sum(t["changed"] for t in trials))*(len(model.blocks)-layer),
+        orientation_discarded=False,route_cell_fixed=False,backward_calls=0,
+        full_gradient_claimed=False,actual_rank_certified=False)

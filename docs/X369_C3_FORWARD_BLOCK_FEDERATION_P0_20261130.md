@@ -1230,3 +1230,21 @@ orientation_observation and full source replay; no speed claim
 from reduced dimensions. Native execution only after regressions;
 do not restart historical dense training. No binary-only lossy
 mode enabled.
+
+
+## Dec 1 — earlier-layer signed source replay (P3/W2)
+Reuse the final-layer metric owner and complete prefix/suffix. Capture
+actual selected signed relative rows; alternate normalized row probes
+and native coefficient probes to retain the complement. Both signed
+proposals recompute the entire affected nonlinear/recurrent suffix,
+including route changes. Fresh full-model objective, CE and token count
+must exactly match suffix baseline and winning proposal; strict fit
+improvement or restore. No backward, rank truncation, second transform
+or stale cache. Absolute schedule visits every layer late-to-early,
+single-layer slot reachable. Final layer still uses existing Fisher.
+New warm registration required; pinned runs untouched. This is
+objective replay, not bitwise full-state parity or full-gradient credit.
+Added source test for AR/block replay, parameter isolation and schedule;
+unrun. Extra full source forwards have a cost, no speed claim. E8 root
+orientation, embedding/position credit, independent-process transaction
+and sustained matched native quality/cost remain open. Attribution unchanged.
