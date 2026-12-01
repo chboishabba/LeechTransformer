@@ -5,7 +5,6 @@ Greedy verification follows speculative decoding prior art (Leviathan,
 Kalman, Matias; Chen et al., 2023). DASHI extension uses existing
 masked block and immutable prefix histories. No new default layers.
 """
-import math
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -34,7 +33,10 @@ class AdjacentWrite(nn.Module):
         return torch.cat((h[:,:prefix+1],changed),dim=1),features
 
     def embedding_loss(self,features,target_embeddings):
-        target=self.predict(target_embeddings.detach())
+        # Freeze the target chart for this loss; the target is a supplied
+        # rank-dimensional output-embedding coordinate, not a learned
+        # self-target. A corpus-derived fixed chart must be fitted separately.
+        target=target_embeddings.detach().to(features)
         if target.shape!=features.shape:raise ValueError("matched embedding targets")
         return (1-F.cosine_similarity(features,target,dim=-1)).mean()
 
