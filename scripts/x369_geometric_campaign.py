@@ -4,7 +4,7 @@ Four matched arms use the same warm language weights and fixed sampler.
 Each subprocess has a hard <=90s deadline. No holdout, no original model
 requirement, no score-based model selection. Original runs are immutable.
 """
-import argparse,json,subprocess,sys,time
+import argparse,json,math,subprocess,sys,time
 from pathlib import Path
 import numpy as np
 from scripts.x369_corpus_admission import require,strict_json
@@ -118,7 +118,10 @@ def invoke(a,arm,action,*extra):
         "--objective",objective,"--method",method,"--prefix",str(a.prefix),
         "--rounds",str(a.rounds),"--sigma",str(a.sigma),"--eval-rows",str(a.eval_rows),
         "--workers",str(a.workers),*extra]
+    tic=time.perf_counter()
+    print(json.dumps(dict(status="child_start",arm=arm,action=action,args=list(extra),timeout_seconds=a.timeout)),flush=True)
     subprocess.run(cmd,cwd=ROOT,check=True,timeout=a.timeout)
+    print(json.dumps(dict(status="child_complete",arm=arm,action=action,args=list(extra),elapsed_seconds=time.perf_counter()-tic)),flush=True)
 
 def advance(a):
     s=strict_json(a.spec.read_bytes());source_identity(ROOT,s["source_head"])
@@ -153,6 +156,21 @@ def advance(a):
             if not rp.exists():break
             step=t
         return step
+    def preflight(arm):
+        # Read-only except registration and receipts; the disposable
+        # update case never publishes a checkpoint. Only at warm start.
+        if not a.preflight or progress(arm)!=start:return
+        cases=["forward","cache","update"]
+        if arm=="ar_adaptive_moment":cases.append("memory")
+        root=a.output/arm;mp=root/"registration.json"
+        for case in cases:
+            out=root/f"preflight_{start:06d}_{case}.json"
+            if not out.exists():invoke(a,arm,"preflight","--preflight-case",case)
+            q=strict_json(out.read_bytes());reg=strict_json(mp.read_bytes())
+            require(q["case"]==case and q["step"]==start and q["registration_sha256"]==sha(mp)
+                and q["model_before_sha256"]==reg["initial_model_sha256"] and q["checkpoint_written"] is False,
+                "preflight receipt identity")
+        print(json.dumps(dict(status="preflight_complete",arm=arm,cases=cases,step=start)),flush=True)
     def evaluate(arm,step):
         if step not in milestones:return
         for kind in ("ar","block"):
@@ -189,7 +207,9 @@ def advance(a):
         else:
             require(not any(a.output.iterdir()),"new campaign directory")
             exclusive_json(mp,reg)
-        for arm in selected:evaluate(arm,progress(arm))
+        for arm in selected:
+            preflight(arm)
+            evaluate(arm,progress(arm))
         # One bounded child per arm in each round; never choose by scores.
         tic=time.perf_counter();initial=sum(progress(arm) for arm in selected)
         for _ in range(a.chunks):
@@ -209,6 +229,65 @@ def advance(a):
                     eta_includes_observed_eval_overhead_only=True)),flush=True)
         print(json.dumps(dict(progress={arm:progress(arm) for arm in selected},
             target=s["steps"],milestones=milestones,release_admitted=False)))
+def trace_summary(trace):
+    if not trace:return dict(steps=0,target_tokens=0,seconds=0.,tokens_per_second=None,
+        peak_allocated_bytes=None,train_ce_before=None,train_ce_after=None,points=[])
+    n=0;secs=0.;points=[]
+    for q in trace:
+        n+=q["target_tokens"];secs+=q["seconds"]
+        points.append(dict(step=q["step"],tokens=n,seconds=secs,
+            ce_before=q.get("train_ce_before"),ce_after=q.get("train_ce_after"),
+            objective_before=q.get("objective_before"),objective_after=q.get("objective_after"),
+            tokens_per_second=q["tokens_per_second"],peak_allocated_bytes=q["peak_bytes"]))
+    return dict(steps=len(trace),target_tokens=n,seconds=secs,tokens_per_second=n/max(secs,1e-12),
+        peak_allocated_bytes=max(q["peak_bytes"] for q in trace),
+        train_ce_before=trace[0].get("train_ce_before"),train_ce_after=trace[-1].get("train_ce_after"),
+        points=points)
+
+def report(a):
+    # No GPU work, no scoring-driven selection and no training changes.
+    s=strict_json(a.spec.read_bytes());root=a.output.resolve()
+    with run_lock(root):
+        reg=strict_json((root/"campaign.json").read_bytes())
+        require(reg["spec_sha256"]==sha(a.spec) and reg["source_head"]==s["source_head"],"campaign spec identity")
+        source_identity(ROOT,s["source_head"])
+        result={}
+        for arm in reg["arms"]:
+            d=root/arm;mp=d/"registration.json"
+            if not mp.exists():
+                result[arm]=dict(status="not_registered");continue
+            m=strict_json(mp.read_bytes());obj,method=arm.split("_",1)
+            require(m["spec"]==s and m["objective"]==obj and m["method"]==method
+                and m["schedule"]==reg["schedule"]
+                and all(m[k]==reg[k] for k in ("prefix","rounds","sigma","eval_rows")),
+                "arm registration identity")
+            step,last=chain(d,m);start=segment_start(m)
+            points=[];stream=[];paired=[]
+            for t in [start]+[v for v in m["schedule"] if v<=step]:
+                expected=m["initial_model_sha256"] if t==start else strict_json((d/f"receipt_{t:06d}.json").read_bytes())["model_sha256"]
+                for kind in ("ar","block"):
+                    p=d/f"dev_{kind}_{t:06d}.json"
+                    if not p.exists():continue
+                    q=strict_json(p.read_bytes());i=q["identity"]
+                    require(q["complete"] is True and i["step"]==t and i["model_sha256"]==expected
+                        and i["registration_sha256"]==sha(mp) and i["objective"]==kind
+                        and i["ids_sha256"]==s["dev_ids"]["sha256"],"dev report identity")
+                    points.append(q)
+                for label,collection in (("stream_dev",stream),("paired_dev",paired)):
+                    p=d/f"{label}_{t:06d}.json"
+                    if not p.exists():continue
+                    q=strict_json(p.read_bytes());i=q["identity"]
+                    require(q["complete"] is True and i["step"]==t and i["model_sha256"]==expected
+                        and i["registration_sha256"]==sha(mp),"auxiliary report identity")
+                    if label=="stream_dev":require(i["ids_sha256"]==s["dev_ids"]["sha256"] and i["window"]==s["stream_training_window"],"stream report scope")
+                    else:require(i["manifest_sha256"]==s["paired_training"]["sha256"],"paired report scope")
+                    collection.append(q)
+            result[arm]=dict(step=step,target=s["steps"],start=start,execution=m["execution"],
+                training=trace_summary([] if last is None else last["trace"][start:]),development=points,
+                stream_development=stream,paired_development=paired)
+        print(json.dumps(dict(schema="x369.geometric-campaign.report.v1",campaign=reg,
+            arms=result,heldout_opened=False,release_admitted=False),allow_nan=False))
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="action",required=True)
@@ -234,5 +313,8 @@ def main():
     z.add_argument("--workers",type=int,default=2)
     z.add_argument("--chunks",type=int,default=1);z.add_argument("--every",type=int,default=5)
     z.add_argument("--timeout",type=float,default=90)
-    a=p.parse_args();{"prepare":prepare,"extend":extend,"advance":advance}[a.action](a)
+    z.add_argument("--preflight",action="store_true",help="bounded disposable source checks at initial warm step")
+    z=sub.add_parser("report")
+    for k in ("spec","output"):z.add_argument("--"+k,type=Path,required=True)
+    a=p.parse_args();{"prepare":prepare,"extend":extend,"advance":advance,"report":report}[a.action](a)
 if __name__=="__main__":main()

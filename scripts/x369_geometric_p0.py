@@ -315,7 +315,8 @@ def main_run(a):
             rows=deterministic_indices(len(tr),s["batch"],t,s["seed"])
             ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
             pr=problem(ids,reg,s["seed"]+t)
-            torch.cuda.synchronize();tic=time.perf_counter()
+            torch.cuda.synchronize();torch.cuda.reset_peak_memory_stats()
+            allocated_before=torch.cuda.memory_allocated();tic=time.perf_counter()
             if a.method=="process_federated" and t%4==2:
                 from scripts.x369_process_owner_learning import process_owned_step
                 layer=len(model.blocks)-1-((t//4)%len(model.blocks))
@@ -381,7 +382,9 @@ def main_run(a):
             torch.cuda.synchronize();secs=time.perf_counter()-tic
             require(all(bool(torch.isfinite(p).all()) for p in model.parameters()),"nonfinite model")
             q.update(step=t,row_indices=rows,seconds=secs,tokens_per_second=q["target_tokens"]/max(secs,1e-12),
-                peak_bytes=torch.cuda.max_memory_allocated(),
+                peak_bytes=torch.cuda.max_memory_allocated(),allocated_before_bytes=allocated_before,
+                peak_incremental_allocated_bytes=max(0,torch.cuda.max_memory_allocated()-allocated_before),
+                peak_reserved_bytes=torch.cuda.max_memory_reserved(),
                 worker_parameter_bytes=0 if parts is None else sum(p.worker_parameter_bytes for p in parts))
             trace.append(q);print(json.dumps(q,allow_nan=False),flush=True)
         check_pair_bytes(paired)
@@ -392,7 +395,8 @@ def main_run(a):
                 file_sha256(parent/f"receipt_{t:06d}.json")==cont["receipt_sha256"],"parent identity changed")
         h=model_digest(model);cp=d/f"step_{end:06d}.pt"
         require(not cp.exists(),"checkpoint exists")
-        (durable_checkpoint if process_mode else atomic_torch)(cp,dict(model_state_dict=to_cpu_tree(model.state_dict()),config=dataclasses.asdict(model.cfg),
+        from scripts.x369_process_owner_learning import durable_checkpoint,durable_receipt
+        durable_checkpoint(cp,dict(model_state_dict=to_cpu_tree(model.state_dict()),config=dataclasses.asdict(model.cfg),
             registration_sha256=file_sha256(mp),step=end,trace=trace,
             optimizer_state_dict=None if opt is None else to_cpu_tree(opt.state_dict()),rng_state=_capture_rng()))
         reopened=load_model(cp)
@@ -407,7 +411,7 @@ def main_run(a):
                 require(trace[-1]["parent_source_revision"]==before_revision and
                     trace[-1]["candidate_source_revision"]==revision,"owner transaction revision")
             receipt.update(source_revision=revision,before_source_revision=before_revision)
-        (durable_receipt if process_mode else exclusive_json)(d/f"receipt_{end:06d}.json",receipt)
+        durable_receipt(d/f"receipt_{end:06d}.json",receipt)
     elif a.action=="stream_eval":
         from scripts.x369_p0_cache_probe import stream_language_value
         require(stream_window is not None,"explicit stream development policy")

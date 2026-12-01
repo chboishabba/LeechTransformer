@@ -1894,3 +1894,64 @@ registered spec or frozen assay. No larger programme prerequisite.
 Further rank fit only after measured joint rank and actual
 quality/compute; unbounded archive search, learned retrieval,
 long-horizon drift and native fused kernels remain refinements.
+
+
+## Dec 1 — native run launch cut
+User approved moving to measurement. Source readback of PR5 774b3a7
+and formal 5f20fe1: original forward/cache signatures and config
+inference checked. Campaign advance --preflight now runs disposable
+forward/cache/update (AR moment also memory) at initial warm step,
+one bounded child per case; verifies pinned receipt identity and
+does not publish a model update. Existing campaign registration
+schema unchanged. Every child prints start and elapsed-completion
+records, including dev shards. Existing checkpoint progress/rate/
+ETA retained. All training methods now publish checkpoints and
+receipts using existing fsync/no-overwrite owner; failed checkpoint
+verification leaves explicit unadmitted orphan, do not delete or
+overwrite it. Step allocation peaks reset individually, report
+allocated-before/incremental/reserved and total measured peak.
+Read-only report validates registered chain and dev identities,
+emits train curves, token-weighted elapsed throughput, peaks,
+ordinary AR/block and auxiliary stream/paired dev metrics.
+No fabricated paths to user's warm spec or checkpoint.
+
+### First matched native campaign (run from current clean PR5)
+Use the existing receipt-bound all-active warm spec and its exact
+old checkout, NOT a changed old registration. Native gfx803
+environment from previous accepted runs; no CPU neural fallback.
+Example shell (set actual paths first; fresh directories):
+
+```sh
+python -m scripts.x369_geometric_campaign prepare \
+  --spec "$WARM_SPEC" --old-checkout "$OLD_CHECKOUT" \
+  --source-head "$(git rev-parse HEAD)" --steps 96 --chunk-steps 1 \
+  --hyperfabric-residual e8 --route-metric fisher_hyperfabric \
+  --output "$NEW_SPEC_DIR"
+
+python -m scripts.x369_geometric_campaign advance \
+  --spec "$NEW_SPEC_DIR/spec.json" --output "$AR_RUNS" \
+  --arm ar_adaptive_unified --arm ar_adaptive_fibre --arm ar_adaptive_moment \
+  --prefix 32 --rounds 4 --sigma .001 --eval-rows 4 \
+  --chunks 1 --every 8 --timeout 90 --preflight
+
+python -m scripts.x369_geometric_campaign report \
+  --spec "$NEW_SPEC_DIR/spec.json" --output "$AR_RUNS"
+```
+
+Use prefix 32 only if admitted rows are longer; otherwise use a
+valid fixed shorter prefix for ALL arms. The initial horizon 96
+covers one dedicated 8L layer sweep for 12 layers, not sustained
+convergence. First invocation performs preflight, complete baseline
+dev and one committed step per arm. Repeat same advance flags
+with --chunks 7 then subsequent <=100 chunks; no change to
+arm list, milestones or rule. Separate matched block campaign
+uses same spec and a NEW output with block_adaptive_unified,
+block_adaptive_fibre, block_adaptive_moment. Do not conflate AR
+perplexity with masked-token exp CE. Keep first campaign ordinary
+(no new paired/retrieval/stream assets unless already declared);
+then a distinct warm spec with explicit valid stream window,
+signed2 feature and/or moment catalog to measure recurrence
+across boundaries. Use generate --decode probe for cached/full
+comparison and stream_moment[_hybrid] for actual memory policy.
+No GPU/kernel/CI run here. Actual local paths and native receipts
+remain necessary; no more speculative architecture prerequisite.
