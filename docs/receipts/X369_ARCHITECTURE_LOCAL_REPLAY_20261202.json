@@ -1,0 +1,53 @@
+{
+  "schema": "x369.local-composition-replay.v1",
+  "source_head": "25c7f8a2025337413e004d4f9bcbf91fe5eae419",
+  "symbolic_commit": "8e682e30f9c6cade0f10d9cb4f50831ac0a1e238",
+  "environment": {
+    "torch": "2.10.0+cpu",
+    "sympy": "1.14.0",
+    "pytest": "9.0.2",
+    "device": "cpu",
+    "child_timeout_seconds": 90
+  },
+  "blob_sha1": {
+    "scripts/x369_architecture_donors.py": "7b2228eec1a64b4265fdbb6e00f1f22026122605",
+    "scripts/x369_deployment_tiers.py": "03fe69054f6222597801f9df3bcbe673772447c0",
+    "tests/test_x369_architecture_donors.py": "51449bd860e56e8c4248364177221817112deedd",
+    "scripts/x369_plato_bounds.py": "6342ad3f828d40cfcaf5dbf9144a5ccac177d4de",
+    "tests/test_x369_plato_bounds.py": "3b05af864146dee2a6de624aff8c65d6af63ce0a",
+    "scripts/check_x369_composed_architecture_sympy.py": "460b20d5423b51508a1d939233f4ef8f6c31dd31"
+  },
+  "pytest": {
+    "command": "OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 timeout 90 python -m pytest -q tests/test_x369_architecture_donors.py tests/test_x369_plato_bounds.py",
+    "actual_scope": "temporary directory containing only the two listed tests; executed python -m pytest -q tests",
+    "passed": 10,
+    "failed": 0,
+    "seconds": 1.35
+  },
+  "sympy": {
+    "checks": {
+      "carving_compute": 1,
+      "composed_depth_read": 64,
+      "composed_rank_and_neuron": 64,
+      "constructed_cache_scalar_ratio": 1,
+      "duplicate_nonlinear": 64,
+      "duplicate_unit": 1,
+      "joint_rank_key_scores": 64,
+      "joint_rank_values": 64,
+      "nonlinear_value_noncommutation": 1,
+      "zero_write_future_collision": 1
+    },
+    "total": 325,
+    "constructed_cache_scalars_per_token": {
+      "dense": 48,
+      "shared": 2,
+      "ratio": 24
+    }
+  },
+  "limits": [
+    "synthetic rational fixture only",
+    "no model checkpoint loaded",
+    "no GPU, full learner, Agda kernel or external teacher execution",
+    "no empirical model compression or speed claim"
+  ]
+}
