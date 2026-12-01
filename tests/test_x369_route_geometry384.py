@@ -49,3 +49,15 @@ class Geometry384(unittest.TestCase):
         if q["route_accepted"]:
             self.assertTrue(q["full_source_replay"])
             self.assertTrue(q["metric_solve"]["converged"])
+
+
+    def test_fp32_restarted_solver_keeps_original_gate(self):
+        gen=torch.Generator().manual_seed(369)
+        D=torch.randn(48,384,generator=gen)*torch.linspace(.25,2.,384)
+        w=torch.rand(48,generator=gen)*.25
+        g=D.T@torch.randn(48,generator=gen)
+        x,q=fisher_direction(D,w,g)
+        actual=float((D.T@(w*(D@x))+q["ridge"]*x-g).norm()/g.norm())
+        self.assertEqual(q["iteration_budget"],128)
+        self.assertAlmostEqual(q["residual_relative"],actual,places=6)
+        if q["converged"]:self.assertLessEqual(actual,1.01e-5)

@@ -1955,3 +1955,37 @@ across boundaries. Use generate --decode probe for cached/full
 comparison and stream_moment[_hybrid] for actual memory policy.
 No GPU/kernel/CI run here. Actual local paths and native receipts
 remain necessary; no more speculative architecture prerequisite.
+
+
+## Dec 1 — native b301927 measured findings and corrective cut
+User-supplied native report Section58: 72/77 batch PASS; process
+federation 4/4 standalone (reported total 73/77); three torus
+sign failures and one tied fixture failure. gfx803 pull_query
+einsum nondeterminism eliminated by deterministic algorithms in
+user diagnostic. KV and moment matched through step8: AR PPL
+139.6212->139.9967 and 158.6746->158.9467; 16.92 vs 17.36
+train tok/s, identical reported total peak; no backward. Frozen
+63-target assay fibre same CE 4.223253 and 63/63 top1, 2x
+logical state reduction, 26.42 vs 27.96 tok/s; signed2 4.3044
+CE vs 369 4.4712, 22.38 vs 11.01 tok/s. Participation ratio
+10.01..83.11, NOT exact algebraic rank. Tree no accepted coarse
+sites. Cached generation KV 25.78 vs 369 5.77 tok/s. CG steps1/3
+declined at 32 iters, endpoint and family steps5/7 >55% elapsed.
+Phase intervention aggregate benefit not established. Reported
+by user, raw external files not independently accessed here.
+
+Fix active torus translation gather x-shift to agree with +sin
+Fourier action; explicit actual tied alias in regression fixture
+(no production retie or checkpoint semantic change); direct
+pull/read contractions explicit batched matmul; register
+deterministic algorithms true for all newly prepared matched
+arms, exact source gate unchanged. Runtime receipt binds setting.
+Existing b301927 runs immutable; changes require fresh spec,
+not same-rule continuation. CG default128 (also signed dual),
+refresh original residual on apparent convergence or every32,
+restart same preconditioned system; unchanged final residual
+threshold and original-source acceptance. No claimed native
+convergence until user reruns. Prioritize signed2 fresh warm
+spec (--moment-feature signed2), actual lower-rank projection
+probe next; do not pretend low participation ratio proves rank.
+User execution required; no GPU/CI/kernel run in this cut.

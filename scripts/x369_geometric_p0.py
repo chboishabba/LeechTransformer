@@ -147,7 +147,13 @@ def main_run(a):
     route_metric=s.get("route_metric","source_euclidean")
     require(route_metric in ("source_euclidean","fisher384","fisher_hyperfabric"),"route metric")
     require(route_metric=="source_euclidean" or a.method!="adamw","metric is a geometric optimizer rule")
+    deterministic=s.get("deterministic_algorithms",True)
+    require(type(deterministic) is bool,"deterministic source setting")
+    # All matched arms use the same explicit runtime mode. Exact replay
+    # is not replaced by a tolerance; fail if native ops are unsupported.
+    torch.use_deterministic_algorithms(deterministic)
     src=source_identity(ROOT,s["source_head"]);gpu=assert_gpu();gpu["torch"]=str(gpu["torch"])
+    gpu["deterministic_algorithms"]=torch.are_deterministic_algorithms_enabled()
     require(str(gpu["architecture"]).startswith("gfx803"),"native gfx803")
     donor=load_model(assets["teacher"],assets.get("config"))
     require(donor.cfg.moe_guarded_ffn==(s["mode"]=="student"),

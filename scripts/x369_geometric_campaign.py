@@ -38,7 +38,8 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
             "explicit all-active warm spec")
     source_identity(ROOT,a.source_head)
     require("continuation" not in s,"use explicit extend for continuation; warm reset needs a new spec")
-    new=dict(s,source_head=a.source_head,steps=a.steps,chunk_steps=a.chunk_steps)
+    new=dict(s,source_head=a.source_head,steps=a.steps,chunk_steps=a.chunk_steps,
+        deterministic_algorithms=True)
     require(type(a.steps) is int and a.steps>=a.chunk_steps>0,"budget")
     if a.route_metric is not None:new["route_metric"]=a.route_metric
     if a.hyperfabric_residual is not None:new["hyperfabric_residual"]=a.hyperfabric_residual

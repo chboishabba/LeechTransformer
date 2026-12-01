@@ -55,8 +55,10 @@ def weyl_translation(x,shift):
     return out
 
 def shift_indices(shift):
+    # Active site translation: moved[x] = original[x-shift].
+    # For the +sin Fourier basis this gives +phase in translate_wave8.
     return [next(j for j,(u,v) in enumerate(SITES)
-        if (u-x-shift[0])%3==0 and (v-y-shift[1])%3==0) for x,y in SITES]
+        if (u-x+shift[0])%3==0 and (v-y+shift[1])%3==0) for x,y in SITES]
 
 def full_sheet_translate(sheet,shift):
     if sheet.shape[-1]!=9:raise ValueError("completed nine sheet")

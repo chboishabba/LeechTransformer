@@ -64,7 +64,7 @@ def relative_design(observed):
         ps.append(w[:,0]*w[:,1])
     return torch.cat(ds),torch.cat(ps)
 
-def fisher_direction(design,weights,g,damping=1e-3,iters=32,tolerance=1e-5,*,ridge_override=None):
+def fisher_direction(design,weights,g,damping=1e-3,iters=128,tolerance=1e-5,*,ridge_override=None):
     """Damped selected-score Fisher contraction, matrix-free native CG.
     H = D^T diag(w1*w2) D + damping I. This is the selected router
     distribution metric, NOT the full language-loss Hessian.
@@ -84,18 +84,27 @@ def fisher_direction(design,weights,g,damping=1e-3,iters=32,tolerance=1e-5,*,rid
     norm=float(g.norm())
     if norm==0:return g.clone(),dict(converged=True,iterations=0,residual_relative=0.,ridge=ridge)
     x=torch.zeros_like(g);r=g.clone();z=r/(diagonal+ridge);p=z.clone();rz=(r*z).sum()
-    count=0
+    count=0;restarts=0
     for i in range(iters):
         Ap=matvec(p);den=(p*Ap).sum()
         if not bool(torch.isfinite(den)) or float(den)<=0:break
         alpha=rz/den;x=x+alpha*p;r=r-alpha*Ap;count=i+1
-        if float(r.norm())<=tolerance*norm:break
+        # Recursive residual can drift from the original system in FP32.
+        # Refresh on apparent convergence or a periodic restart, then
+        # restart PCG in the same SPD metric; never relax the gate.
+        if float(r.norm())<=tolerance*norm or count%32==0:
+            r=g-matvec(x)
+            if float(r.norm())<=tolerance*norm:break
+            z=r/(diagonal+ridge);p=z.clone();rz=(r*z).sum();restarts+=1
+            if not bool(torch.isfinite(rz)) or float(rz)<=0:break
+            continue
         z=r/(diagonal+ridge);new=(r*z).sum()
         if not bool(torch.isfinite(new)) or float(rz)<=0:break
         p=z+(new/rz)*p;rz=new
     residual=float((matvec(x)-g).norm())/norm
     good=math.isfinite(residual) and residual<=tolerance and bool(torch.isfinite(x).all()) and float((x*g).sum())>0
     return x,dict(converged=good,iterations=count,residual_relative=residual,ridge=ridge,
+        iteration_budget=iters,residual_restarts=restarts,
         observed_rows=D.shape[0],parameter_width=d,rank_upper_bound=min(D.shape),
         actual_rank_certified=False)
 

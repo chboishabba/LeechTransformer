@@ -133,7 +133,7 @@ def hyperfabric_step(model,problem,lr,sigma):
 
 
 @torch.no_grad()
-def signed_pair_fisher(D,w,contrast,g,damping=1e-3,iters=32,tolerance=1e-5):
+def signed_pair_fisher(D,w,contrast,g,damping=1e-3,iters=128,tolerance=1e-5):
     """Solve the full even+oriented relative feature system.
 
     For exact top2 local credit g=D^T diag(w) contrast, let

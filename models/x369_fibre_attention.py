@@ -65,12 +65,12 @@ def pull_query(module,x):
     R=module.W_leech[:24,:24]
     q=q.reshape(B,H,T,-1,24)
     q=((q@R)@R.t()).reshape(B,H,T,d)
-    return torch.einsum("bhtd,hdf->bhtf",q,wk.reshape(H,d,D))
+    return torch.matmul(q.contiguous(),wk.reshape(1,H,d,D))
 
 def read_values(module,a,X):
     D=X.shape[-1];H=module.n_heads;d=module.head_dim
     wv=module.qkv.weight[2*D:].reshape(H,d,D)
-    y=torch.einsum("bhtf,hdf->bhtd",a@X[:,None],wv)
+    y=torch.matmul(a@X[:,None],wv.transpose(-1,-2).contiguous().unsqueeze(0))
     if module.qkv.bias is not None:
         y=y+a.sum(-1,keepdim=True)*module.qkv.bias[2*D:].reshape(1,H,1,d)
     return projected_output(module,y)
