@@ -1989,3 +1989,23 @@ convergence until user reruns. Prioritize signed2 fresh warm
 spec (--moment-feature signed2), actual lower-rank projection
 probe next; do not pretend low participation ratio proves rank.
 User execution required; no GPU/CI/kernel run in this cut.
+
+
+### Measured rank-directed refinement
+Native rank_fibre assay fits joint K/V learned row-space via
+greedy residual row pivots and twice reorthogonalized native
+basis; no SVD/CPU solver fallback, no language weight changes.
+Contract query through projected key matrix and values after
+rank-coordinate attention; retain only r coordinates/token.
+Explicit lossy frozen assay, reports actual joint projection
+residual norm, basis Gram error, fit time, extra basis/projected
+weight bytes, logical attention bytes, native time/peak, CE,
+top1/logit difference on identical teacher-forced tokens.
+Compare one rank per bounded invocation: --action positional
+fibre_rank_assay --fibre-rank 24/48/96 --fibre-tokens 64
+--fibre-block 4. Uses existing registered checkpoint at current
+source, not old b301927 registration. No exact rank certificate,
+no fine residual reopening in this assay, no end-to-end learned
+low-rank training yet. Measure before introducing trainable
+rank parameters or storage-only compression. Keep original
+direct fibre as quality control. Regression source unrun.

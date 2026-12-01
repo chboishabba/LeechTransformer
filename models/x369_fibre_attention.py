@@ -57,7 +57,7 @@ def projected_output(module,y):
     if module.out.bias is not None:y=y+module.out.bias
     return y
 
-def pull_query(module,x):
+def pull_query(module,x,key_weight=None):
     B,T,D=x.shape;H=module.n_heads;d=module.head_dim
     wq,wk,_=module.qkv.weight.split(D,0)
     bq=None if module.qkv.bias is None else module.qkv.bias[:D]
@@ -65,7 +65,8 @@ def pull_query(module,x):
     R=module.W_leech[:24,:24]
     q=q.reshape(B,H,T,-1,24)
     q=((q@R)@R.t()).reshape(B,H,T,d)
-    return torch.matmul(q.contiguous(),wk.reshape(1,H,d,D))
+    W=wk if key_weight is None else key_weight
+    return torch.matmul(q.contiguous(),W.reshape(1,H,d,-1))
 
 def read_values(module,a,X):
     D=X.shape[-1];H=module.n_heads;d=module.head_dim
@@ -77,6 +78,8 @@ def read_values(module,a,X):
 
 def direct(module,x,past,use_cache,mask):
     """One historical normalized activation, no materialized K/V."""
+    rank_owner=getattr(module,"_rank_fibre_owner",None)
+    if rank_owner is not None:return rank_owner.forward(module,x,past,use_cache,mask)
     owner=getattr(module,"_fibre_tree_owner",None)
     if owner is not None and use_cache:
         return owner.forward(module,x,past,mask)

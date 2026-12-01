@@ -531,6 +531,15 @@ def main_run(a):
             else:exclusive_json(out,q)
         else:q=dict(identity=identity,complete=False,rows_done=parts[-1]["end"],rows_total=len(dev))
         print(json.dumps(q,allow_nan=False))
+    elif a.action=="fibre_rank_assay":
+        from models.x369_rank_fibre import rank_assay
+        require(a.objective=="ar" and 3<=a.fibre_tokens<=65,"bounded AR rank assay")
+        ids=torch.as_tensor(dev[:1,:min(a.fibre_tokens,dev.shape[1])].copy(),device="cuda:0",dtype=torch.long)
+        before=model_digest(model);q=rank_assay(model,ids,a.fibre_rank,a.fibre_block)
+        require(model_digest(model)==before and source_identity(ROOT,s["source_head"])==src,"rank assay source changed")
+        q.update(step=step,registration_sha256=file_sha256(mp))
+        exclusive_json(d/f"fibre_rank_{step:06d}_{a.fibre_rank}_{a.fibre_tokens}_{a.fibre_block}.json",q)
+        print(json.dumps(q,allow_nan=False))
     elif a.action=="fibre_assay":
         from scripts.x369_fibre_assay import assay
         require(a.objective=="ar" and 3<=a.fibre_tokens<=65,"bounded AR fibre assay")
@@ -667,7 +676,7 @@ def main_run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit","kv_replay","fibre_assay","preflight"))
+    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit","kv_replay","fibre_assay","fibre_rank_assay","preflight"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
@@ -685,6 +694,7 @@ def main():
     p.add_argument("--preflight-case",choices=("forward","cache","memory","update"),default="forward")
     p.add_argument("--fibre-tokens",type=int,default=17);p.add_argument("--fibre-block",type=int,default=4)
     p.add_argument("--fibre-tolerance",type=float,default=.02)
+    p.add_argument("--fibre-rank",type=int,default=48)
     p.add_argument("--kv-index",type=int);p.add_argument("--kv-segment-sha256");p.add_argument("--kv-replay-tokens",type=int,default=128)
     p.add_argument("--generation-receipt",type=Path)
     p.add_argument("--leech-lift",type=Path);p.add_argument("--leech-lift-sha256")
