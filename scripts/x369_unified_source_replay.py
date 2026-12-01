@@ -11,7 +11,8 @@ from scripts.federated_joint_state_quotient import JointState,pack_joint_selecte
 from scripts.native_federated_selected_worker import encode_float,decode_float
 from scripts.x369_process_geometric_federation import source_revision,canonical,sha
 from scripts.audit_x369_actual_leech_neural_action import matrix,transform,rawbytes,difference
-from models.x369_binary_hyperfabric import e8_spatial_reflection,e8_features
+from models.x369_binary_hyperfabric import (e8_spatial_reflection,e8_features,
+    NativeFace,restrict_native_stalks,glue_native_face_cover)
 
 def same(a,b):
     return a.shape==b.shape and a.dtype==b.dtype and torch.equal(rawbytes(a),rawbytes(b))
@@ -161,7 +162,7 @@ def audit_unified(model,problem,*,leech_lift=None,leech_sha=None,refinement=None
     word=None
     if leech_lift is not None:
         a,b,word=pinned_leech_action(leech_lift,leech_sha,device);actions["Leech_Conway_lift"]=(a,b)
-    previous={};sites=[];counts=[0]*len(model.blocks);installed=[];phase="fit";separators={}
+    previous={};sites=[];counts=[0]*len(model.blocks);installed=[];phase="fit";separators={};covers={}
     x,_,attn,mask,prefix=problem
     def observe(j,original):
         def step(_self,activation,history,train_sign=False):
@@ -173,6 +174,16 @@ def audit_unified(model,problem,*,leech_lift=None,leech_sha=None,refinement=None
             if not same_step(base,original(a,b,False)):raise ValueError("codec learned step mismatch")
             q["exact_learned_step"]=True
             q["actions"]={name:action_replay(original,activation,history,base,*pair) for name,pair in actions.items()}
+            if j not in covers and model.cfg.d_model==384:
+                faces=[NativeFace(f) for f in ((-1,0,0,0),(1,0,0,0),(0,-1,0,0))]
+                cover_index=(revision,j,index["site"],phase)
+                receipts={}
+                for name,field in (("activation",activation),("history",history)):
+                    rs=[restrict_native_stalks(field,f,cover_index) for f in faces]
+                    reopened,receipt=glue_native_face_cover(rs,cover_index)
+                    if not same(reopened,field):raise ValueError("native face cover changed source")
+                    receipts[name]=receipt
+                covers[j]=dict(index=index,fields=receipts)
             if j not in separators and model.cfg.d_model==384:
                 developed=(history!=0).reshape(history.shape[0],-1).any(-1).nonzero(as_tuple=False).flatten()
                 if developed.numel():
@@ -211,6 +222,7 @@ def audit_unified(model,problem,*,leech_lift=None,leech_sha=None,refinement=None
         packed_packet_bytes=sum(s["packed_packet_bytes"] for s in sites),
         codec_seconds=sum(s["codec_seconds"] for s in sites),refinement=refinement_result,
         original_conway_word=word,leech_lift_sha256=leech_sha,
+        native_face_covers=[covers[j] for j in sorted(covers)],
         developed_history_probes=[separators[j] for j in sorted(separators)],
         developed_history_probe_missing_layers=[j for j in range(len(model.blocks)) if j not in separators],
         learned_lattice_membership_claimed=False,noninjective_future_quotient_claimed=False,

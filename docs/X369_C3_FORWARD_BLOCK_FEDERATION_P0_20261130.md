@@ -1417,3 +1417,18 @@ Receipts include full input/history bytes, word and field hashes.
 Only equal initial chart plus a differing consumer or successor chart
 is a negative witness; no collision or no difference is inconclusive.
 Missing developed-history layers explicit. Unrun source fixtures.
+
+
+## Dec 1 — actual native face cover gluing
+Same-index face incidence ports now join on signed actual corner
+addresses; exact overlapping bytes must agree, including signed zeros.
+Cover must supply all sixteen corners through incident payloads;
+complement cannot silently fill missing cover, and unknown ternary
+interior samples are never fabricated. geometry_replay checks a
+three-face cover of actual activation and full recurrent histories
+at first visited site per layer. Negative source tests reject
+incomplete, stale and disagreeing covers. This is concrete native
+address gluing, not a proof of arbitrary learned nonproduct semantic
+ports. Independent finite schedule/algebra checks on this tranche:
+3 symbolic identities, 6240 visits (slots3/5/7), 65536 single-byte
+XOR cancellation pairs PASS; no committed native suite or Agda run.

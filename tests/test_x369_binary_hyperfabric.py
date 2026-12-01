@@ -191,3 +191,19 @@ class BinaryHyperfabric(unittest.TestCase):
         q=endpoint_step(m,pr,0,.001)
         self.assertEqual(q["reason"],"all_input_embeddings_masked")
         self.assertFalse(q["endpoint_accepted"])
+
+
+    def test_face_cover_gluing_and_refusal(self):
+        from dataclasses import replace
+        from models.x369_binary_hyperfabric import NativeFace,restrict_native_stalks,glue_native_face_cover
+        x=self.x.clone();x[...,0]=0.;idx=("model","history",3,1)
+        faces=[NativeFace(f) for f in ((-1,0,0,0),(1,0,0,0),(0,-1,0,0))]
+        rs=[restrict_native_stalks(x,f,idx) for f in faces]
+        z,q=glue_native_face_cover(rs,idx)
+        self.assertTrue(torch.equal(z,x))
+        self.assertEqual(q["covered_corners"],16);self.assertEqual(q["exact_overlap_checks"],8)
+        with self.assertRaises(ValueError):glue_native_face_cover(rs[:1],idx)
+        with self.assertRaises(ValueError):glue_native_face_cover(rs,idx+("stale",))
+        changed=dict(rs[2].incident);k=next(iter(changed));changed[k]=changed[k].clone()
+        changed[k][...,0]+=1.
+        with self.assertRaises(ValueError):glue_native_face_cover(rs[:2]+[replace(rs[2],incident=changed)],idx)

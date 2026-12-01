@@ -359,3 +359,36 @@ def reopen_native_stalks(r,index):
         any(corner_storage(k) in ids for k in r.complement)):
         raise ValueError("incidence/complement mismatch")
     return reopen_native_corner_field({**r.incident,**r.complement})
+
+
+def glue_native_face_cover(restrictions,index):
+    """Same-index gluing on actual signed corner incidences.
+    Only the incident payloads count toward coverage. Complement data
+    are deliberately not used to fill a missing face. Overlaps must
+    agree in exact bytes, including signed zero; no averaging and no
+    fabricated interior trit sample. This pays the native address
+    restriction, not arbitrary nonproduct learned port compatibility.
+    """
+    from models.x369_signed_fibre import corner_from_storage
+    if type(index) is not tuple or not index:raise ValueError("explicit source index")
+    merged={};overlap=0;used=0
+    for r in restrictions:
+        if not isinstance(r,IndexedFaceRestriction) or r.index!=index:
+            raise ValueError("face cover source index mismatch")
+        expected={corner_from_storage(i,4) for i in face_vertices(r.face.axes)}
+        if set(r.incident)!=expected:raise ValueError("invalid incident stalk coverage")
+        for k,v in r.incident.items():
+            if not isinstance(v,torch.Tensor) or v.ndim<1 or v.shape[-1]!=24:
+                raise ValueError("actual native 24D stalk")
+            if k in merged:
+                a=merged[k]
+                if (a.shape!=v.shape or a.dtype!=v.dtype or a.device!=v.device or
+                    not torch.equal(a.contiguous().reshape(-1).view(torch.uint8),
+                                    v.contiguous().reshape(-1).view(torch.uint8))):
+                    raise ValueError("incompatible overlapping source stalk")
+                overlap+=1
+            else:merged[k]=v
+        used+=1
+    result=reopen_native_corner_field(merged)
+    return result,dict(faces=used,covered_corners=len(merged),exact_overlap_checks=overlap,
+        complement_used_to_fill=False,interior_samples_invented=False)
