@@ -214,9 +214,22 @@ def main_run(a):
         require(len(saved["trace"])==step and all(v["step"]==i+1 and v["row_indices"]==deterministic_indices(len(tr),s["batch"],i+1,s["seed"])
                 for i,v in enumerate(saved["trace"])),"resume sampler")
         if parent_saved is not None:require(saved["trace"][:start]==parent_saved["trace"],"parent trace changed")
-    if a.action in ("federation","federation_process"):
-        if a.action=="federation_process":
-            from scripts.x369_process_geometric_federation import compare_process as compare
+    if a.action=="geometry_replay":
+        from scripts.x369_unified_source_replay import audit_unified
+        model.to("cuda:0")
+        ids=torch.as_tensor(dev[:1,:min(8,dev.shape[1])].copy(),device="cuda:0",dtype=torch.long)
+        pr=task(ids,a.objective,min(a.prefix,ids.shape[1]-1),s["seed"],a.rounds)
+        refinement=(ids[:,:pr[4]],ids.shape[1]-pr[4],a.rounds) if a.objective=="block" and pr[4]>0 else None
+        result=audit_unified(model,pr,leech_lift=a.leech_lift,leech_sha=a.leech_lift_sha256,refinement=refinement)
+        result.update(step=step,registration_sha256=file_sha256(mp))
+        label="e8" if a.leech_lift_sha256 is None else a.leech_lift_sha256
+        exclusive_json(d/f"geometry_replay_{step:06d}_{label}.json",result)
+        print(json.dumps(result,allow_nan=False));return
+    if a.action in ("federation","federation_process","federation_process_codec"):
+        if a.action in ("federation_process","federation_process_codec"):
+            from functools import partial
+            from scripts.x369_process_geometric_federation import compare_process
+            compare=partial(compare_process,compress=a.action=="federation_process_codec")
         else:
             from scripts.x369_local_geometric_federation import compare
         require(2<=a.workers<=model.cfg.moe_experts,"worker count")
@@ -402,7 +415,7 @@ def main_run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process"))
+    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
@@ -414,6 +427,7 @@ def main():
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=8)
     p.add_argument("--decode",choices=("full","cached","probe"),default="full")
     p.add_argument("--generation-receipt",type=Path)
+    p.add_argument("--leech-lift",type=Path);p.add_argument("--leech-lift-sha256")
     a=p.parse_args()
     with run_lock(a.output.resolve()):main_run(a)
 if __name__=="__main__":main()

@@ -1374,3 +1374,30 @@ coverage measured by receipt. Final layer retains original Fisher.
 Campaign supports ar_adaptive/block_adaptive and process_federated
 optional arms, split objective at first underscore. Separate warm
 registration; old pinned runs immutable. New regressions unrun.
+
+
+## Dec 1 — full recurrent replay, retained action and exact wire compression
+Recovered PR5 audit_x369_actual_leech_neural_action (original
+Conway lift receipt, dyadic orthogonal matrix, XOR residual, raw
+action defect) and PR4 JQ1 predictive full-byte codec. New
+geometry_replay action on actual registered unified AR/block
+network: all expert histories per visited layer/site, raw baseline
+or smallest exact JQ1 raw/zlib/signed predictive packet, optional
+previous decoded local same-layer archive baseline with revision
+and content digest. Reopen full state byte-for-byte, original
+learned step output/full history/IDs/signs/weights exact replay,
+full logits/hidden/history and cached refinement trace parity.
+For width384 use actual E8 A2 involution with full XOR correction,
+compare raw diagonal and fixed-input action defects separately.
+Optional pinned original Leech Conway lift (--leech-lift and
+--leech-lift-sha256) reuses source matrix validator. No lattice
+membership or learned equivariance claim; actual source may not
+lie in the lattice. This is injective representation, NOT a
+noninjective future quotient. Retain native DC and inactive bytes.
+New federation_process_codec action uses existing lossless JQ1
+selection for authenticated selected batches, reports raw/packed
+request bytes and encoder time. No mutable remote baseline or
+transport speed claim; compression only on trusted local pipe,
+no shared attacker/secret compression context. Decoder checks
+layout and size before allocation. Regression fixtures unrun.
+Original training registration remains pinned; new warm source.

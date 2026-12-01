@@ -43,10 +43,10 @@ def recv(pipe,timeout):
     if not pipe.poll(timeout):raise TimeoutError("selected owner response")
     return pipe.recv_bytes(LIMIT)
 
-def request_payload(x,h,e,core,model,revision):
+def request_payload(x,h,e,core,model,revision,compress=False):
     return pack_joint_selected(JointState(encode_float(x),{e:encode_float(h)}),
         selected=(e,),expert_count=core.num_experts,itemsize=4,block_width=core.d_model,
-        model_revision=model,history_revision=revision,permit_compression=False,
+        model_revision=model,history_revision=revision,permit_compression=compress,
         use_site_actions=False,use_e8_actions=False)
 
 def worker(pipe,modules,owned,key,session,revision,digests,device):
@@ -83,10 +83,11 @@ def worker(pipe,modules,owned,key,session,revision,digests,device):
     finally:pipe.close()
 
 class Peer:
-    def __init__(self,ctx,modules,owned,revision,device,timeout):
+    def __init__(self,ctx,modules,owned,revision,device,timeout,compress=False):
         self.key=secrets.token_bytes(32);self.session=secrets.token_hex(12).encode()
         self.digests=[owner_revision(m) for m in modules]
         self.revision=revision;self.timeout=timeout;self.requests=0;self.bytes=0
+        self.compress=compress;self.raw_request_bytes=0;self.packed_request_bytes=0;self.codec_seconds=0.
         self.rx=SessionReceiver(self.key,b"response-"+self.session,history_revision(0))
         self.pipe,child=ctx.Pipe()
         self.proc=ctx.Process(target=worker,args=(child,modules,tuple(owned),self.key,
@@ -99,9 +100,13 @@ class Peer:
         n,d=x.shape;seq=self.rx.next_sequence
         meta=dict(kind="batch-request",model=self.revision,layer=j,expert=e,rows=n,
             sequence=seq,history=history,owner_digest=self.digests[j],site=site,row_slot_sha256=row_slot_sha256)
+        tic=time.perf_counter()
         raw=request_payload(x,h,e,core,self.revision,history)
+        packed=request_payload(x,h,e,core,self.revision,history,True) if self.compress else raw
+        self.raw_request_bytes+=len(raw);self.packed_request_bytes+=len(packed)
+        self.codec_seconds+=time.perf_counter()-tic
         packet=seal(self.key,b"request-"+self.session,seq,history_revision(seq),
-            encode_message(meta,raw))
+            encode_message(meta,packed))
         self.pipe.send_bytes(packet)
         response=recv(self.pipe,self.timeout)
         m,data=decode_message(self.rx.verify(response))
@@ -159,7 +164,7 @@ class ProcessPart:
         return actual
 
 @torch.no_grad()
-def compare_process(model,ids,owners,device,refinement=None,timeout=10.,**kwargs):
+def compare_process(model,ids,owners,device,refinement=None,timeout=10.,compress=False,**kwargs):
     """All visited full-state source squares, fail closed on any mismatch.
     One independent OS process per owner across ALL layers. No durable
     retry or weight updates; a failed session must restart from the
@@ -175,7 +180,7 @@ def compare_process(model,ids,owners,device,refinement=None,timeout=10.,**kwargs
     worker_bytes=sum(p.worker_parameter_bytes for p in parts)
     try:
         for i,g in enumerate(owners):
-            peers.append(Peer(ctx,[p.workers[i] for p in parts],g,revision,device,timeout))
+            peers.append(Peer(ctx,[p.workers[i] for p in parts],g,revision,device,timeout,compress))
         del parts
         actual_parts=[ProcessPart(b.moe,j,owners,peers) for j,b in enumerate(model.blocks)]
         model.to(device);ids=ids.to(device)
@@ -201,6 +206,8 @@ def compare_process(model,ids,owners,device,refinement=None,timeout=10.,**kwargs
             full_history_retained=True,source_step_checks=sum(p.steps for p in actual_parts),
             steps_by_layer=[p.steps for p in actual_parts],requests=sum(p.requests for p in peers),
             authenticated_wire_bytes=sum(p.bytes for p in peers),worker_parameter_bytes=worker_bytes,
+            compression_enabled=compress,raw_request_bytes=sum(p.raw_request_bytes for p in peers),
+            packed_request_bytes=sum(p.packed_request_bytes for p in peers),codec_seconds=sum(p.codec_seconds for p in peers),
             refinement=rounds,seconds_including_reference=time.perf_counter()-tic,
             durable_rpc_commit=False,network_measured=False,universal_future_descent_claimed=False)
     finally:
