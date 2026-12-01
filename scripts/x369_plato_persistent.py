@@ -23,7 +23,8 @@ def train_targets(packet, facts, encode):
         tokens,pos=matched_position(encode,f.text,f.end)
         # Causal source at the subject end; never a counterfactual swap.
         prefix=list(tokens[:pos+1])
-        keys=torch.stack([m["recipient_mean"]+m["scale"]*((m["keys"][i]-m["donor_mean"])@m["rotation"]) for m in packet["maps"]])
+        from scripts.x369_plato_local import mapped_key
+        keys=torch.stack([mapped_key(m,i) for m in packet["maps"]])
         common,residual=aligned_key_barycentre(keys,keys.new_tensor(packet["weights"]))
         records.append(dict(index=i,prefix=prefix,key=common.cpu(),
                             residuals=residual.cpu()))
