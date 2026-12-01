@@ -1812,3 +1812,35 @@ fixed-size moments separate learned kernel, fine history retained
 only for tree at present. Actual lower rank parameterisation and
 long-range residual reopening from moment archive remain next
 obligations. Source tests written, unrun.
+
+
+## Dec 1 — active moments plus exact selectively reopened fine fibres
+Live PR5 a4741c1, PR4 7a94a79, formal 57d18ef, #1560
+347b677 rechecked. New optional registered moment_retrieval
+{catalog:1..8,mix:(0,1],temperature:[.125,8]} requires explicit
+stream_training_window. Existing adaptive_moment AR auxiliary
+uses actual same hybrid consumer with in-memory bounded catalog;
+ordinary/full row moment and separate reset/retained moment dev
+controls preserved. New stream_moment_hybrid with fresh
+--fine-archive directory; exact independent KV1 residual packets
+of original normalized source activation (not derived historical
+K/V) at completed segment and final. Per-layer source scope,
+logical start/end, SHA, byte readback and immutable receipt.
+Keep only bounded recent segment centroid catalog on device,
+plus pending current segment. Per query/head choose maximum
+pulled centroid score, reopen union of selected fine segments
+and compute original-softmax attention over selected segment
+directly in source coordinates. Convex blend with recurrent
+moment value, no subtractive mass cancellation. Distinct hybrid
+kernel, not exact original softmax or exact base moment; mix
+and temperature declared, no learned selector claim. All
+archived older fibres remain independently reopenable on disk
+but automatic lookup is restricted to recent catalog, no global
+search. Training uses same policy but bounded memory, no disk.
+No native speed claim (synchronous host codec and per-segment
+retrieval may dominate); report archive bytes, retrieved queries,
+reopens and bounded resident/working payload separately from
+moment state. New hybrid CE on same dev targets. Source regression
+disk vs memory same policy, archive reopen, coverage written,
+unrun. Fine archive not a whole-model checkpoint, no resume or
+historical original-source replay claim. No new neural weights.

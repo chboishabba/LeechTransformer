@@ -134,6 +134,11 @@ def moment(module,x,past,use_cache,mask):
         num=num*local+w*(Q@past.mixed)
         den=den*local+w*(Q@past.mass.unsqueeze(-1))
     y=(num/den.clamp_min(torch.finfo(den.dtype).tiny)).to(x.dtype)
+    owner=getattr(module,"_moment_fine_owner",None)
+    if owner is not None:
+        if not use_cache or mask is not None:raise ValueError("hybrid requires chronological AR cache")
+        y=owner.refine(module,x,y,total)
+        owner.capture(x,total)
     present=None
     if use_cache:
         mass=K.mean(-2);mixed=(K.transpose(-2,-1)@V)/T
