@@ -30,3 +30,19 @@ class ProcessFederationTests(unittest.TestCase):
         self.assertEqual(before,model_digest(m))
         self.assertNotEqual(s,source_revision(m))
         self.assertNotEqual(o,owner_revision(core))
+
+
+    def test_process_owner_proposal_and_source_rollback(self):
+        from scripts.x369_process_owner_learning import process_owned_step
+        from scripts.x369_geometric_learning import forward
+        m=fixture().float().eval();pr=task(torch.tensor([[1,2,3,4]]),"block",2,41,2)
+        before={k:v.clone() for k,v in m.state_dict().items()}
+        q=process_owned_step(m,pr,[[0],[1]],0,2,.001)
+        self.assertEqual(q["backward_calls"],0)
+        self.assertLessEqual(q["objective_after"],q["objective_before"])
+        self.assertEqual(q["objective_after"],float(forward(m,pr)[0]))
+        self.assertTrue(q["outer_checkpoint_receipt_required"])
+        self.assertFalse(q["worker_commit"])
+        name="blocks.0.moe."+q["parameter"]
+        for k,v in m.state_dict().items():
+            if k!=name or not q["worker_proposal_accepted"]:self.assertTrue(torch.equal(before[k],v),k)

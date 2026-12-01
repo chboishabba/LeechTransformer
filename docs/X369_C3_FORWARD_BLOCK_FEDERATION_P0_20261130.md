@@ -1319,3 +1319,29 @@ embedding receipt rather than stopping a legitimate block campaign.
 Actual E8 diagnostic now uses the last visited site (all experts),
 labels whether history is nonzero, rather than relying on initial
 zero-history features. Test source-written, unrun.
+
+
+## Dec 1 — stateless remote owner parameter proposal / source commit
+New explicit --method process_federated, one-step chunks REQUIRED.
+Actual source captures active selected experts through original
+suffix; chooses owned tensor and coordinate; separate process
+computes +/- native signed proposals on its declared device.
+FAS1 authenticated parent revision, layer/expert/owner/step/tensor,
+shape, exact parent bytes and proposal digests. Source verifies
+the declared signed geometry bytewise, replays actual nonlinear
+suffix and full winning forward, strict fit improvement or restores.
+Worker never commits model/history/optimizer. Outer existing
+registration lock, atomic checkpoint, verified reopen and exclusive
+receipt chain are sole publication authority. One-step chunk
+ensures each proposed update has its own checkpoint transaction.
+Missing receipt with checkpoint is already an explicit orphan
+refusal, never fabricated ACK; replay/restart begins from a
+committed source checkpoint or refuses. New spawned process per
+proposal, not persistent remote training, no distributed optimizer
+or WAN claim. Owner computes direction, source computes objective;
+this is not a throughput optimization. New registration on exact
+new source, same donor/corpus. CPU regression and native path
+source-written/unrun; crash fault-injection and durable filesystem
+acceptance still unpaid. Existing federated and accepted campaigns
+unchanged on pinned heads. Use explicit train --method process_federated,
+then federation_process on committed checkpoint for frozen replay.

@@ -103,7 +103,7 @@ def continuation(s,src,gpu,mode,model,args):
     require(old["runtime"]==gpu and old["execution"]==mode and
         old["trainable"]==[n for n,p in model.named_parameters() if p.requires_grad],
         "continuation runtime/execution/trainables")
-    groups=None if args.method!="federated" else [
+    groups=None if args.method not in ("federated","process_federated") else [
         list(range(i,model.cfg.moe_experts,args.workers)) for i in range(args.workers)]
     require(old["training_owner_groups"]==groups,"continuation owner groups")
     saved=torch.load(cp,map_location="cpu",weights_only=True)
@@ -160,9 +160,10 @@ def main_run(a):
     require(model.cfg.moe_route_geometry=="c2_c3_residual" and not model.cfg.moe_shared_e8_history,
             "coherent C3 independent-history deployment lane")
     training_groups=None
-    if a.method=="federated":
+    if a.method in ("federated","process_federated"):
         require(2<=a.workers<=model.cfg.moe_experts,"training worker count")
         training_groups=[list(range(i,model.cfg.moe_experts,a.workers)) for i in range(a.workers)]
+    require(a.method!="process_federated" or s["chunk_steps"]==1,"process proposals require one-step source checkpoint transactions")
     cont,parent_saved=continuation(s,src,gpu,mode,model,a)
     start=0 if cont is None else cont["step"]
     reg=dict(schema=SCHEMA,spec=s,source=src,runtime=gpu,objective=a.objective,
@@ -241,7 +242,11 @@ def main_run(a):
             ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
             pr=problem(ids,reg,s["seed"]+t)
             torch.cuda.synchronize();tic=time.perf_counter()
-            if parts is not None and t%4==2:
+            if a.method=="process_federated" and t%4==2:
+                from scripts.x369_process_owner_learning import process_owned_step
+                layer=len(model.blocks)-1-((t//4)%len(model.blocks))
+                q=process_owned_step(model,pr,training_groups,layer,t,a.sigma)
+            elif parts is not None and t%4==2:
                 layer=len(parts)-1-((t//4)%len(parts))
                 q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
             elif opt is None and kind is not None and t%max(8,2*len(model.blocks))==3:
@@ -369,7 +374,7 @@ def main():
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
-    p.add_argument("--method",choices=("geometric","adamw","federated"),default="geometric")
+    p.add_argument("--method",choices=("geometric","adamw","federated","process_federated"),default="geometric")
     p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
     p.add_argument("--eval-rows",type=int,default=4)
