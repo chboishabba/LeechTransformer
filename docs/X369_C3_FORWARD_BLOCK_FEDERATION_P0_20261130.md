@@ -1523,3 +1523,29 @@ guarded reuse (only when actual bytes/consumer squares pay it),
 variable-depth history support (not an arbitrary fixed-width
 network universality assertion), matched training and generation.
 No new P0 decision gate. Existing pinned runs untouched.
+
+
+## Dec 1 — same-network paired and independent interaction learning
+New optional adaptive_paired arm, not a new model. Existing
+paired_training_objective reused on two independently supplied
+correct next-token targets and independently licensed action
+(unknown = none, no latent sign penalty). Optional THIRD target
+with distinct evidence ref and its own prompt; not reconstructed
+from pair observations. Native original model produces all logits
+and hidden states; combine ordinary language CE/resonance and
+weighted paired/interaction objective. Existing adaptive signed
+proposals, strict joint objective replay and rollback; full source
+trials for joint objective. Alternate paired/general slot7 visits
+so ordinary geometry and all parameter families remain scheduled.
+Explicit reviewed token manifest pinned to tokenizer SHA, groups,
+evidence refs, prompts cannot cross declared splits; user supplies
+real labels/action authority (byte checks do not establish truth).
+No synthetic semantic claims, no SLR dependency or corpus ingestion
+required for ordinary P0. Spec paired_training {path,sha256,weight,
+geometry_weight}; manifest x369.paired.v1 with tokenizer_sha256,
+cases containing id/group/split/before/after/interaction/action/
+action_evidence_ref. Each member ids,target,evidence_ref. Separate
+paired_eval one dev case per invocation, heldout not used. Same
+AR/block campaign arms available, compare ordinary metrics plus
+separate paired/interaction metrics. Fresh warm registration, no
+same-rule continuation for paired asset yet. Native tests unrun.

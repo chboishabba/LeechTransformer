@@ -165,6 +165,10 @@ def main_run(a):
         model,weld=transplant_hyperfabric(model,kind,probe,"cuda:0")
         transfer.update(weld)
     model,mode=initialise(model,s);model.eval()
+    from scripts.x369_paired_learning import admit_pair_data,check_pair_bytes
+    paired=admit_pair_data(s,spec.parent,model)
+    require(a.method!="adaptive_paired" or paired is not None,"paired arm needs explicit reviewed corpus")
+    require("continuation" not in s or paired is None,"paired corpus requires explicit new warm registration")
     require(model.cfg.moe_route_geometry=="c2_c3_residual" and not model.cfg.moe_shared_e8_history,
             "coherent C3 independent-history deployment lane")
     training_groups=None
@@ -296,28 +300,32 @@ def main_run(a):
             elif parts is not None and t%4==2:
                 layer=len(parts)-1-((t//4)%len(parts))
                 q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
-            elif a.method=="adaptive" and t%8==7:
+            elif a.method in ("adaptive","adaptive_paired") and t%8==7:
                 from scripts.x369_adaptive_forward import adaptive_step,adaptive_family_visit
-                q=adaptive_step(model,pr,adaptive_family_visit(t,len(model.blocks)),a.sigma)
-            elif opt is None and kind is not None and t%(8 if a.method=="adaptive" else max(8,2*len(model.blocks)))==3:
+                visit=adaptive_family_visit(t,len(model.blocks))
+                if a.method=="adaptive_paired" and visit%2==1:
+                    from scripts.x369_paired_learning import paired_step
+                    q=paired_step(model,pr,paired,visit//2,a.sigma)
+                else:q=adaptive_step(model,pr,visit//2 if a.method=="adaptive_paired" else visit,a.sigma)
+            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired") else max(8,2*len(model.blocks)))==3:
                 from scripts.x369_hyperfabric_learning import (hyperfabric_step,
                     hyperfabric_layer_at,hyperfabric_suffix_step)
                 layers=len(model.blocks)
-                if a.method=="adaptive":
+                if a.method in ("adaptive","adaptive_paired"):
                     from scripts.x369_adaptive_forward import adaptive_layer_at
                     layer=adaptive_layer_at(t,layers)
                 else:layer=hyperfabric_layer_at(t,layers)
                 if layer==layers-1:
                     q=hyperfabric_step(model,pr,s["learning_rate"],a.sigma)
                 else:
-                    visit=((t-3)//(8 if a.method=="adaptive" else max(8,2*layers)))//layers
-                    if a.method=="adaptive":
+                    visit=((t-3)//(8 if a.method in ("adaptive","adaptive_paired") else max(8,2*layers)))//layers
+                    if a.method in ("adaptive","adaptive_paired"):
                         from scripts.x369_adaptive_forward import adaptive_step
                         q=adaptive_step(model,pr,visit,a.sigma,layer=layer)
                     else:q=hyperfabric_suffix_step(model,pr,layer,visit,a.sigma)
-            elif opt is None and kind is not None and t%(8 if a.method=="adaptive" else max(8,2*len(model.blocks)))==5:
+            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired") else max(8,2*len(model.blocks)))==5:
                 from scripts.x369_hyperfabric_learning import endpoint_step
-                q=endpoint_step(model,pr,(t-5)//(8 if a.method=="adaptive" else max(8,2*len(model.blocks))),a.sigma)
+                q=endpoint_step(model,pr,(t-5)//(8 if a.method in ("adaptive","adaptive_paired") else max(8,2*len(model.blocks))),a.sigma)
             elif opt is None and route_metric in ("fisher384","fisher_hyperfabric") and t%(2*len(model.blocks))==1:
                 from scripts.x369_route_geometry384 import metric_route_step
                 q=metric_route_step(model,pr,s["learning_rate"],a.sigma,solver_chart=route_metric)
@@ -339,6 +347,7 @@ def main_run(a):
                 peak_bytes=torch.cuda.max_memory_allocated(),
                 worker_parameter_bytes=0 if parts is None else sum(p.worker_parameter_bytes for p in parts))
             trace.append(q);print(json.dumps(q,allow_nan=False),flush=True)
+        check_pair_bytes(paired)
         require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
         if cont is not None:
             parent=Path(cont["parent_run"]);t=cont["step"]
@@ -362,6 +371,40 @@ def main_run(a):
                     trace[-1]["candidate_source_revision"]==revision,"owner transaction revision")
             receipt.update(source_revision=revision,before_source_revision=before_revision)
         (durable_receipt if process_mode else exclusive_json)(d/f"receipt_{end:06d}.json",receipt)
+    elif a.action=="paired_eval":
+        from scripts.x369_paired_learning import paired_value
+        require(paired is not None,"paired development corpus")
+        cases=paired["rows"]["development"]
+        identity=dict(step=step,model_sha256=model_digest(model),registration_sha256=file_sha256(mp),
+            manifest_sha256=paired["sha256"],split="development")
+        root=d/f"paired_dev_shards_{step:06d}";root.mkdir(exist_ok=True)
+        parts=[];executed=False
+        for i,case in enumerate(cases):
+            out=root/f"case_{i:06d}.json"
+            if not out.exists():
+                if executed:break
+                value,details=paired_value(model,case,paired["config"]["geometry_weight"])
+                require(bool(torch.isfinite(value)),"nonfinite paired dev")
+                check_pair_bytes(paired)
+                require(source_identity(ROOT,s["source_head"])==src,"source changed")
+                exclusive_json(out,dict(identity=identity,index=i,case=case["id"],objective=float(value),**details))
+                executed=True
+            q=strict_json(out.read_bytes())
+            require(q["identity"]==identity and q["index"]==i and q["case"]==case["id"],"paired dev shard")
+            parts.append(q)
+        complete=len(parts)==len(cases)
+        q=dict(identity=identity,complete=complete,cases_done=len(parts),cases_total=len(cases))
+        if complete:
+            faces=[v for v in parts if v["interaction_ce"] is not None]
+            q.update(paired_ce=math.fsum(v["paired_ce"] for v in parts)/len(parts),
+                paired_correct=sum(v["paired_correct"] for v in parts),paired_targets=2*len(parts),
+                interaction_ce=None if not faces else math.fsum(v["interaction_ce"] for v in faces)/len(faces),
+                interaction_correct=sum(v["interaction_correct"] for v in faces),interaction_targets=len(faces),
+                licensed_action_count=sum(v["licensed_action_count"] for v in parts),release_admitted=False)
+            out=d/f"paired_dev_{step:06d}.json"
+            if out.exists():require(strict_json(out.read_bytes())==q,"paired eval changed")
+            else:exclusive_json(out,q)
+        print(json.dumps(q,allow_nan=False))
     elif a.action=="eval":
         eval_kind=a.eval_objective or a.objective
         evalreg=dict(reg,objective=eval_kind)
@@ -435,11 +478,11 @@ def main_run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision"))
+    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
-    p.add_argument("--method",choices=("geometric","adamw","federated","process_federated","adaptive"),default="geometric")
+    p.add_argument("--method",choices=("geometric","adamw","federated","process_federated","adaptive","adaptive_paired"),default="geometric")
     p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
     p.add_argument("--eval-rows",type=int,default=4)

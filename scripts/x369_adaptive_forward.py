@@ -100,13 +100,14 @@ def capture_baseline(model,problem,layer,core=None):
     return base,(boundaries[0] if boundaries else None),(torch.cat(rows) if rows else None)
 
 @torch.no_grad()
-def adaptive_step(model,problem,visit,sigma,layer=None):
+def adaptive_step(model,problem,visit,sigma,layer=None,objective=None):
     """Earlier router or general parameter family. Recompute complete
     affected suffix for every trial. Full source verifies baseline and
     winning objective; no route-cell or derivative assumption.
     """
     if model.training or type(visit) is not int or visit<0 or not math.isfinite(sigma) or sigma<=0:
         raise ValueError("adaptive scope")
+    if objective is not None and layer is not None:raise ValueError("joint objective uses full source trials")
     families=None;core=None
     if layer is not None:
         if not 0<=layer<len(model.blocks)-1:raise ValueError("earlier route")
@@ -121,10 +122,13 @@ def adaptive_step(model,problem,visit,sigma,layer=None):
     # Fall back to complete source trials for any alias, never reuse its
     # potentially stale boundary. Normal unified network is untied.
     aliases=[n for n,q in model.named_parameters(remove_duplicate=False) if q is p]
-    full_trials=layer is None or len(aliases)!=1
-    source,boundary,design=capture_baseline(model,problem,None if full_trials else layer,core)
+    full_trials=objective is not None or layer is None or len(aliases)!=1
+    full=lambda:forward(model,problem) if objective is None else objective()
+    if objective is None:
+        source,boundary,design=capture_baseline(model,problem,None if full_trials else layer,core)
+    else:source,boundary,design=full(),None,None
     if not bool(torch.isfinite(source[0])):raise ValueError("nonfinite source")
-    evaluate=(lambda:forward(model,problem)) if full_trials else (lambda:suffix(model,problem,layer,boundary))
+    evaluate=full if full_trials else (lambda:suffix(model,problem,layer,boundary))
     base=source
     old=p.clone();directions,kinds=signed_basis(p,design,coordinate)
     base_value=float(base[0]);best=None;best_tensor=None;best_label=None
@@ -159,12 +163,13 @@ def adaptive_step(model,problem,visit,sigma,layer=None):
                     for scale in (sigma/2,sigma):
                         trial(old+scale*u,f"contracted:{scale:.17g}")
         if best_tensor is not None:
-            p.copy_(best_tensor);actual=forward(model,problem);replayed=True
-            accepted=actual[2]==best[2] and all(torch.equal(a,b) for a,b in zip(actual[:2],best[:2])) and float(actual[0])<base_value
+            p.copy_(best_tensor);actual=full();replayed=True
+            accepted=actual[2:]==best[2:] and all(torch.equal(a,b) for a,b in zip(actual[:2],best[:2])) and float(actual[0])<base_value
     finally:
         if not accepted:p.copy_(old)
     q=actual if accepted else source
-    return dict(train_ce_before=float(source[1]),train_ce_after=float(q[1]),target_tokens=source[2],
+    return dict(joint_objective=objective is not None,objective_components_before=source[3] if objective is not None else None,
+        objective_components_after=q[3] if objective is not None else None,train_ce_before=float(source[1]),train_ce_after=float(q[1]),target_tokens=source[2],
         objective_before=base_value,objective_after=float(q[0]),parameter=name,layer=layer,
         native_coordinate=coordinate,active_parameter_families=families,direction_kinds=kinds,
         observed_rows=0 if design is None else design.shape[0],subspace_dimension=len(directions),

@@ -15,7 +15,7 @@ from scripts.run_x369_ordered_campaign import exclusive_json
 from scripts.x369_geometric_p0 import segment_schedule,segment_start,chain
 ROOT=Path(__file__).resolve().parents[1]
 ARMS=("ar_geometric","ar_adamw","block_geometric","block_adamw")
-OPTIONAL_ARMS=("ar_federated","block_federated","ar_adaptive","block_adaptive","ar_process_federated","block_process_federated")
+OPTIONAL_ARMS=("ar_federated","block_federated","ar_adaptive","block_adaptive","ar_process_federated","block_process_federated","ar_adaptive_paired","block_adaptive_paired")
 
 def prepare(a):
     """Rebind an explicitly prepared old-source warm spec, not an old run.
@@ -43,6 +43,10 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
     if a.route_metric is not None:new["route_metric"]=a.route_metric
     if a.hyperfabric_residual is not None:new["hyperfabric_residual"]=a.hyperfabric_residual
     for k,p in assets.items():new[k]=dict(s[k],path=p)
+    if "paired_training" in s:
+        p=(a.spec.resolve().parent/s["paired_training"]["path"]).resolve(strict=True)
+        require(sha(p)==s["paired_training"]["sha256"],"paired corpus bytes")
+        new["paired_training"]=dict(s["paired_training"],path=str(p))
     a.output.mkdir(mode=0o700,parents=True,exist_ok=False)
     exclusive_json(a.output/"spec.json",new)
     exclusive_json(a.output/"lineage.json",dict(old_spec_sha256=sha(a.spec),
