@@ -6,15 +6,19 @@ proposals, not derivatives at routing discontinuities.
 import math
 from types import MethodType
 import torch
-from scripts.x369_geometric_learning import prefix_state,suffix,forward,direction
+from scripts.x369_geometric_learning import suffix,forward,direction
 from models.x369_binary_hyperfabric import score_features
 
 def adaptive_family_visit(step,layers):
     """Common absolute period, disjoint from all dedicated slot3/5 visits."""
     if type(step) is not int or type(layers) is not int or step<1 or layers<1:
         raise ValueError("absolute schedule")
-    period=max(8,2*layers)
-    return (step-7)//period if step%period==7 else None
+    return (step-7)//8 if step%8==7 else None
+
+def adaptive_layer_at(step,layers):
+    if type(step) is not int or type(layers) is not int or step<1 or layers<1:
+        raise ValueError("absolute schedule")
+    return layers-1-((step-3)//8)%layers if step%8==3 else None
 
 def native_coordinate(p,k):
     # All tensor ranks, including scalar and positional endpoints.
@@ -61,6 +65,41 @@ def signed_basis(p,rows,visit):
     return basis,kinds
 
 @torch.no_grad()
+def capture_baseline(model,problem,layer,core=None):
+    """One actual source forward, retain the complete input of the chosen
+    block and (if requested) signed route rows from that SAME traversal.
+    No recomputed prefix, no second baseline suffix, no cached history
+    across a changed candidate. Fresh histories as in source forward().
+    """
+    boundaries=[];rows=[];hook=None;patched=False
+    def capture(_module,args):
+        if not args or len(boundaries):raise ValueError("unexpected source block invocation")
+        boundaries.append(args[0].detach().clone())
+    if core is not None:
+        if ("select_source_experts" in core.__dict__ or
+            getattr(core,"route_probe_action",None) is not None or
+            hasattr(core,"_retained_hyperfabric_features")):
+            raise ValueError("unmodified route")
+        original=core.select_source_experts
+        def observe(_self,x,h):
+            ids,w=original(x,h)
+            if ids.shape[1]!=2:raise ValueError("top-two source")
+            f=score_features(x[:,None,:].expand_as(h),h,core.hyperfabric_residual)
+            a=f[torch.arange(x.shape[0],device=x.device)[:,None],ids]
+            rows.append(a[:,0]-a[:,1]);return ids,w
+    try:
+        if layer is not None:hook=model.blocks[layer].register_forward_pre_hook(capture)
+        if core is not None:
+            core.select_source_experts=MethodType(observe,core);patched=True
+        base=forward(model,problem)
+    finally:
+        if patched:delattr(core,"select_source_experts")
+        if hook is not None:hook.remove()
+    if layer is not None and len(boundaries)!=1:raise ValueError("missing source boundary")
+    if core is not None and not rows:raise ValueError("no source rows")
+    return base,(boundaries[0] if boundaries else None),(torch.cat(rows) if rows else None)
+
+@torch.no_grad()
 def adaptive_step(model,problem,visit,sigma,layer=None):
     """Earlier router or general parameter family. Recompute complete
     affected suffix for every trial. Full source verifies baseline and
@@ -68,43 +107,25 @@ def adaptive_step(model,problem,visit,sigma,layer=None):
     """
     if model.training or type(visit) is not int or visit<0 or not math.isfinite(sigma) or sigma<=0:
         raise ValueError("adaptive scope")
-    source=forward(model,problem)
-    if not bool(torch.isfinite(source[0])):raise ValueError("nonfinite source")
-    rows=[];families=None
+    families=None;core=None
     if layer is not None:
         if not 0<=layer<len(model.blocks)-1:raise ValueError("earlier route")
         core=model.blocks[layer].moe;p=core.hyperfabric_weight
         name=f"blocks.{layer}.moe.hyperfabric_weight";coordinate=visit
         if not p.requires_grad or core.hyperfabric_residual not in ("pair","e8"):
             raise ValueError("active signed route")
-        if "select_source_experts" in core.__dict__ or getattr(core,"route_probe_action",None) is not None:
-            raise ValueError("unmodified route")
-        boundary=prefix_state(model,problem,layer);original=core.select_source_experts
-        def observe(_self,x,h):
-            ids,w=original(x,h)
-            if ids.shape[1]!=2:raise ValueError("top-two source")
-            f=score_features(x[:,None,:].expand_as(h),h,core.hyperfabric_residual)
-            a=f[torch.arange(x.shape[0],device=x.device)[:,None],ids]
-            rows.append(a[:,0]-a[:,1]);return ids,w
-        core.select_source_experts=MethodType(observe,core)
-        try:base=suffix(model,problem,layer,boundary)
-        finally:delattr(core,"select_source_experts")
-        if not rows:raise ValueError("no source rows")
-        design=torch.cat(rows)
-        evaluate=lambda:suffix(model,problem,layer,boundary)
     else:
         name,p,coordinate,families=adaptive_parameter(model,visit)
-        design=None
-        if name.startswith("blocks."):
-            layer=int(name.split(".")[1]);boundary=prefix_state(model,problem,layer)
-            evaluate=lambda:suffix(model,problem,layer,boundary)
-        else:
-            # Token/position/readout and any nonblock active parameter:
-            # do not reuse a boundary which may depend on the proposal.
-            evaluate=lambda:forward(model,problem)
-        base=evaluate()
-    if base[2]!=source[2] or not all(torch.equal(a,b) for a,b in zip(base[:2],source[:2])):
-        raise ValueError("retained boundary disagreement")
+        if name.startswith("blocks."):layer=int(name.split(".")[1])
+    # A shared parameter may also affect an earlier block or endpoint.
+    # Fall back to complete source trials for any alias, never reuse its
+    # potentially stale boundary. Normal unified network is untied.
+    aliases=[n for n,q in model.named_parameters(remove_duplicate=False) if q is p]
+    full_trials=layer is None or len(aliases)!=1
+    source,boundary,design=capture_baseline(model,problem,None if full_trials else layer,core)
+    if not bool(torch.isfinite(source[0])):raise ValueError("nonfinite source")
+    evaluate=(lambda:forward(model,problem)) if full_trials else (lambda:suffix(model,problem,layer,boundary))
+    base=source
     old=p.clone();directions,kinds=signed_basis(p,design,coordinate)
     base_value=float(base[0]);best=None;best_tensor=None;best_label=None
     trials=[];slopes=[];curves=[];accepted=False;replayed=False
@@ -152,4 +173,8 @@ def adaptive_step(model,problem,visit,sigma,layer=None):
         trials=trials,accepted=accepted,accepted_label=best_label if accepted else None,
         parameter_delta_norm=float((p-old).norm()),full_source_replay=replayed,
         trial_source_calls=sum(t["changed"] for t in trials),route_cell_fixed=False,
+        baseline_source_calls=1,baseline_prefix_recomputations=0,baseline_suffix_recomputations=0,
+        full_source_calls=1+int(replayed)+(sum(t["changed"] for t in trials) if full_trials else 0),
+        trial_suffix_blocks=0 if full_trials else sum(t["changed"] for t in trials)*(len(model.blocks)-layer),
+        aliased_parameter_full_source=full_trials and len(aliases)!=1,
         native_complement_scheduled=True,full_gradient_claimed=False,backward_calls=0)

@@ -296,24 +296,28 @@ def main_run(a):
             elif parts is not None and t%4==2:
                 layer=len(parts)-1-((t//4)%len(parts))
                 q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
-            elif a.method=="adaptive" and t%max(8,2*len(model.blocks))==7:
+            elif a.method=="adaptive" and t%8==7:
                 from scripts.x369_adaptive_forward import adaptive_step,adaptive_family_visit
                 q=adaptive_step(model,pr,adaptive_family_visit(t,len(model.blocks)),a.sigma)
-            elif opt is None and kind is not None and t%max(8,2*len(model.blocks))==3:
+            elif opt is None and kind is not None and t%(8 if a.method=="adaptive" else max(8,2*len(model.blocks)))==3:
                 from scripts.x369_hyperfabric_learning import (hyperfabric_step,
                     hyperfabric_layer_at,hyperfabric_suffix_step)
-                layers=len(model.blocks);layer=hyperfabric_layer_at(t,layers)
+                layers=len(model.blocks)
+                if a.method=="adaptive":
+                    from scripts.x369_adaptive_forward import adaptive_layer_at
+                    layer=adaptive_layer_at(t,layers)
+                else:layer=hyperfabric_layer_at(t,layers)
                 if layer==layers-1:
                     q=hyperfabric_step(model,pr,s["learning_rate"],a.sigma)
                 else:
-                    visit=((t-3)//max(8,2*layers))//layers
+                    visit=((t-3)//(8 if a.method=="adaptive" else max(8,2*layers)))//layers
                     if a.method=="adaptive":
                         from scripts.x369_adaptive_forward import adaptive_step
                         q=adaptive_step(model,pr,visit,a.sigma,layer=layer)
                     else:q=hyperfabric_suffix_step(model,pr,layer,visit,a.sigma)
-            elif opt is None and kind is not None and t%max(8,2*len(model.blocks))==5:
+            elif opt is None and kind is not None and t%(8 if a.method=="adaptive" else max(8,2*len(model.blocks)))==5:
                 from scripts.x369_hyperfabric_learning import endpoint_step
-                q=endpoint_step(model,pr,(t-5)//max(8,2*len(model.blocks)),a.sigma)
+                q=endpoint_step(model,pr,(t-5)//(8 if a.method=="adaptive" else max(8,2*len(model.blocks))),a.sigma)
             elif opt is None and route_metric in ("fisher384","fisher_hyperfabric") and t%(2*len(model.blocks))==1:
                 from scripts.x369_route_geometry384 import metric_route_step
                 q=metric_route_step(model,pr,s["learning_rate"],a.sigma,solver_chart=route_metric)

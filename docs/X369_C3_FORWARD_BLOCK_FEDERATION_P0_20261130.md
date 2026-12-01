@@ -1475,3 +1475,29 @@ budgets each = 24576 checks; 5888 separator, 12256 closed, 6432
 unresolved cases; no false positive/negative against exhaustive
 words through pair-state bound, none unresolved at full edge bound.
 Source regression tests, GPU and kernel unrun.
+
+
+## Dec 1 — refocus on actual unified learning (P0)
+User direction: decidability is inspiration, NOT the organising
+programme. Existing future_decision remains optional read-only
+diagnostic; no new gate, no new reasoning model. Prioritise native
+learning, fit/dev CE, AR perplexity, generation, masked completion,
+memory/time/token, stable resume. Geometry is the actual signed
+network/optimizer, not a search procedure attached to it.
+Adaptive learner now captures the original block input and signed
+relative rows during ONE actual full-source baseline forward;
+eliminates independently recomputed prefix and duplicate baseline
+suffix. Every candidate still evaluates its complete affected
+nonlinear suffix; if shared tensor aliases exist use full source
+instead. Winning candidate still requires independent full-source
+objective/CE/count equality and strict improvement or rollback.
+The baseline is the original source itself, not a predicted loss.
+Receipts count full forwards and actual trial suffix blocks. Exact
+prefix/suffix regression written, not executed. Adaptive-only fixed
+8-step cadence (slots3/5/7) visits every layer in 8L steps instead
+of L*max(8,2L); other methods unchanged, pinned prior runs immutable.
+New explicit warm registration on this head. Reuse existing
+matched campaign, native gfx803, <=90s chunk wrapper and existing
+dev/generation owners. Do not block this training on global future
+quotient, lattice membership, kernel or WAN. Those research
+claims remain separately scoped. No speed/quality measurement yet.

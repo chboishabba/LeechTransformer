@@ -26,7 +26,19 @@ class AdaptiveForward(unittest.TestCase):
         for objective,layer in (("ar",0),("block",None)):
             pr=task(torch.tensor([[1,2,3,4]]),objective,2,41,2)
             old={n:v.clone() for n,v in m.state_dict().items()}
+            if layer is not None:
+                from scripts.x369_adaptive_forward import capture_baseline
+                from scripts.x369_geometric_learning import prefix_state,suffix
+                base,h,D=capture_baseline(m,pr,layer,m.blocks[layer].moe)
+                self.assertTrue(torch.equal(h,prefix_state(m,pr,layer)))
+                actual=suffix(m,pr,layer,h)
+                self.assertEqual(base[2],actual[2])
+                self.assertTrue(all(torch.equal(a,b) for a,b in zip(base[:2],actual[:2])))
+                self.assertGreater(D.shape[0],0)
             q=adaptive_step(m,pr,0,.001,layer)
+            self.assertEqual(q["baseline_source_calls"],1)
+            self.assertEqual(q["baseline_prefix_recomputations"],0)
+            self.assertEqual(q["baseline_suffix_recomputations"],0)
             self.assertLessEqual(q["objective_after"],q["objective_before"])
             self.assertEqual(q["objective_after"],float(forward(m,pr)[0]))
             self.assertEqual(q["backward_calls"],0)
@@ -37,11 +49,11 @@ class AdaptiveForward(unittest.TestCase):
 
     def test_absolute_family_and_layer_slots_disjoint(self):
         from scripts.x369_adaptive_forward import adaptive_family_visit
-        from scripts.x369_hyperfabric_learning import hyperfabric_layer_at
+        from scripts.x369_adaptive_forward import adaptive_layer_at
         for L in range(1,65):
-            p=max(8,2*L)
+            p=8
             for k in range(3*L):
                 self.assertIsNone(adaptive_family_visit(3+k*p,L))
                 self.assertEqual(adaptive_family_visit(7+k*p,L),k)
-                self.assertIsNone(hyperfabric_layer_at(7+k*p,L))
-                self.assertEqual(hyperfabric_layer_at(3+k*p,L),L-1-k%L)
+                self.assertIsNone(adaptive_layer_at(7+k*p,L))
+                self.assertEqual(adaptive_layer_at(3+k*p,L),L-1-k%L)
