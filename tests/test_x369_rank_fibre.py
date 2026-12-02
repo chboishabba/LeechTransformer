@@ -125,3 +125,27 @@ class RankFibreTest(unittest.TestCase):
                         self.assertEqual(o.receipt()["cold_write_payload_bytes"],x.numel()*x.element_size())
                         self.assertEqual(len(p.x.chunks),1)
                 torch.testing.assert_close(outs[0],outs[1],atol=1e-11,rtol=1e-11)
+
+
+    def test_cold_current_and_known_full_head_reuse(self):
+        from models.x369_rank_fibre import BudgetedRankFibre
+        a=LeechAttention(LeechConfig(vocab_size=16,d_model=48,n_heads=2,n_layers=1,block_size=8,
+            dropout=0.,bias=True,attention_mode="fibre")).double().eval()
+        x=torch.randn(1,1,48,dtype=torch.float64).expand(1,5,48).clone()
+        with torch.no_grad():
+            o=BudgetedRankFibre(a,6,1e-6,0.,cold=True,path_policy=(2.,1.))
+            _,p=o.forward(a,x[:,:4],None,True,None)
+            y,_=o.forward(a,x[:,4:],p,True,None)
+            ref,_=a(x,use_cache=True)
+            torch.testing.assert_close(y,ref[:,4:],atol=1e-10,rtol=1e-10)
+            self.assertEqual(o.receipt()["cold_read_payload_bytes"],0)
+            self.assertEqual(o.receipt()["cold_read_calls"],0)
+            self.assertEqual(o.receipt()["cold_current_native_head_sites"],2)
+            x=torch.randn(1,5,48,dtype=torch.float64)
+            o=BudgetedRankFibre(a,6,0.,0.,cold=True,path_policy=(2.,1.))
+            _,p=o.forward(a,x[:,:4],None,True,None)
+            y,_=o.forward(a,x[:,4:],p,True,None)
+            ref,_=a(x,use_cache=True)
+            torch.testing.assert_close(y,ref[:,4:],atol=1e-10,rtol=1e-10)
+            self.assertEqual(o.receipt()["cold_read_calls"],1)
+            self.assertEqual(o.receipt()["cold_read_payload_bytes"],x[:,:4].numel()*x.element_size())

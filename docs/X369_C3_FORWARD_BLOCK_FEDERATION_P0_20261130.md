@@ -2216,3 +2216,28 @@ cut, matched sorted/resident/cold controls. Bounded path DP
 O(H*N*cap), not arbitrary-graph optimality, no speed claim.
 No mandatory new P0 gate. Existing direct row solve, actual
 training and inference remain priority.
+
+
+### Path execution: shared source materialization
+Cold fine source is now memoized across all simultaneously
+requested head groups (not only within a group). Retain actual
+independent consumer incidences, one native source union. Current
+chunk is already native: no round-trip transfer for mandatory
+current endpoint or initial prefill. If any head is known unpaid,
+materialize old source once and reuse it in all groups. If actual
+postcheck subsequently fails, assemble original full source from
+the previously opened union and only missing old addresses.
+No double old-source transfer within a single consumer call.
+Host indexing/copy only; immutable original source chunks.
+Report actual old union, old head-site requests and current
+native incidences separately. This is source-level deduplication,
+not a measured PCIe improvement or bounded global archive
+cache; transient native buffers still charged by GPU peak.
+Tests written for zero-old path and known full head transfer.
+Planner-only exact blob CPU replay (0fed552): 3/3 pytest, 1.53s,
+torch 2.10.0+cpu, 90s timeout, OMP/MKL=1; 81 exhaustive
+small path/cardinality comparisons (n=1..6, 3 heads each cap),
+connected paid support and unpaid graph rejection. Verified
+blobs 48528657b7989f2716a6e2a51e7d9f47eb3d41d2 and
+2e44352b669b9c52f5c341d0981dbad4abce6afe. No full model
+integration test or GPU run in that replay.

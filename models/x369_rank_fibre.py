@@ -313,6 +313,7 @@ class BudgetedRankFibre(SelectiveRankFibre):
         if path_policy is not None and (len(path_policy)!=2 or not all(math.isfinite(v) and v>=0 for v in path_policy)):
             raise ValueError("path Hamiltonian policy")
         self.groups=0;self.planned_full_heads=0;self.postcheck_full_heads=0
+        self.cold_union_sites=0;self.cold_candidate_old_requests=0;self.cold_current_native_sites=0
         self.zero_old_heads=0;self.query_head_sites=0
     def forward(self,module,x,past,use_cache,mask):
         if module.training or torch.is_grad_enabled():raise ValueError("frozen rank assay only")
@@ -325,14 +326,34 @@ class BudgetedRankFibre(SelectiveRankFibre):
         Wk=module.qkv.weight[D:2*D].reshape(1,H,d,D)
         Wv=module.qkv.weight[2*D:].reshape(H,d,D).transpose(-1,-2).contiguous().unsqueeze(0)
         bias=None if module.qkv.bias is None else module.qkv.bias[2*D:].reshape(1,H,1,d)
-        full_source=None
+        full_source=None;opened=None;addresses=None
+        def read_old(indices):
+            if past is None or indices.numel()==0:raise ValueError("nonempty old source demand")
+            fine=past.x.gather(indices.cpu(),x.device)
+            self.cold_read_bytes+=fine.numel()*fine.element_size()
+            self.cold_read_calls+=1
+            return fine
         def original_source():
             nonlocal full_source
             if not self.cold:return state.x
             if full_source is None:
-                full_source=state.x.full(x.device)
-                self.cold_read_bytes+=full_source.numel()*full_source.element_size()
-                self.cold_read_calls+=1
+                # Current chunk is already native, never round-trip it.
+                if not n:full_source=x
+                elif opened is None:
+                    old=past.x.full(x.device)
+                    self.cold_read_bytes+=old.numel()*old.element_size()
+                    self.cold_read_calls+=1
+                    full_source=torch.cat((old,x),1)
+                else:
+                    # A failed postcheck can require full source after a
+                    # partial cut. Pay only the missing old addresses.
+                    missing=torch.ones(n,dtype=torch.bool,device=x.device)
+                    missing.index_fill_(0,addresses,False)
+                    missing=missing.nonzero(as_tuple=False).flatten()
+                    old=x.new_empty((B,n,D))
+                    old.index_copy_(1,addresses,opened)
+                    if missing.numel():old.index_copy_(1,missing,read_old(missing))
+                    full_source=torch.cat((old,x),1)
             return full_source
         def exact(heads):
             original=original_source()
@@ -362,6 +383,21 @@ class BudgetedRankFibre(SelectiveRankFibre):
         # avoid padded gather work and all-head support union.
         counts=counts.reshape(H).tolist();groups={}
         for h,k in enumerate(counts):groups.setdefault(k,[]).append(h)
+        # Graph-native source memoization: union across all paid head
+        # groups, but retain each consumer incidence separately.
+        if self.cold:
+            self.cold_candidate_old_requests+=sum(k for k in counts if k>=0)
+            self.cold_current_native_sites+=sum(k>=0 for k in counts)
+            if -1 in groups:
+                # Known full head already pays the entire old source.
+                # All paid groups reuse this exact same materialization.
+                original_source()
+            else:
+                requests=[order[0,h,0,:k] for h,k in enumerate(counts) if k>0]
+                if requests:
+                    addresses=torch.cat(requests).unique(sorted=True)
+                    opened=read_old(addresses)
+                    self.cold_union_sites+=addresses.numel()
         result=x.new_empty((1,H,1,d));paid=[];union=[];full=[]
         for k,hs in groups.items():
             heads=torch.tensor(hs,device=x.device,dtype=torch.long)
@@ -374,14 +410,15 @@ class BudgetedRankFibre(SelectiveRankFibre):
             def gather(v):
                 return torch.gather(v[:,None].expand(-1,len(hs),-1,-1),2,idx.transpose(-1,-2).expand(-1,-1,-1,v.shape[-1]))
             if self.cold:
-                # Distinct head incidences share one exact source-site
-                # copy. No full prefix transfer for a paid cut.
-                flat=idx.reshape(-1).cpu()
-                addresses,inverse=torch.unique(flat,sorted=True,return_inverse=True)
-                local=state.x.gather(addresses,x.device)
-                self.cold_read_calls+=1
-                self.cold_read_bytes+=local.numel()*local.element_size()
-                fine=local.index_select(1,inverse.to(x.device)).reshape(1,len(hs),k+1,D)
+                if full_source is not None:fine=gather(full_source)
+                elif k:
+                    # Current endpoint is last in sorted original
+                    # addresses; all old sites are in the shared union.
+                    old_idx=idx[...,:k].reshape(-1)
+                    loc=torch.searchsorted(addresses,old_idx)
+                    old=opened.index_select(1,loc).reshape(1,len(hs),k,D)
+                    fine=torch.cat((old,x[:,None].expand(-1,len(hs),-1,-1)),2)
+                else:fine=x[:,None].expand(-1,len(hs),-1,-1)
             else:fine=gather(state.x)
             Z=gather(state.z)
             pulled=q.index_select(1,heads)@Wk.index_select(1,heads)
@@ -422,7 +459,9 @@ class BudgetedRankFibre(SelectiveRankFibre):
             actual_fine_head_work=self.candidate_head_sites+self.fallback_head_sites,
             fine_resident_on_source_device=not self.cold,cold_host_source=self.cold,
             cold_write_payload_bytes=self.cold_written_bytes,cold_read_payload_bytes=self.cold_read_bytes,
-            cold_read_calls=self.cold_read_calls,path_hamiltonian_policy=self.path_policy,path_hamiltonian=self.path_stats,
+            cold_read_calls=self.cold_read_calls,cold_union_old_sites=self.cold_union_sites,
+            cold_candidate_old_head_sites=self.cold_candidate_old_requests,cold_current_native_head_sites=self.cold_current_native_sites,
+            path_hamiltonian_policy=self.path_policy,path_hamiltonian=self.path_stats,
             plan_scope="minimum count ledger; optional lower graph-energy paid candidate; not optimal true error")
 
 @contextmanager
