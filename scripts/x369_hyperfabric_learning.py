@@ -139,11 +139,11 @@ def signed_pair_fisher(D,w,contrast,g,damping=1e-3,iters=128,tolerance=1e-5):
     For exact top2 local credit g=D^T diag(w) contrast, let
     A=diag(sqrt(w))D, b=diag(sqrt(w))contrast. The identity
     (A^T A+ridge I)^-1 A^T = A^T (A A^T+ridge I)^-1
-    lets us solve on the observed rows, NOT the ambient feature width.
+    motivates the observed-row solve, NOT the ambient feature width.
     The even and oriented contributions both enter AA^T. The original
-    gradient expression and original ridge remain authority: rounding,
-    zero/nonpositive direction or poor residual triggers an explicit
-    primal fallback, not sign loss. No CPU solver or backwards call.
+    gradient expression and original ridge remain authority; use the
+    general Woodbury formula in the shared owner to retain any native
+    out-of-row-space component. No CPU solver or backwards call.
     """
     from scripts.x369_route_geometry384 import fisher_direction
     if (D.ndim!=2 or D.shape[1]%2 or not D.shape[0] or
@@ -151,33 +151,16 @@ def signed_pair_fisher(D,w,contrast,g,damping=1e-3,iters=128,tolerance=1e-5):
         or not math.isfinite(damping) or damping<=0 or not all(bool(torch.isfinite(x).all())
         for x in (D,w,contrast,g)) or bool((w<0).any())):
         raise ValueError("signed relative system")
+    # The general observed-row identity retains the full arbitrary
+    # original g, including small components outside the ideal credit
+    # row space caused by the native source. Use one shared owner.
     norm=float(g.norm())
-    attempt=None
-    if D.shape[0]<D.shape[1] and norm>0:
-        ridge=max(float((w[:,None]*D.square()).sum(0).mean())*damping,1e-8)
-        A=w.sqrt()[:,None]*D;b=w.sqrt()*contrast
-        # A retains both even and signed columns; do not use |D|.
-        rhs_error=float((A.T@b-g).norm())/norm
-        # Only enter the reduced solver when the actual differential
-        # agrees with the exact-real row-space credit within tolerance.
-        attempt=dict(rhs_relative_error=rhs_error,rows=D.shape[0],
-                     full_width=D.shape[1],ridge=ridge,converged=False)
-        if math.isfinite(rhs_error) and rhs_error<=tolerance:
-            y,info=fisher_direction(A.T,torch.ones_like(g),b,iters=iters,
-                                    tolerance=tolerance,ridge_override=ridge)
-            delta=A.T@y
-            residual=float((D.T@(w*(D@delta))+ridge*delta-g).norm())/norm
-            accepted=info["converged"] and math.isfinite(residual) and residual<=tolerance and bool(torch.isfinite(delta).all()) and float(delta@g)>0
-            attempt.update(iterations=info["iterations"],native_residual_relative=residual,
-                           converged=accepted)
-            if accepted:
-                return delta,dict(converged=True,iterations=info["iterations"],ridge=ridge,
-                    residual_relative=residual,solver="signed_row_dual",dual_attempt=attempt,
-                    observed_rows=D.shape[0],parameter_width=D.shape[1],
-                    rank_upper_bound=min(D.shape),actual_rank_certified=False,
-                    orientation_retained=True)
+    A=w.sqrt()[:,None]*D;b=w.sqrt()*contrast
+    rhs_error=float((A.T@b-g).norm())/norm if norm else 0.
     x,info=fisher_direction(D,w,g,damping=damping,iters=iters,tolerance=tolerance)
-    info.update(solver="full_signed_primal",dual_attempt=attempt,orientation_retained=True)
+    info.update(solver="signed_"+info.get("solver","zero"),orientation_retained=True,
+        dual_attempt=dict(rhs_relative_error=rhs_error,rows=D.shape[0],full_width=D.shape[1],
+            direct_attempt=info.get("direct_attempt"),converged=info["converged"]))
     return x,info
 
 

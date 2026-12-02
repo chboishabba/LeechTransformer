@@ -64,6 +64,65 @@ def relative_design(observed):
         ps.append(w[:,0]*w[:,1])
     return torch.cat(ds),torch.cat(ps)
 
+def native_spd_solve(matrix,rhs):
+    """Small FP64 positive-definite system. Native device only.
+    Prefer installed native Cholesky; retain a device-local LDL
+    elimination for backends without that operation. No explicit
+    inverse, CPU factorization, or diagonal-only approximation.
+    """
+    try:
+        L,info=torch.linalg.cholesky_ex(matrix,check_errors=False)
+        if int(info)==0:
+            y=torch.cholesky_solve(rhs[:,None],L).squeeze(-1)
+            if bool(torch.isfinite(y).all()):return y,"native_cholesky"
+    except (RuntimeError,NotImplementedError) as exc:
+        if "out of memory" in str(exc).lower():raise
+    # SPD Schur elimination with unit lower triangular factors.
+    S=matrix.clone();b=rhs.clone();cols=[];pivots=[];transformed=[]
+    for i in range(len(b)):
+        pivot=S[i,i].clone()
+        if not bool(torch.isfinite(pivot)) or float(pivot)<=0:raise ValueError("nonpositive native SPD pivot")
+        v=S[i+1:,i]/pivot
+        cols.append(v);pivots.append(pivot);transformed.append(b[i].clone())
+        if v.numel():
+            S[i+1:,i+1:]-=pivot*v[:,None]*v[None,:]
+            b[i+1:]-=v*b[i]
+    y=torch.stack(transformed)/torch.stack(pivots)
+    for i in range(len(b)-1,-1,-1):
+        y[i]-=cols[i]@y[i+1:]
+    return y,"native_ldl"
+
+@torch.no_grad()
+def observed_row_direction(D,w,g,ridge,tolerance,*,row_cap=128):
+    """Full signed source system in the smaller observed-row chart.
+    A = sqrt(w) D; (A^T A + ridge I)x=g. General Woodbury RHS,
+    not only g in row space. FP64 avoids cancellation in the lift.
+    Gate the returned source-dtype direction against the unchanged
+    original FP source matvec, not just the reduced residual.
+    """
+    m,d=D.shape
+    if not 0<m<d or m>row_cap:return None,dict(attempted=False,reason="row_budget")
+    a=D.double()*w.double().sqrt()[:,None];b=g.double()
+    gram=a@a.T
+    gram.diagonal().add_(ridge)
+    try:
+        z,backend=native_spd_solve(gram,a@b)
+    except (ValueError,RuntimeError,NotImplementedError) as exc:
+        if "out of memory" in str(exc).lower():raise
+        return None,dict(attempted=True,converged=False,reason="native_factorization_failed",rows=m,error=str(exc)[:240])
+    x64=(b-a.T@z)/ridge
+    # Correct using the same factor equation if cancellation is large.
+    # No claim that FP32 rounding can always meet the original gate.
+    norm64=float(b.norm())
+    if not norm64:return g.clone(),dict(attempted=True,converged=True,backend=backend,rows=m,residual_relative=0.)
+    true64=float((a.T@(a@x64)+ridge*x64-b).norm())/norm64
+    x=x64.to(g.dtype)
+    residual=float((D.T@(w*(D@x))+ridge*x-g).norm())/float(g.norm())
+    good=math.isfinite(residual) and residual<=tolerance and bool(torch.isfinite(x).all()) and float(x@g)>0
+    return x,dict(attempted=True,converged=good,backend=backend,rows=m,parameter_width=d,
+        residual_relative=residual,fp64_residual_relative=true64,original_dtype=str(g.dtype),
+        signed_cross_couplings_retained=True)
+
 def fisher_direction(design,weights,g,damping=1e-3,iters=128,tolerance=1e-5,*,ridge_override=None):
     """Damped selected-score Fisher contraction, matrix-free native CG.
     H = D^T diag(w1*w2) D + damping I. This is the selected router
@@ -83,6 +142,11 @@ def fisher_direction(design,weights,g,damping=1e-3,iters=128,tolerance=1e-5,*,ri
     def matvec(v):return D.T@(w*(D@v))+ridge*v
     norm=float(g.norm())
     if norm==0:return g.clone(),dict(converged=True,iterations=0,residual_relative=0.,ridge=ridge)
+    direct,attempt=observed_row_direction(D,w,g,ridge,tolerance)
+    if attempt.get("converged",False):
+        return direct,dict(converged=True,iterations=0,residual_relative=attempt["residual_relative"],ridge=ridge,
+            iteration_budget=iters,residual_restarts=0,solver="observed_row_direct",direct_attempt=attempt,
+            observed_rows=D.shape[0],parameter_width=d,rank_upper_bound=min(D.shape),actual_rank_certified=False)
     x=torch.zeros_like(g);r=g.clone();z=r/(diagonal+ridge);p=z.clone();rz=(r*z).sum()
     count=0;restarts=0
     for i in range(iters):
@@ -104,7 +168,7 @@ def fisher_direction(design,weights,g,damping=1e-3,iters=128,tolerance=1e-5,*,ri
     residual=float((matvec(x)-g).norm())/norm
     good=math.isfinite(residual) and residual<=tolerance and bool(torch.isfinite(x).all()) and float((x*g).sum())>0
     return x,dict(converged=good,iterations=count,residual_relative=residual,ridge=ridge,
-        iteration_budget=iters,residual_restarts=restarts,
+        iteration_budget=iters,residual_restarts=restarts,solver="native_cg",direct_attempt=attempt,
         observed_rows=D.shape[0],parameter_width=d,rank_upper_bound=min(D.shape),
         actual_rank_certified=False)
 

@@ -61,3 +61,26 @@ class Geometry384(unittest.TestCase):
         self.assertEqual(q["iteration_budget"],128)
         self.assertAlmostEqual(q["residual_relative"],actual,places=6)
         if q["converged"]:self.assertLessEqual(actual,1.01e-5)
+
+
+    def test_direct_observed_rows_preserve_nullspace(self):
+        from scripts.x369_route_geometry384 import observed_row_direction
+        gen=torch.Generator().manual_seed(77)
+        D=torch.randn(12,384,generator=gen,dtype=torch.float64)
+        D[1]=D[0];D[3].zero_()
+        w=torch.rand(12,generator=gen,dtype=D.dtype);w[4]=0.
+        g=torch.randn(384,generator=gen,dtype=D.dtype)
+        x,q=observed_row_direction(D,w,g,.02,1e-9)
+        self.assertTrue(q["converged"])
+        H=D.T@(w[:,None]*D)+.02*torch.eye(384,dtype=D.dtype)
+        torch.testing.assert_close(H@x,g,atol=1e-8,rtol=1e-8)
+        torch.testing.assert_close(x,torch.linalg.solve(H,g),atol=1e-8,rtol=1e-8)
+    def test_native_factor_and_general_rhs(self):
+        from scripts.x369_route_geometry384 import native_spd_solve
+        from unittest.mock import patch
+        A=torch.tensor([[4.,1.,2.],[1.,3.,0.],[2.,0.,5.]],dtype=torch.float64)
+        b=torch.tensor([2.,-1.,3.],dtype=A.dtype)
+        with patch("torch.linalg.cholesky_ex",side_effect=RuntimeError("fixture unavailable")):
+            x,backend=native_spd_solve(A,b)
+        self.assertEqual(backend,"native_ldl")
+        torch.testing.assert_close(A@x,b,rtol=1e-12,atol=1e-12)

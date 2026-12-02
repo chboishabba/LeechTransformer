@@ -2070,3 +2070,21 @@ No claimed native time or storage benefit (gather workspace and
 FP32 bound estimates can dominate). Exact-real common-residual
 fixture written: repeated source, nonzero rank complement,
 only new token per head reopened. No kernel/native test run.
+
+
+## Dec 2 — P0 observed-row direct Fisher weld
+Live ac0331c re-audit: actual signed dual owner still called
+CG in the reduced rows, and other route steps used ambient CG.
+Use a single original-system solver: A=sqrt(w)D, G=AA^T+ridge I,
+x=(g-A^T G^-1 Ag)/ridge, arbitrary actual g (not assuming ideal
+credit equality). On <=128 observed rows and m<d, native FP64
+Cholesky solve or native SPD LDL elimination, no inverse or CPU
+fallback. Cast to original dtype and recheck unchanged original
+FP32 residual and positive descent; if unpaid, original bounded
+CG remains explicit fallback, no tolerance relaxation. Signed
+owner reuses same implementation and reports ideal contrast RHS
+discrepancy. Full signed cross couplings, nullspace retained.
+New duplicate/zero row and arbitrary RHS fixtures; native GPU
+acceptance and timings remain unrun. Actual FP32 quantization
+can still prevent convergence; do not promise 1e-15 or <1ms.
+All previous registrations immutable.
