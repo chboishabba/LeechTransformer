@@ -708,3 +708,55 @@ and native warmed timing. Not a new P0 gate: main priority remains
 actual pretrained geometry -> smaller hardware-tier checkpoint ->
 normal benchmark quality -> residual training. Parallel signals
 remain independent, no new mandatory learner architecture.
+
+
+## 2 December — original DSpine first; Paper9 ordered contraction second
+Supersedes treating the prior AdjacentWrite adaptation as source baseline.
+Original attributed equations and limitations: DASHI #1550
+Docs/roadmaps/X369DSpineSourcePaper9TransitionWeld20261202.md, 27ba7012.
+Recovered indexed original v2 pages 6,7,8,15 and official project.
+Complete PDF unavailable; exact full source schedules, numerical
+epsilon, target-context feature fusion, missing truth in top-K policy,
+sampling and serving kernels not reproduced. Source implementation
+x369_dspine_source.py d280d72c: normalized centered scatter SVD/whitening,
+shared A,Gq,Gp,b, per-layer R,W, actual RMS-scaled write, pre-update
+features, decided anchor, explicit scheduled substitution, last-write
+candidate scoring from original u, equations 6 and 7 loss components.
+Source reference primitives only; not full block-causal backbone or
+trained DSpine. Refuses unresolved zero norms/rank/absent target.
+No default learner dependency or new separate model.
+Agda source equation composition f771eef1 and finite ordered tree
+composition 0296abb8; analytic spectral, sigmoid and RMS bodies
+not kernel-proven. Original adjacent commit theorem remains independent.
+
+Paper9 PR1546 e589b468: actual canonical valuation trace DAG and fused
+trace receipt (100k digit median 155.394 ->134.869 ms, one instead
+of two source traversals, same trace/digit hash; 1k slower). Transfer
+ordered composition, budgeted reuse, deferred materialization and
+provisional admission, not prime arithmetic. Source greedy transition
+cache defines F_t(i)=argmax_j S_t(i,j). Ordered noncommutative composition
+F_right(F_left(i)) gives work-efficient up/down scan, O(BK) gather
+elements, O(log B) dependency levels, identity padding, actual maps
+and workspace still charged. Tiled source scorer emits row winners
+without retaining all K² scores; original nonlinear last-write and
+final norm preserved. Candidate domains and tie rules frozen.
+x369_dspine_transition_scan.py aeb9e20d implements this DASHI extension.
+Local exact committed-blob replay: 4/4 pytest in 1.57s, torch 2.10.0+cpu,
+OMP/MKL=1, timeout 90. 2728 exhaustive binary-map paths +928 seeded
+paths =3656, 48 tiled-source cache cases. Source whitening, gate,
+substitution, loss/gradients checked. Tests 2d892862, blobs
+9412befdf07e4b3530395a2fc4cd5fc60cb13757,
+dad14900e1c5d949868cacb4017fc722e813ec48,
+cb21b0cc53c2d155829f6beb9722e4b3ebfa8a47.
+No CI, external weight, Agda kernel or native GPU run. No speed claim.
+Scan is not free: serial lookup is O(B) work, scan performs more
+index work to reduce span; choose measured winner including construction.
+Next: actual source block-causal drafter and original training/candidate
+policy parity; test tiled vs full, lazy reached-row, scan vs serial
+lookup on gfx803, reuse shared predecessor projections, fused verify
+and accepted trace/state publication, bounded cache and residual reopen.
+Do not commit rejected history. Exact sampled verification and arbitrary
+AR state contraction remain separate. Main core inheritance/compression
+and benchmark work not blocked. Original Zhang et al., DFlash/DSpark,
+scheduled sampling, speculative decoding, Blelloch scan, Kornienko,
+JMD and DASHI credit distinct.
