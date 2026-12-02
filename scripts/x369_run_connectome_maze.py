@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 import torch
 from scripts.x369_plato_local import pinned,open_source,atomic_save,digest
-from scripts.x369_p0_active import mode_contract
+from scripts.x369_p0_active import mode_contract,initialise
 from scripts.x369_egocentric_maze import Maze,validate_splits
 from models.x369_connectome_recurrent import ConnectomeRecurrent
 from models.x369_embodied_lila import EmbodiedLila,ARMS,collect,train_episode
@@ -41,6 +41,8 @@ def main():
         if a.action=="evaluate" and mazes[a.index].split not in ("dev","heldout"):raise ValueError("evaluation split")
     torch.manual_seed(s["seed"])
     model,_,_,encode,_,_,_=open_source(s["lila"],base)
+    model,_=initialise(model,dict(initialization="warm",seed=s["seed"],lambda_geo=model.cfg.lambda_geo,
+        mode=s["lila"]["mode"],train_scope="all_active"))
     packet=torch.load(pinned(base,s["connectome"]),map_location="cpu",weights_only=True)
     if packet["schema"]!="dashi.cns.lila.transport.v1":raise ValueError("source schema")
     order=packet["order"];n=order.numel()
