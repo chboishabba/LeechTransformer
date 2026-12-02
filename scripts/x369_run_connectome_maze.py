@@ -27,7 +27,7 @@ def main():
     start=time.monotonic()
     if digest(a.manifest)!=a.manifest_sha:raise ValueError("manifest bytes")
     s=json.loads(a.manifest.read_bytes());base=a.manifest.parent
-    if s["schema"]!="x369.connectome-maze.v1" or s["arm"] not in ARMS:
+    if s["schema"]!="x369.connectome-maze.v1" or s["arm"] not in ARMS or s["lila"]["kind"]!="lila":
         raise ValueError("manifest schema")
     if not math.isfinite(s["lr"]) or s["lr"]<=0 or type(s["carry"]) is not bool:
         raise ValueError("learning policy")
@@ -45,6 +45,12 @@ def main():
         mode=s["lila"]["mode"],train_scope="all_active"))
     packet=torch.load(pinned(base,s["connectome"]),map_location="cpu",weights_only=True)
     if packet["schema"]!="dashi.cns.lila.transport.v1":raise ValueError("source schema")
+    parity=json.loads(pinned(base,s["source_parity"]).read_bytes())
+    if (parity.get("schema")!="dashi.cns.lila.replay.v1" or parity.get("packet_sha")!=s["connectome"]["sha256"]
+            or parity.get("source")!=packet["identity"] or parity.get("group")!=s["group"]
+            or any(parity.get(k) is not True for k in ("source_words_exact","state_pass","logit_pass","argmax_pass"))
+            or not 0<=parity.get("atol",1)<=1e-5 or not 0<=parity.get("rtol",1)<=1e-5):
+        raise ValueError("original source replay gate")
     order=packet["order"];n=order.numel()
     if order.dtype!=torch.long or not torch.equal(order.sort().values,torch.arange(n)):
         raise ValueError("source chart")
