@@ -2009,3 +2009,44 @@ no fine residual reopening in this assay, no end-to-end learned
 low-rank training yet. Measure before introducing trainable
 rank parameters or storage-only compression. Keep original
 direct fibre as quality control. Regression source unrun.
+
+
+## Dec 2 — actual consumer-relative selective rank reopening
+Native user report at 41740e8: 80/80 regressions, deterministic
+fibre preflight and equal full 32-row dev CE through step8; rank
+24/48/96 CE penalties .698/.413/.118, speed .98/1.18/1.42x vs
+full fibre, projected operator residual nonzero. Signed2 better
+block expCE, still AR gap. CG remained unpaid; latest branch
+c7deb588 audited, do not overwrite concurrent solver work.
+The previous rank assay discards complement; previous tree uses
+ambient norm and all-head admission. Neither exercises actual
+coarse/fine retained source. Master CoarseFineRelativeFibreExact
+e5e7a1f, ConsumerRelativeReductionKernelExact b9e946a, original
+PredictiveResidual and whole-source owner rechecked.
+SelectiveRankFibre retains exact original X and derived Z,
+consumer key residual 24D block norms/head, value residual and
+coarse value norms/head. Query uses actual numerical R R^T
+metric. Score defect per site bounded by sum local Cauchy pairs;
+rank selection weighted by softmax mass and score/value defect,
+not raw spatial radius. One batched union of selected old sites
+plus current exact site; replace actual scores, contract
+signed value complement only for selected sites. Real quotient
+envelope: for approximate weights a, score errors delta,
+value defects epsilon, approximate output y, lower mass
+L=sum a exp(-delta), error <= sum a[(exp(delta)-1)(||vhat||+||y||)
++exp(delta)epsilon]/L. Independent head bounds combine Euclidean
+then output Frobenius. If estimate exceeds explicit local
+output tolerance or nonfinite, original full direct fibre.
+Prefill/masks exact original, no global FP bound, no global
+model logit certificate. Full fine X remains on native device
+in this first assay; active coordinates plus metadata and full
+retained state separately charged, no net VRAM claim. Current
+union may select many sites; actual reopening, fallback,
+quality/cost measured. Use fibre_rank_assay --fibre-rank 96
+--fibre-reopen-fraction .25 --fibre-output-tolerance .02
+with existing bounded tokens/block and fresh source registration.
+Compare fractions 0,.25,.5,1 and tolerance sweep, no selection
+on heldout. Need exact predictive fine archive offload and
+consumer-specific hierarchical budget to realize total storage
+benefit; use existing KV1/fine archive codec, not new semantics.
+Source-written tests unrun; no GPU/CI/kernel execution here.

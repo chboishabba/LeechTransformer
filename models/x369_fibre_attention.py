@@ -32,12 +32,14 @@ def length(state):
     if state is None:return 0
     if isinstance(state,FibreState):return state.x.shape[1]
     if isinstance(state,MomentState):return state.length
+    if getattr(state,"rank_residual_state",False):return state.x.shape[1]
     if getattr(state,"fibre_tree_state",False):return state.length
     return state[0].shape[2]
 
 def state_tensors(state):
     if isinstance(state,FibreState):return (state.x,)
     if isinstance(state,MomentState):return (state.mass,state.mixed)
+    if getattr(state,"rank_residual_state",False):return (state.x,state.z,state.key_radius,state.value_radius,state.value_norm)
     if getattr(state,"fibre_tree_state",False):return tuple(t for b in state.blocks for t in (b.x,b.mean,b.radius))
     return tuple(state)
 
@@ -57,7 +59,7 @@ def projected_output(module,y):
     if module.out.bias is not None:y=y+module.out.bias
     return y
 
-def pull_query(module,x,key_weight=None):
+def metric_query(module,x):
     B,T,D=x.shape;H=module.n_heads;d=module.head_dim
     wq,wk,_=module.qkv.weight.split(D,0)
     bq=None if module.qkv.bias is None else module.qkv.bias[:D]
@@ -65,8 +67,12 @@ def pull_query(module,x,key_weight=None):
     R=module.W_leech[:24,:24]
     q=q.reshape(B,H,T,-1,24)
     q=((q@R)@R.t()).reshape(B,H,T,d)
-    W=wk if key_weight is None else key_weight
-    return torch.matmul(q.contiguous(),W.reshape(1,H,d,-1))
+    return q.contiguous()
+
+def pull_query(module,x,key_weight=None):
+    D=x.shape[-1];H=module.n_heads;d=module.head_dim
+    W=module.qkv.weight[D:2*D] if key_weight is None else key_weight
+    return torch.matmul(metric_query(module,x),W.reshape(1,H,d,-1))
 
 def read_values(module,a,X):
     D=X.shape[-1];H=module.n_heads;d=module.head_dim

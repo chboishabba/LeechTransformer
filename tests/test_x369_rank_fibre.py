@@ -19,3 +19,31 @@ class RankFibreTest(unittest.TestCase):
             z,q=o.forward(a,x[:,2:],p,True,None)
             torch.testing.assert_close(torch.cat((y,z),1),ref,atol=1e-12,rtol=1e-12)
             self.assertEqual(q.x.shape,(1,5,24))
+
+
+    def test_selective_exact_reopen_all_and_fallback(self):
+        from models.x369_rank_fibre import SelectiveRankFibre
+        a=LeechAttention(LeechConfig(vocab_size=16,d_model=24,n_heads=1,n_layers=1,block_size=8,
+            dropout=0.,bias=True,attention_mode="fibre")).double().eval()
+        x=torch.randn(1,5,24,dtype=torch.float64)
+        with torch.no_grad():
+            ref,_=a(x,use_cache=True)
+            for fraction in (0.,1.):
+                o=SelectiveRankFibre(a,6,0.,fraction)
+                _,p=o.forward(a,x[:,:4],None,True,None)
+                y,q=o.forward(a,x[:,4:],p,True,None)
+                torch.testing.assert_close(y,ref[:,4:],atol=1e-11,rtol=1e-11)
+                self.assertTrue(torch.equal(q.x,x))
+                self.assertEqual(o.receipt()["reopened_sites"],5)
+    def test_real_quotient_bound(self):
+        from models.x369_rank_fibre import output_envelope
+        gen=torch.Generator().manual_seed(369)
+        for _ in range(32):
+            s=torch.randn(1,2,1,7,generator=gen,dtype=torch.float64)
+            e=torch.randn(s.shape,generator=gen,dtype=s.dtype)*.2
+            v=torch.randn(1,2,7,3,generator=gen,dtype=s.dtype)
+            dv=torch.randn(v.shape,generator=gen,dtype=s.dtype)*.1
+            a=s.softmax(-1);y=a@v;actual=(s+e).softmax(-1)@(v+dv)
+            bound=output_envelope(a,e.abs(),dv.norm(dim=-1).unsqueeze(-2),
+                v.norm(dim=-1).unsqueeze(-2),y.norm(dim=-1,keepdim=True))
+            self.assertTrue(bool(((actual-y).norm(dim=-1)<=bound+1e-12).all()))
