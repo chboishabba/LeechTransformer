@@ -157,3 +157,52 @@ source and held-out control, no scalar loss-only promotion.
 - Actual connectome advantage, transfer and native learning
   quality remain empirical; no new CI/kernel/GPU execution.
 This is a design/audit cut; no neural runtime changes.
+
+
+## CURRENT P0 correction: actual executable connectome teacher
+Supersedes earlier prioritization of eligibility proposals. User clarified
+the aim is Stanford-type capability transfer from a full MaleCNS model,
+not analogy or only optimizer transfer.
+Cho, Kang, Kim arXiv:2610.10014 (Oct7 2026) actual full MaleCNS
+addition 92.77 vs 67.93% rewired, grounded relational language
+61.59 vs 44.17%. Public MIT implementation
+https://github.com/joonghui0926/drosophila-connectome-cognitive-tasks
+68eb83160a5f5bd5c148d0fe8a58c36ef1425d7f, exact graph hash
+e906f5f47da85b625c3941a411882d507ff7383c98097ac07819a83ee998266a.
+166700 nodes, 25582938 edges, distinct from regional discovery
+164740-neuron carrier. Full recurrent fixed anatomy, learned theta
+each edge, degree normalization, fixed readouts. Distinct trained
+addition/language models. Also Minnick et al arXiv:2610.33881
+Oct24 sensorimotor navigation and associative learning; Nov23
+arXiv:2611.31644 cyborg control with engineered stand-ins.
+No literal individual lifetime memory recovered from anatomy.
+dashiBRAIN PR7 889e632 and 5531371 implement first addition
+teacher capture, training-only POD/DEIM reduced nonlinear
+recurrent action, true E8 nearest coset rounding, continuous
+reduced control and paired source/continuous/E8 keys. No full
+source replay or GPU test yet; actual published teacher weights
+must be reproduced from pinned code/checkpoint, no random stand-in.
+See dashiBRAIN docs/malecns_e8_lila_teacher_p0_20261202.md.
+New scripts/x369_malecns_plato.py consumes exact teacher key
+packets in separate train/validation/test, unordered operand group
+split checks, source revision and chart SHA guards. Fit same-prompt
+scaled orthogonal map on jointly correct train anchors via existing
+fit_plato_key; actual frozen LILA block capture/generation and
+wrong-answer donor negative control. Dev positive functional gain
+over baseline and wrong key required for heldout/target export.
+Fit one candidate (layer, key field, rank) at a time; register
+candidate bank and select on dev before test. Dev gate is heuristic,
+not statistical evidence. Strict answer text; no answer in input.
+Train-only persistent packet compatible with existing KeyObjective
+and actual recipient checkpoint/tokenizer/mode coverage gate.
+No extra model or fake teacher. If jointly correct train anchors
+insufficient, train matched task interface first; measure added
+capability vs pre-existing retrieval. Full source key map can
+be large; use reduced chart first and charge map bytes. Need
+batching/checkpointed transfer for full bank, exact native
+acceptance, stronger matched random/shuffled and self-swap controls,
+direct source transition operator transplant, grounded language
+adapter and actual animal sensorimotor/association suite.
+P0 ordinary LILA training and this new full teacher lane proceed
+in parallel, not dependent on biological replication or kernel.
+No native GPU/CI/Agda execution in this source cut.
