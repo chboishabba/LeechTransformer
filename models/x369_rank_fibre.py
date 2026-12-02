@@ -10,7 +10,7 @@ import math,time
 import torch
 from torch.nn import functional as F
 from models.x369_fibre_attention import (FibreState,attention_mode,
-    pull_query,metric_query,visible_mask,projected_output,state_bytes,read_values)
+    pull_query,metric_query,visible_mask,projected_output,state_bytes,state_tensors,read_values)
 from scripts.x369_geometric_learning import kwargs
 
 @torch.no_grad()
@@ -69,10 +69,38 @@ class RankFibre:
             exact_rank_certified=False,retained_fine_residual=False)
 
 @dataclass(frozen=True)
+class ColdFineSource:
+    """Immutable chronological exact logical tensor bytes on host.
+    Host operations are indexing/copies only, never neural arithmetic.
+    This is the uncompressed cold-store control; no codec ratio claimed.
+    """
+    chunks: tuple
+    def append(self,x):
+        if self.chunks and (x.shape[0]!=self.chunks[0].shape[0] or x.shape[2]!=self.chunks[0].shape[2] or x.dtype!=self.chunks[0].dtype):
+            raise ValueError("cold source layout")
+        return ColdFineSource(self.chunks+(x.detach().to("cpu",copy=True).contiguous(),))
+    def gather(self,indices,device):
+        # One union transfer, then native head incidence reconstructed.
+        if indices.ndim!=1 or indices.device.type!="cpu" or indices.dtype!=torch.long:
+            raise ValueError("cold index layout")
+        first=self.chunks[0];out=first.new_empty((first.shape[0],indices.numel(),first.shape[-1]))
+        lo=0;covered=0
+        for c in self.chunks:
+            hi=lo+c.shape[1];pos=((indices>=lo)&(indices<hi)).nonzero().flatten()
+            if pos.numel():
+                out.index_copy_(1,pos,c.index_select(1,indices.index_select(0,pos)-lo))
+                covered+=pos.numel()
+            lo=hi
+        if covered!=indices.numel():raise ValueError("cold source address")
+        return out.to(device)
+    def full(self,device):
+        return torch.cat(self.chunks,1).to(device)
+
+@dataclass(frozen=True)
 class RankResidualState:
     # Original signed source bytes are authority; the coarse chart
     # and consumer-radius fields are independently derived.
-    x: torch.Tensor
+    x: torch.Tensor | ColdFineSource
     z: torch.Tensor
     anchor: torch.Tensor       # B,1,D, common signed DC residual
     key_radius: torch.Tensor    # B,H,N, head 24D blocks
@@ -98,6 +126,7 @@ class SelectiveRankFibre(RankFibre):
     """
     def __init__(self,module,rank,tolerance,fraction):
         super().__init__(module,rank)
+        self.cold=False;self.cold_written_bytes=0;self.cold_read_bytes=0;self.cold_read_calls=0
         if not math.isfinite(tolerance) or tolerance<0 or not math.isfinite(fraction) or not 0<=fraction<=1:
             raise ValueError("selective fibre policy")
         self.tolerance=tolerance;self.fraction=fraction
@@ -120,12 +149,16 @@ class SelectiveRankFibre(RankFibre):
         kr=F.linear(residual,W[D:2*D]).reshape(B,T,H,-1,24).float().norm(dim=-1).permute(0,2,1,3)
         vr=F.linear(residual,W[2*D:]).reshape(B,T,H,d).float().norm(dim=-1).transpose(1,2)
         vn=F.linear(z,self.V).reshape(B,T,H,d).float().norm(dim=-1).transpose(1,2)
-        if past is None:q=RankResidualState(x,z,anchor,kr,vr,vn)
+        if self.cold:
+            fine=(ColdFineSource(()) if past is None else past.x).append(x)
+            self.cold_written_bytes+=x.numel()*x.element_size()
+        else:fine=x if past is None else torch.cat((past.x,x),1)
+        if past is None:q=RankResidualState(fine,z,anchor,kr,vr,vn)
         else:
             if not isinstance(past,RankResidualState) or past.z.shape[-1]!=self.rank:raise ValueError("retained rank fibre state")
-            q=RankResidualState(torch.cat((past.x,x),1),torch.cat((past.z,z),1),anchor,
+            q=RankResidualState(fine,torch.cat((past.z,z),1),anchor,
                 torch.cat((past.key_radius,kr),2),torch.cat((past.value_radius,vr),2),torch.cat((past.value_norm,vn),2))
-        retained=state_bytes(q);fine=q.x.numel()*q.x.element_size()
+        retained=state_bytes(q);fine=sum(v.numel()*v.element_size() for v in q.x.chunks) if self.cold else q.x.numel()*q.x.element_size()
         self.max_active_bytes=max(self.max_active_bytes,retained-fine)
         self.max_retained_bytes=max(self.max_retained_bytes,retained)
         return q
@@ -265,8 +298,9 @@ class BudgetedRankFibre(SelectiveRankFibre):
     speculative fine gathering and immediately use original action.
     Exact fine source remains device-resident; no storage claim.
     """
-    def __init__(self,module,rank,tolerance,fraction):
+    def __init__(self,module,rank,tolerance,fraction,cold=False):
         super().__init__(module,rank,tolerance,fraction)
+        self.cold=bool(cold)
         self.groups=0;self.planned_full_heads=0;self.postcheck_full_heads=0
         self.zero_old_heads=0;self.query_head_sites=0
     def forward(self,module,x,past,use_cache,mask):
@@ -274,17 +308,27 @@ class BudgetedRankFibre(SelectiveRankFibre):
         if past is not None and not use_cache:raise ValueError("rank cache required")
         state=self.append(module,x,past)
         B,T,D=x.shape;H=module.n_heads;d=module.head_dim
-        n=0 if past is None else past.x.shape[1];N=n+T
+        n=0 if past is None else past.z.shape[1];N=n+T
         allowed=visible_mask(module,T,n,mask,x.device)
         q=metric_query(module,x)
         Wk=module.qkv.weight[D:2*D].reshape(1,H,d,D)
         Wv=module.qkv.weight[2*D:].reshape(H,d,D).transpose(-1,-2).contiguous().unsqueeze(0)
         bias=None if module.qkv.bias is None else module.qkv.bias[2*D:].reshape(1,H,1,d)
+        full_source=None
+        def original_source():
+            nonlocal full_source
+            if not self.cold:return state.x
+            if full_source is None:
+                full_source=state.x.full(x.device)
+                self.cold_read_bytes+=full_source.numel()*full_source.element_size()
+                self.cold_read_calls+=1
+            return full_source
         def exact(heads):
+            original=original_source()
             pulled=q.index_select(1,heads)@Wk.index_select(1,heads)
-            s=(pulled@state.x[:,None].transpose(-2,-1))*module.scale
+            s=(pulled@original[:,None].transpose(-2,-1))*module.scale
             w=s.masked_fill(~allowed,float("-inf")).softmax(-1)
-            y=(w@state.x[:,None])@Wv.index_select(1,heads)
+            y=(w@original[:,None])@Wv.index_select(1,heads)
             if bias is not None:y=y+w.sum(-1,keepdim=True)*bias.index_select(1,heads)
             return y
         all_heads=torch.arange(H,device=x.device)
@@ -317,7 +361,17 @@ class BudgetedRankFibre(SelectiveRankFibre):
             idx=torch.cat((idx,torch.full((1,len(hs),1,1),N-1,device=x.device,dtype=torch.long)),-1).sort(-1).values
             def gather(v):
                 return torch.gather(v[:,None].expand(-1,len(hs),-1,-1),2,idx.transpose(-1,-2).expand(-1,-1,-1,v.shape[-1]))
-            fine=gather(state.x);Z=gather(state.z)
+            if self.cold:
+                # Distinct head incidences share one exact source-site
+                # copy. No full prefix transfer for a paid cut.
+                flat=idx.reshape(-1).cpu()
+                addresses,inverse=torch.unique(flat,sorted=True,return_inverse=True)
+                local=state.x.gather(addresses,x.device)
+                self.cold_read_calls+=1
+                self.cold_read_bytes+=local.numel()*local.element_size()
+                fine=local.index_select(1,inverse.to(x.device)).reshape(1,len(hs),k+1,D)
+            else:fine=gather(state.x)
+            Z=gather(state.z)
             pulled=q.index_select(1,heads)@Wk.index_select(1,heads)
             gauge=(pulled@state.anchor[:,None].transpose(-2,-1))*module.scale
             scores=s.index_select(1,heads).scatter(-1,idx,(pulled@fine.transpose(-2,-1))*module.scale-gauge)
@@ -354,7 +408,9 @@ class BudgetedRankFibre(SelectiveRankFibre):
             planned_exact_heads=self.planned_full_heads,postcheck_exact_heads=self.postcheck_full_heads,
             zero_old_reopen_heads=self.zero_old_heads,
             actual_fine_head_work=self.candidate_head_sites+self.fallback_head_sites,
-            plan_scope="minimum count for frozen conservative debt ledger; not optimal true error")
+            fine_resident_on_source_device=not self.cold,cold_host_source=self.cold,
+            cold_write_payload_bytes=self.cold_written_bytes,cold_read_payload_bytes=self.cold_read_bytes,
+            cold_read_calls=self.cold_read_calls,plan_scope="minimum count for frozen conservative debt ledger; not optimal true error")
 
 @contextmanager
 def attach_rank(model,rank,selective=None):
@@ -364,7 +420,7 @@ def attach_rank(model,rank,selective=None):
         for b in model.blocks:
             a=b.attn
             if hasattr(a,"_rank_fibre_owner") or hasattr(a,"_fibre_tree_owner"):raise ValueError("existing fibre owner")
-            o=RankFibre(a,rank) if selective is None else (BudgetedRankFibre(a,rank,*selective[:2]) if len(selective)==3 and selective[2] else SelectiveRankFibre(a,rank,*selective[:2]));a._rank_fibre_owner=o;installed.append(a);owners.append(o)
+            o=RankFibre(a,rank) if selective is None else (BudgetedRankFibre(a,rank,*selective[:2],cold=bool(selective[3]) if len(selective)>3 else False) if len(selective)>=3 and selective[2] else SelectiveRankFibre(a,rank,*selective[:2]));a._rank_fibre_owner=o;installed.append(a);owners.append(o)
         yield owners
     finally:
         for a in installed:delattr(a,"_rank_fibre_owner")
@@ -378,18 +434,21 @@ def rank_assay(model,ids,rank,block,selective=None):
     def sync():
         if device.type=="cuda":torch.cuda.synchronize(device)
     def run():
-        p=h=None;zs=[];peak=0
+        p=h=None;zs=[];peak=0;peak_native=0;peak_cold=0
         sync();tic=time.perf_counter()
         if device.type=="cuda":torch.cuda.reset_peak_memory_stats(device)
         for start,end in [(0,block)]+[(i,i+1) for i in range(block,T)]:
             q=model(ids[:,start:end],use_cache=True,past_key_values=p,past_expert_histories=h,
                 return_expert_histories=True,**kwargs(model))
             p,h=q[3],q[4];zs.append(q[0]);peak=max(peak,sum(state_bytes(v) for v in p))
+            tensors=[v for state in p for v in state_tensors(state)]
+            peak_native=max(peak_native,sum(v.numel()*v.element_size() for v in tensors if v.device==device))
+            peak_cold=max(peak_cold,sum(v.numel()*v.element_size() for v in tensors if v.device!=device))
         sync();secs=time.perf_counter()-tic
         gpu_peak=None if device.type!="cuda" else torch.cuda.max_memory_allocated(device)
         z=torch.cat(zs,1)
         if not bool(torch.isfinite(z).all()):raise ValueError("rank assay nonfinite")
-        return z,dict(seconds=secs,tokens_per_second=T/max(secs,1e-12),logical_attention_bytes=peak,
+        return z,dict(seconds=secs,tokens_per_second=T/max(secs,1e-12),logical_attention_bytes=peak,logical_native_attention_bytes=peak_native,logical_off_device_attention_bytes=peak_cold,
             peak_gpu_bytes=gpu_peak,ce_nats=float(F.cross_entropy(z.flatten(0,1),ids[:,1:].flatten())))
     try:
         attention_mode(model,"fibre");ref,base=run()

@@ -2117,3 +2117,22 @@ launches, planned/postcheck fallback measured. This is not a
 guarantee that a useful cut exists or that grouped launch wins.
 Source tests written; user runs. Compare fixed fraction,
 adaptive cap and full direct on same native targets.
+
+
+### Dec 2 — cold retained source, native active cut
+Optional --fibre-cold-source (requires adaptive cut) retains
+original exact chronological activation chunks on host; no
+host neural arithmetic. Native Z, anchor and consumer radii
+remain resident. Paid groups reopen only their union of source
+addresses and reconstruct separate head incidence on device;
+one full source transfer shared across unpaid full heads.
+Immutable chunk branches, full/mask fallback preserved. This
+is an uncompressed cold-storage control, not predictive packet
+compression; CPU copies and synchronous transfers charged.
+Assay reports actual logical device/off-device bytes, total
+logical state, native GPU allocation, transfer read/write
+payload/calls, fit/operator overhead and end-to-end time.
+Compare resident and cold identical policy. Need measured
+working-set economics before adding JQ1/KV1 packed codec and
+persistent native hot chunk reuse. No CPU neural fallback,
+no speed claim or exact FP certification. Source tests unrun.

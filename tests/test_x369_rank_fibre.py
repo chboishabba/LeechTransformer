@@ -96,3 +96,32 @@ class RankFibreTest(unittest.TestCase):
                 self.assertTrue(torch.equal(q.x,x))
                 self.assertEqual(o.receipt()["reopened_head_sites"],2 if repeated else 10)
                 self.assertEqual(o.receipt()["planned_exact_heads"],0 if repeated else 2)
+
+
+    def test_cold_source_incidence_and_branch_immutability(self):
+        from models.x369_rank_fibre import ColdFineSource
+        x=torch.arange(24,dtype=torch.float32).reshape(1,6,4)
+        old=ColdFineSource(()).append(x[:,:2])
+        new=old.append(x[:,2:4]).append(x[:,4:])
+        self.assertEqual(len(old.chunks),1)
+        torch.testing.assert_close(new.gather(torch.tensor([5,0,3,3]),"cpu"),x[:,[5,0,3,3]])
+        torch.testing.assert_close(new.full("cpu"),x)
+        with self.assertRaises(ValueError):new.gather(torch.tensor([6]),"cpu")
+    def test_budgeted_cold_and_resident_same_source(self):
+        from models.x369_rank_fibre import BudgetedRankFibre
+        a=LeechAttention(LeechConfig(vocab_size=16,d_model=48,n_heads=2,n_layers=1,block_size=8,
+            dropout=0.,bias=True,attention_mode="fibre")).double().eval()
+        for repeated in (True,False):
+            x=torch.randn(1,1 if repeated else 5,48,dtype=torch.float64).expand(1,5,48).clone()
+            outs=[]
+            with torch.no_grad():
+                for cold in (False,True):
+                    o=BudgetedRankFibre(a,6,1e-6 if repeated else 0.,0.,cold=cold)
+                    _,p=o.forward(a,x[:,:4],None,True,None)
+                    y,q=o.forward(a,x[:,4:],p,True,None)
+                    outs.append(y)
+                    if cold:
+                        self.assertTrue(torch.equal(q.x.full("cpu"),x))
+                        self.assertEqual(o.receipt()["cold_write_payload_bytes"],x.numel()*x.element_size())
+                        self.assertEqual(len(p.x.chunks),1)
+                torch.testing.assert_close(outs[0],outs[1],atol=1e-11,rtol=1e-11)

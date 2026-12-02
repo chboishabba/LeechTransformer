@@ -32,14 +32,14 @@ def length(state):
     if state is None:return 0
     if isinstance(state,FibreState):return state.x.shape[1]
     if isinstance(state,MomentState):return state.length
-    if getattr(state,"rank_residual_state",False):return state.x.shape[1]
+    if getattr(state,"rank_residual_state",False):return state.z.shape[1]
     if getattr(state,"fibre_tree_state",False):return state.length
     return state[0].shape[2]
 
 def state_tensors(state):
     if isinstance(state,FibreState):return (state.x,)
     if isinstance(state,MomentState):return (state.mass,state.mixed)
-    if getattr(state,"rank_residual_state",False):return (state.x,state.z,state.anchor,state.key_radius,state.value_radius,state.value_norm)
+    if getattr(state,"rank_residual_state",False):return tuple(state.x.chunks if hasattr(state.x,"chunks") else (state.x,))+(state.z,state.anchor,state.key_radius,state.value_radius,state.value_norm)
     if getattr(state,"fibre_tree_state",False):return tuple(t for b in state.blocks for t in (b.x,b.mean,b.radius))
     return tuple(state)
 
