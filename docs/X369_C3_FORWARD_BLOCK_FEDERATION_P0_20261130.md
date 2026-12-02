@@ -2241,3 +2241,15 @@ connected paid support and unpaid graph rejection. Verified
 blobs 48528657b7989f2716a6e2a51e7d9f47eb3d41d2 and
 2e44352b669b9c52f5c341d0981dbad4abce6afe. No full model
 integration test or GPU run in that replay.
+
+
+### Dec 2 — MaleCNS / connectome learning transfer audit
+See [X369_MALECNS_CONNECTOME_LEARNING_TRANSFER_20261202.md](X369_MALECNS_CONNECTOME_LEARNING_TRANSFER_20261202.md).
+Reuses actual dashiBRAIN PR7 signed fibre/shape/latent discovery,
+PR8 sparse eligibility and matched control producers, PR9
+consumer retention; formal MaleCNS joint consumer and Pareto
+owners. Prioritize native local eligibility proposals on existing
+signed recurrent ports with full-source acceptance, then frozen
+consumer-relative circuit transfer and held-out procedure transfer.
+No fly-to-language weight identity, no biological mechanism
+promotion, no new theoretical gate for P0. Source audit only.
