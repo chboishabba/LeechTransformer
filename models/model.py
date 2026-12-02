@@ -460,6 +460,7 @@ class LeechGPT(nn.Module):
         attention_mask: torch.Tensor | None = None,
         denoise_mask: torch.Tensor | None = None,
         refinement_prefix: int | None = None,
+        connectome_bias: torch.Tensor | None = None,
     ) -> tuple[
         torch.Tensor,
         torch.Tensor,
@@ -513,6 +514,15 @@ class LeechGPT(nn.Module):
             emb = self.tok_emb(idx)
             if denoise_mask is not None:emb = emb.masked_fill(denoise_mask[...,None],0.)
             x = emb + self.pos_emb[:, :t, :]
+
+        # Opt-in embodied input chart. Default language path is unchanged.
+        if connectome_bias is not None:
+            if (use_cache or past_key_values is not None or refinement_prefix is not None
+                    or denoise_mask is not None or attention_mask is not None
+                    or connectome_bias.shape != (b, self.cfg.d_model)
+                    or connectome_bias.device != x.device or connectome_bias.dtype != x.dtype):
+                raise ValueError("connectome bias requires a fresh causal observation")
+            x = x + connectome_bias[:, None, :]
 
         moe_enabled = getattr(self.cfg, "moe_experts", 0) >= 2
         if moe_enabled and use_cache and past_key_values is not None and past_expert_histories is None:
