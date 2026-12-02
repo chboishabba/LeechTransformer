@@ -82,6 +82,7 @@ class Arena:
     def __init__(self,maze):
         self.maze=maze;self.p=maze.find("S");self.h=maze.heading
         self.collision=False;self.scanned=False;self.done=False;self.steps=0
+        self.collisions=0;self.looks=0;self.revisits=0;self.visited={self.p}
     def observe(self):
         # No episode ID, absolute coordinates, family, dimensions or goal bearing.
         x,y=self.p
@@ -94,11 +95,17 @@ class Arena:
             [self.maze.cell(self.p)=="G",self.collision,known,known and far!="#",known and far=="G"])))
     def step(self,a):
         if self.done:raise ValueError("episode already terminal")
+        old=self.p
         self.p,self.h,self.collision=advance(self.maze,self.p,self.h,a)
+        self.collisions+=int(self.collision);self.looks+=int(a=="look")
+        if self.p!=old:
+            self.revisits+=int(self.p in self.visited);self.visited.add(self.p)
         self.scanned=a=="look";self.steps+=1
         self.done=self.maze.cell(self.p)=="G"
         return self.observe(),self.done
     def score(self):
         optimum=shortest(self.maze)
         return dict(success=self.done,steps=self.steps,optimal_steps=optimum,
-                    efficiency=optimum/max(self.steps,1) if self.done else 0.)
+                    efficiency=optimum/max(self.steps,1) if self.done else 0.,
+                    collisions=self.collisions,looks=self.looks,revisits=self.revisits,
+                    unique_positions=len(self.visited))
