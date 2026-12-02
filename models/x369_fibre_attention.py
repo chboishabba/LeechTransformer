@@ -39,7 +39,7 @@ def length(state):
 def state_tensors(state):
     if isinstance(state,FibreState):return (state.x,)
     if isinstance(state,MomentState):return (state.mass,state.mixed)
-    if getattr(state,"rank_residual_state",False):return (state.x,state.z,state.key_radius,state.value_radius,state.value_norm)
+    if getattr(state,"rank_residual_state",False):return (state.x,state.z,state.anchor,state.key_radius,state.value_radius,state.value_norm)
     if getattr(state,"fibre_tree_state",False):return tuple(t for b in state.blocks for t in (b.x,b.mean,b.radius))
     return tuple(state)
 

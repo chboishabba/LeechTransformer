@@ -47,3 +47,23 @@ class RankFibreTest(unittest.TestCase):
             bound=output_envelope(a,e.abs(),dv.norm(dim=-1).unsqueeze(-2),
                 v.norm(dim=-1).unsqueeze(-2),y.norm(dim=-1,keepdim=True))
             self.assertTrue(bool(((actual-y).norm(dim=-1)<=bound+1e-12).all()))
+
+
+    def test_signed_common_residual_is_not_a_reopen_obligation(self):
+        from models.x369_rank_fibre import SelectiveRankFibre
+        a=LeechAttention(LeechConfig(vocab_size=16,d_model=48,n_heads=2,n_layers=1,block_size=8,
+            dropout=0.,bias=True,attention_mode="fibre")).double().eval()
+        # Repeated fine source with generally nonzero rank complement.
+        # All historical score defects are a common translation;
+        # the common value defect must be restored, not discarded.
+        x=torch.randn(1,1,48,dtype=torch.float64).expand(1,5,48).clone()
+        with torch.no_grad():
+            ref,_=a(x,use_cache=True);o=SelectiveRankFibre(a,6,1e-6,0.)
+            _,p=o.forward(a,x[:,:4],None,True,None)
+            y,q=o.forward(a,x[:,4:],p,True,None)
+            torch.testing.assert_close(y,ref[:,4:],atol=1e-11,rtol=1e-11)
+            self.assertTrue(torch.equal(q.x,x))
+            self.assertGreater(float(q.anchor.norm()),0.)
+            self.assertEqual(o.receipt()["reopened_head_sites"],2)
+            self.assertEqual(o.receipt()["original_head_sites"],10)
+            self.assertEqual(o.receipt()["exact_head_fallbacks"],0)

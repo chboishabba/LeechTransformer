@@ -2050,3 +2050,23 @@ on heldout. Need exact predictive fine archive offload and
 consumer-specific hierarchical budget to realize total storage
 benefit; use existing KV1/fine archive codec, not new semantics.
 Source-written tests unrun; no GPU/CI/kernel execution here.
+
+
+### Independent-head signed DC and consumer-local reopening
+Do not make one head's unresolved residual force every head to
+reopen the same site. Each batch/head chooses its own indexed
+fine sites, gathers original source and contracts only that
+head's residual. Retain a fixed common signed residual anchor
+from first chunk, score gauge cancels exactly in real softmax,
+common value correction added once; all envelopes computed on
+relative residual. If local projected output budget remains
+unpaid, sort independent head error contributions and reopen
+only enough full heads to pay the aggregate Euclidean bound,
+not all layers or all heads. Nonfinite bound/failed budget
+still reopens original full fibre. Receipt separates final
+head-site support, candidate fine work and repeated full-head
+fallback work; union site count and full retained bytes charged.
+No claimed native time or storage benefit (gather workspace and
+FP32 bound estimates can dominate). Exact-real common-residual
+fixture written: repeated source, nonzero rank complement,
+only new token per head reopened. No kernel/native test run.

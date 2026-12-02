@@ -74,6 +74,7 @@ class RankResidualState:
     # and consumer-radius fields are independently derived.
     x: torch.Tensor
     z: torch.Tensor
+    anchor: torch.Tensor       # B,1,D, common signed DC residual
     key_radius: torch.Tensor    # B,H,N, head 24D blocks
     value_radius: torch.Tensor  # B,H,N
     value_norm: torch.Tensor    # B,H,N, coarse value without bias
@@ -103,19 +104,26 @@ class SelectiveRankFibre(RankFibre):
         self.calls=self.admitted=self.fallbacks=self.original_sites=self.reopened_sites=0
         self.max_accepted_envelope=0.;self.max_active_bytes=0;self.max_retained_bytes=0
         self.max_candidate_envelope=0.;self.nonfinite_envelopes=0
+        self.original_head_sites=0;self.reopened_head_sites=0;self.exact_head_fallbacks=0
+        self.candidate_head_sites=0;self.fallback_head_sites=0
         self.out_norm=float(module.out.weight.detach().float().norm())
     def append(self,module,x,past):
         z=x@self.U.T;residual=x-z@self.U
+        # A fixed common residual is invisible to softmax scores;
+        # value readout receives it once. Use only first observed
+        # chunk to fit the anchor. Never refit a cached prefix.
+        anchor=residual.mean(1,keepdim=True) if past is None else past.anchor
+        residual=residual-anchor
         B,T,D=x.shape;H=module.n_heads;d=module.head_dim
         W=module.qkv.weight
         # Only consumer norms retained, not derived historical K/V.
         kr=F.linear(residual,W[D:2*D]).reshape(B,T,H,-1,24).float().norm(dim=-1).permute(0,2,1,3)
         vr=F.linear(residual,W[2*D:]).reshape(B,T,H,d).float().norm(dim=-1).transpose(1,2)
         vn=F.linear(z,self.V).reshape(B,T,H,d).float().norm(dim=-1).transpose(1,2)
-        if past is None:q=RankResidualState(x,z,kr,vr,vn)
+        if past is None:q=RankResidualState(x,z,anchor,kr,vr,vn)
         else:
             if not isinstance(past,RankResidualState) or past.z.shape[-1]!=self.rank:raise ValueError("retained rank fibre state")
-            q=RankResidualState(torch.cat((past.x,x),1),torch.cat((past.z,z),1),
+            q=RankResidualState(torch.cat((past.x,x),1),torch.cat((past.z,z),1),anchor,
                 torch.cat((past.key_radius,kr),2),torch.cat((past.value_radius,vr),2),torch.cat((past.value_norm,vn),2))
         retained=state_bytes(q);fine=q.x.numel()*q.x.element_size()
         self.max_active_bytes=max(self.max_active_bytes,retained-fine)
@@ -135,9 +143,10 @@ class SelectiveRankFibre(RankFibre):
         # direct fibre consumer remains authoritative.
         if T!=1 or mask is not None:
             return original(),state if use_cache else None
-        self.calls+=1;self.original_sites+=N
+        self.calls+=1;self.original_sites+=N;self.original_head_sites+=B*H*N
         def fallback():
             self.fallbacks+=1;self.reopened_sites+=N
+            self.reopened_head_sites+=B*H*N;self.fallback_head_sites+=B*H*N
             return original(),state if use_cache else None
         coarse_p=torch.matmul(q,self.K.reshape(1,H,d,self.rank))
         scores=(coarse_p@state.z[:,None].transpose(-2,-1))*module.scale
@@ -152,28 +161,61 @@ class SelectiveRankFibre(RankFibre):
         # Clamp only the ranking surrogate, never the acceptance bound.
         impact=a*(2*vn.amax(-1,keepdim=True)*torch.expm1(delta.clamp(max=40))+delta.clamp(max=40).exp()*eps)
         k=min(n,math.ceil(n*self.fraction))
-        selected=torch.topk(impact[...,:n].amax(dim=(0,1,2)),k,sorted=False).indices if k else torch.empty(0,device=x.device,dtype=torch.long)
-        selected=torch.cat((selected,torch.tensor([N-1],device=x.device))).sort().values
-        fine=state.x.index_select(1,selected);Z=state.z.index_select(1,selected)
-        idx=selected.reshape(1,1,1,-1).expand(B,H,1,-1)
-        # Pay exact selected score and signed value complement without
-        # materializing *any* historical K/V tensor.
-        exact=(p@fine[:,None].transpose(-2,-1))*module.scale
+        # Independent head/query incidence, not a common all-head union.
+        # Batch dimension also retains its own selected source addresses.
+        idx=torch.topk(impact[...,:n],k,dim=-1,sorted=False).indices if k else torch.empty((B,H,1,0),device=x.device,dtype=torch.long)
+        idx=torch.cat((idx,torch.full((B,H,1,1),N-1,device=x.device,dtype=torch.long)),-1).sort(-1).values
+        def gather_sites(v):
+            return torch.gather(v[:,None].expand(-1,H,-1,-1),2,idx.transpose(-1,-2).expand(-1,-1,-1,v.shape[-1]))
+        fine=gather_sites(state.x);Z=gather_sites(state.z)
+        self.candidate_head_sites+=B*H*(k+1)
+        # Pay the common score gauge only once. The selected scores
+        # use the same centered chart as the unopened projected sites.
+        gauge=(p@state.anchor[:,None].transpose(-2,-1))*module.scale
+        exact=(p@fine.transpose(-2,-1))*module.scale-gauge
         scores=scores.scatter(-1,idx,exact)
         delta=delta.scatter(-1,idx,0.);eps=eps.scatter(-1,idx,0.)
         a=scores.softmax(-1)
+        Wv=module.qkv.weight[2*D:].reshape(H,d,D).transpose(-1,-2).contiguous().unsqueeze(0)
         y=torch.matmul(a@state.z[:,None],self.V.reshape(H,d,self.rank).transpose(-1,-2).contiguous().unsqueeze(0))
-        correction=a.gather(-1,idx)@(fine-Z@self.U)[:,None]
-        y=y+torch.matmul(correction,module.qkv.weight[2*D:].reshape(H,d,D).transpose(-1,-2).contiguous().unsqueeze(0))
-        # Center around actual approximate output to bound quotient
-        # defect. Combine independent head bounds by Euclidean norm.
+        correction=a.gather(-1,idx)@(fine-Z@self.U-state.anchor[:,None])
+        y=y+torch.matmul(correction,Wv)
         bound=output_envelope(a.float(),delta,eps,vn,y.float().norm(dim=-1,keepdim=True))
         envelope=float(bound.norm(dim=1).max())*self.out_norm
         if not math.isfinite(envelope):
             self.nonfinite_envelopes+=1;return fallback()
         self.max_candidate_envelope=max(self.max_candidate_envelope,envelope)
-        if envelope>self.tolerance:return fallback()
-        self.admitted+=1;self.reopened_sites+=selected.numel()
+        # Charge each head independently. Pay largest unpaid head
+        # defects until the remaining global Euclidean budget fits.
+        # This is a sufficient estimated envelope, not a proof that
+        # the chosen number of heads is optimal for the actual error.
+        failed=torch.empty(0,dtype=torch.long,device=x.device)
+        if envelope>self.tolerance:
+            b=bound.amax(dim=(0,2))
+            ordered,heads=b.sort(descending=True)
+            # Reverse sum avoids cancellation of total minus prefix.
+            tails=ordered.flip(0).square().cumsum(0).flip(0)
+            remaining=torch.cat((tails[1:],tails.new_zeros(1))).sqrt()*self.out_norm
+            count=int((remaining>self.tolerance).sum())+1
+            failed=heads[:count]
+            bound=bound.index_fill(1,failed,0.)
+            envelope=float(bound.norm(dim=1).max())*self.out_norm
+            if not math.isfinite(envelope) or envelope>self.tolerance:return fallback()
+        # Restore the common signed DC value for every head. Exact
+        # fine heads instead use the original uncentered consumer.
+        y=y+torch.matmul(state.anchor[:,None],Wv)
+        if failed.numel():
+            s=(p.index_select(1,failed)@state.x[:,None].transpose(-2,-1))*module.scale
+            w=s.softmax(-1)
+            exact_y=torch.matmul(w@state.x[:,None],Wv.index_select(1,failed))
+            y=y.index_copy(1,failed,exact_y)
+            self.exact_head_fallbacks+=failed.numel()
+            self.fallback_head_sites+=B*failed.numel()*N
+        self.admitted+=1
+        self.reopened_head_sites+=B*((H-failed.numel())*(k+1)+failed.numel()*N)
+        # Legacy site count: charge the union of final fine source
+        # addresses, not a misleading sum of per-head sites.
+        self.reopened_sites+=N if failed.numel() else idx.unique().numel()
         self.max_accepted_envelope=max(self.max_accepted_envelope,envelope)
         if module.qkv.bias is not None:y=y+a.sum(-1,keepdim=True)*module.qkv.bias[2*D:].reshape(1,H,1,d)
         return projected_output(module,y),state if use_cache else None
@@ -185,7 +227,10 @@ class SelectiveRankFibre(RankFibre):
             max_accepted_real_envelope_estimate=self.max_accepted_envelope,max_candidate_real_envelope_estimate=self.max_candidate_envelope,
             nonfinite_envelopes=self.nonfinite_envelopes,peak_coarse_and_bound_bytes=self.max_active_bytes,
             peak_total_retained_state_bytes=self.max_retained_bytes,native_rounding_certified=False,
-            fine_resident_on_source_device=True)
+            fine_resident_on_source_device=True,common_signed_dc_retained=True,
+            original_head_sites=self.original_head_sites,reopened_head_sites=self.reopened_head_sites,
+            candidate_head_sites=self.candidate_head_sites,fallback_head_sites=self.fallback_head_sites,
+            exact_head_fallbacks=self.exact_head_fallbacks)
 
 @contextmanager
 def attach_rank(model,rank,selective=None):
