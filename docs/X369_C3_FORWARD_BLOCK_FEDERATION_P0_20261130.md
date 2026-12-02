@@ -2136,3 +2136,52 @@ Compare resident and cold identical policy. Need measured
 working-set economics before adding JQ1/KV1 packed codec and
 persistent native hot chunk reuse. No CPU neural fallback,
 no speed claim or exact FP certification. Source tests unrun.
+
+
+### Dec 2 — reconciled whole-network P0 launch
+Source re-audit: Leech initial ac0331c contains actual new
+teacher/key/benchmark/student export and DSpine donor/scan
+sources; keep them (see X369_EXTERNAL_TEACHER_GEOMETRY_P0_20261201.md),
+not duplicate architectures. Native 41740e8 80/80 and three-arm
+step8 receipts are user-reported; no native raw files accessed.
+Current P0 first: fresh source-pinned matched spec with existing
+warm assets, deterministic algorithms and signed2; check direct
+observed-row Fisher receipts at steps1/3 (backend, FP64 and
+native residual, CG fallback, actual accepted objective), then
+sustain curves. Keep 41740e8 and any older source runs immutable.
+No claim that a direct solve necessarily admits an FP32 update.
+Use the existing 90s per-child boundary; isolate background
+blaze and tmpfs quota (TMPDIR=/var/tmp as user reported), do
+not silently inflate timeout or change registered settings.
+
+P1 independent frozen assay with the current registered model:
+compare full fibre, rank-only 48/96, fixed selective .25,
+adaptive max .25 and .5, adaptive cold with same tolerances.
+Use explicit flags --fibre-rank 96 --fibre-tokens 64
+--fibre-block 4 --fibre-reopen-fraction .25
+--fibre-output-tolerance .02 --fibre-adaptive-cut
+and optionally --fibre-cold-source. Sweep local tolerance as
+an explicit diagnostic, not global quality certification.
+Record CE, prediction agreement, actual candidate + fallback
+head work, zero-old cuts, bound, full retained bytes, native
+state bytes, operator storage and transfer, fit and elapsed
+cost. Tighter coordinate-level bounds / learned consumer basis
+only justified by actual measured unpaid cuts; cold host
+chunks are exact uncompressed, predictive residual archive
+still optional next refinement. No claim of speed from support.
+P0 external inheritance separate actual pinned teacher assets,
+native teacher-fit, student erasure/export and ordinary benchmarks;
+no new default dependency on teacher or drafter.
+P2 signed2 hybrid long-memory quality, P3 cached block and
+DSpine source draft/target verification, P4 persistent federation,
+P5 kernel/ordered-real/FP interpretation. No extra theoretical
+gate before actual P0 learning.
+
+Independent local checks executed during authoring: 48 exact
+rational arbitrary RHS Woodbury, 2048 synthetic adaptive-cut
+bounds (max actual/bound .7118125531833324), 1024 exhaustive
+minimum-count support fixtures. Reproducible script
+scripts/check_x369_budgeted_fibre_sympy.py written from the
+executed algorithm. The committed script and repository native
+regressions have not been rerun; no native GPU or kernel/CI run.
+See formal ledger #1550 feb0fed for donor audit and proof owners.

@@ -111,7 +111,7 @@ def observed_row_direction(D,w,g,ridge,tolerance,*,row_cap=128):
         if "out of memory" in str(exc).lower():raise
         return None,dict(attempted=True,converged=False,reason="native_factorization_failed",rows=m,error=str(exc)[:240])
     x64=(b-a.T@z)/ridge
-    # Correct using the same factor equation if cancellation is large.
+    # Check the lifted equation in FP64 and separately in source dtype.
     # No claim that FP32 rounding can always meet the original gate.
     norm64=float(b.norm())
     if not norm64:return g.clone(),dict(attempted=True,converged=True,backend=backend,rows=m,residual_relative=0.)
@@ -124,7 +124,7 @@ def observed_row_direction(D,w,g,ridge,tolerance,*,row_cap=128):
         signed_cross_couplings_retained=True)
 
 def fisher_direction(design,weights,g,damping=1e-3,iters=128,tolerance=1e-5,*,ridge_override=None):
-    """Damped selected-score Fisher contraction, matrix-free native CG.
+    """Damped selected-score Fisher contraction, native observed rows or CG.
     H = D^T diag(w1*w2) D + damping I. This is the selected router
     distribution metric, NOT the full language-loss Hessian.
     Damping is relative to mean diagonal; nullspace is not discarded.
