@@ -265,7 +265,7 @@ class SelectiveRankFibre(RankFibre):
             candidate_head_sites=self.candidate_head_sites,fallback_head_sites=self.fallback_head_sites,
             exact_head_fallbacks=self.exact_head_fallbacks)
 
-def planned_head_cut(weights,delta,epsilon,value_norm,budget,max_old):
+def planned_head_cut(weights,delta,epsilon,value_norm,budget,max_old,*,path=None):
     """A priori debt on the SAME source sites. Fix a coarse reference
     distribution before any reopening. Exact selected scores can
     change normalization, but both original and partially reopened
@@ -290,6 +290,14 @@ def planned_head_cut(weights,delta,epsilon,value_norm,budget,max_old):
     paid=tails[...,:cap+1]<=limit
     count=(~paid).sum(-1)
     count=torch.where(valid & (count<=cap),count,torch.full_like(count,-1))
+    if path is not None:
+        from models.x369_path_cut import path_candidate
+        scores,z,coupling,site_cost,receipt=path
+        if debt.shape[0]!=1 or debt.shape[2]!=1:raise ValueError("bounded path head layout")
+        H=debt.shape[1]
+        idx2,k2,stats=path_candidate(debt.reshape(H,old),limit.reshape(H),scores.reshape(H,old+1),z[0],idx.reshape(H,old),count.reshape(H),cap,coupling,site_cost)
+        for key,value in stats.items():receipt[key]=receipt.get(key,0)+value
+        return idx2.reshape_as(idx),k2.reshape_as(count)
     return idx,count
 
 class BudgetedRankFibre(SelectiveRankFibre):
@@ -298,9 +306,12 @@ class BudgetedRankFibre(SelectiveRankFibre):
     speculative fine gathering and immediately use original action.
     Exact fine source remains device-resident; no storage claim.
     """
-    def __init__(self,module,rank,tolerance,fraction,cold=False):
+    def __init__(self,module,rank,tolerance,fraction,cold=False,path_policy=None):
         super().__init__(module,rank,tolerance,fraction)
         self.cold=bool(cold)
+        self.path_policy=path_policy;self.path_stats={}
+        if path_policy is not None and (len(path_policy)!=2 or not all(math.isfinite(v) and v>=0 for v in path_policy)):
+            raise ValueError("path Hamiltonian policy")
         self.groups=0;self.planned_full_heads=0;self.postcheck_full_heads=0
         self.zero_old_heads=0;self.query_head_sites=0
     def forward(self,module,x,past,use_cache,mask):
@@ -345,7 +356,8 @@ class BudgetedRankFibre(SelectiveRankFibre):
         # Independent equal head budgets imply the final Euclidean
         # output budget through the actual output operator's norm bound.
         budget=self.tolerance/(max(self.out_norm,1e-30)*math.sqrt(H))
-        order,counts=planned_head_cut(a,delta,eps,vn,budget,cap)
+        path=None if self.path_policy is None else (s,state.z,*self.path_policy,self.path_stats)
+        order,counts=planned_head_cut(a,delta,eps,vn,budget,cap,path=path)
         # One host read of count indices. Group equal-size cuts to
         # avoid padded gather work and all-head support union.
         counts=counts.reshape(H).tolist();groups={}
@@ -410,7 +422,8 @@ class BudgetedRankFibre(SelectiveRankFibre):
             actual_fine_head_work=self.candidate_head_sites+self.fallback_head_sites,
             fine_resident_on_source_device=not self.cold,cold_host_source=self.cold,
             cold_write_payload_bytes=self.cold_written_bytes,cold_read_payload_bytes=self.cold_read_bytes,
-            cold_read_calls=self.cold_read_calls,plan_scope="minimum count for frozen conservative debt ledger; not optimal true error")
+            cold_read_calls=self.cold_read_calls,path_hamiltonian_policy=self.path_policy,path_hamiltonian=self.path_stats,
+            plan_scope="minimum count ledger; optional lower graph-energy paid candidate; not optimal true error")
 
 @contextmanager
 def attach_rank(model,rank,selective=None):
@@ -420,7 +433,7 @@ def attach_rank(model,rank,selective=None):
         for b in model.blocks:
             a=b.attn
             if hasattr(a,"_rank_fibre_owner") or hasattr(a,"_fibre_tree_owner"):raise ValueError("existing fibre owner")
-            o=RankFibre(a,rank) if selective is None else (BudgetedRankFibre(a,rank,*selective[:2],cold=bool(selective[3]) if len(selective)>3 else False) if len(selective)>=3 and selective[2] else SelectiveRankFibre(a,rank,*selective[:2]));a._rank_fibre_owner=o;installed.append(a);owners.append(o)
+            o=RankFibre(a,rank) if selective is None else (BudgetedRankFibre(a,rank,*selective[:2],cold=bool(selective[3]) if len(selective)>3 else False,path_policy=selective[4] if len(selective)>4 else None) if len(selective)>=3 and selective[2] else SelectiveRankFibre(a,rank,*selective[:2]));a._rank_fibre_owner=o;installed.append(a);owners.append(o)
         yield owners
     finally:
         for a in installed:delattr(a,"_rank_fibre_owner")

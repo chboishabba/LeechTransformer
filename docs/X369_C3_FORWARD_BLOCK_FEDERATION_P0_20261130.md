@@ -2185,3 +2185,34 @@ scripts/check_x369_budgeted_fibre_sympy.py written from the
 executed algorithm. The committed script and repository native
 regressions have not been rerun; no native GPU or kernel/CI run.
 See formal ledger #1550 feb0fed for donor audit and proof owners.
+
+
+### Dec 2 — path/graph Hamiltonian as adaptive reopening policy
+Actual prior BudgetedRankFibre sorted scalar debt, no graph
+Hamiltonian. Recovered master Base369Ternary27PathCubeSpectralBandsExact
+adead70 (path vs C3 torus), ContactHamiltonian f9d74ad (energy
+is not promotion), #1562 graph transport f6aaacb (actual
+incidence and reduced consumer), #1548 intrinsic signed components
+d4badcb and #1550 occurrence debt owner. Use temporal open
+path, NOT ring or physical hopping. Binary old-site open mask
+u, current endpoint u_N=1; H(u)=sum d_i(1-u_i)+alpha_i u_i
++sum J_i(u_i-u_{i+1})^2. J scales with mean debt and inverse
+squared differences of actual signed coarse coordinates and
+pulled query scores. This is diagonal onsite debt plus graph
+Laplacian cut action, not a quantum Hamiltonian or a physical
+calibration. Explicit site/coupling prices. Min-plus two-state
+DP retains exact reopened count up to cap, backtracks path
+incidence; no dense matrix. Compare proposed path to existing
+minimum-count cut, admit only lower graph energy AND unchanged
+unpaid debt threshold; then existing actual normalized-bound
+postcheck. Invalid/nonfinite/unpaid proposal retains baseline,
+no gate relaxation or cancellation of unsigned bounds. Path
+may spend extra fine sites within cap to reduce transitions.
+Receipts graph chosen/changed counts, boundaries and charged DP
+cells; actual latency, bytes and CE remain assay authority.
+Native arithmetic; host receipt/index reads charged. Optional
+--fibre-path-coupling 2 --fibre-path-site-cost 1 with adaptive
+cut, matched sorted/resident/cold controls. Bounded path DP
+O(H*N*cap), not arbitrary-graph optimality, no speed claim.
+No mandatory new P0 gate. Existing direct row solve, actual
+training and inference remain priority.
