@@ -41,8 +41,10 @@ def test_source_and_trajectory(group,device):
     torch.testing.assert_close(outputs,torch.stack(expected),rtol=1e-12,atol=1e-12)
     middle,first=m(d[:3],x)
     final,last=m(d[3:],middle)
-    torch.testing.assert_close(final,actual,rtol=0,atol=0)
-    torch.testing.assert_close(torch.cat((first,last)),outputs,rtol=0,atol=0)
+    # GPU indexed accumulation need not be bitwise deterministic.
+    tol=0 if device=='cpu' else 1e-12
+    torch.testing.assert_close(final,actual,rtol=tol,atol=tol)
+    torch.testing.assert_close(torch.cat((first,last)),outputs,rtol=tol,atol=tol)
     reset,_=m(d[3:])
     assert not torch.allclose(reset,final)
 
