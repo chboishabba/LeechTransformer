@@ -77,11 +77,15 @@ def collect(model,maze,*,max_steps,carry=True,greedy=False,seed=0):
     for _ in range(max_steps):
         obs=arena.observe()
         if not carry:state=model.reset()
-        state,logits,_=model.observe(obs,state)
+        state,logits,key=model.observe(obs,state)
         if not torch.isfinite(logits).all():raise ValueError("nonfinite policy")
         action=int(logits.argmax()) if greedy else int(torch.multinomial(logits.softmax(-1),1,generator=gen))
+        predicted=model.prediction(key,action).sigmoid()
+        if not torch.isfinite(predicted).all():raise ValueError("nonfinite prediction")
         next_obs,done=arena.step(ACTIONS[action])
-        records.append(dict(obs=obs,action=action,next_obs=next_obs,terminal=done))
+        records.append(dict(step=len(records),obs=obs,action=action,
+                            predicted_next=predicted.cpu().tolist(),policy_logits=logits.cpu().tolist(),
+                            next_obs=next_obs,terminal=done))
         if done:break
     # Evaluator invoked after all action selection; not a policy feature.
     return records,arena.score()
@@ -132,4 +136,4 @@ def train_episode(model,optimizer,maze,*,max_steps,arm,seed,carry=True,
     return dict(**score,arm=arm,loss=total/len(records),process_loss=process/len(records),
                 gradient_norm=float(norm),trajectory_length=len(records),
                 shuffle_nontrivial=arm=="shuffled_feedback" and targets!=[r["next_obs"] for r in records],
-                proof_authority=False,donor_assisted=False)
+                trajectory=records,proof_authority=False,donor_assisted=False)
