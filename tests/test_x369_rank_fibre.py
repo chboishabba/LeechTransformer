@@ -67,3 +67,32 @@ class RankFibreTest(unittest.TestCase):
             self.assertEqual(o.receipt()["reopened_head_sites"],2)
             self.assertEqual(o.receipt()["original_head_sites"],10)
             self.assertEqual(o.receipt()["exact_head_fallbacks"],0)
+
+
+    def test_budgeted_cut_minimum_debt_prefix(self):
+        from models.x369_rank_fibre import planned_head_cut
+        a=torch.tensor([[[[.1,.2,.3,.4]]]],dtype=torch.float64)
+        d=torch.zeros_like(a);e=torch.tensor([[[[1.,1.,1.,0.]]]],dtype=a.dtype)
+        v=torch.ones_like(a)
+        idx,k=planned_head_cut(a,d,e,v,.11,3)
+        self.assertEqual(k.item(),2)
+        self.assertEqual(idx.reshape(-1).tolist(),[2,1,0])
+        _,k=planned_head_cut(a,d,e,v,.11,1)
+        self.assertEqual(k.item(),-1)
+        _,k=planned_head_cut(a,d,e,v,.61,0)
+        self.assertEqual(k.item(),0)
+    def test_budgeted_dc_and_exact_head_fallback(self):
+        from models.x369_rank_fibre import BudgetedRankFibre
+        a=LeechAttention(LeechConfig(vocab_size=16,d_model=48,n_heads=2,n_layers=1,block_size=8,
+            dropout=0.,bias=True,attention_mode="fibre")).double().eval()
+        for repeated in (True,False):
+            x=torch.randn(1,1 if repeated else 5,48,dtype=torch.float64).expand(1,5,48).clone()
+            with torch.no_grad():
+                ref,_=a(x,use_cache=True)
+                o=BudgetedRankFibre(a,6,1e-6 if repeated else 0.,0.)
+                _,p=o.forward(a,x[:,:4],None,True,None)
+                y,q=o.forward(a,x[:,4:],p,True,None)
+                torch.testing.assert_close(y,ref[:,4:],atol=1e-10,rtol=1e-10)
+                self.assertTrue(torch.equal(q.x,x))
+                self.assertEqual(o.receipt()["reopened_head_sites"],2 if repeated else 10)
+                self.assertEqual(o.receipt()["planned_exact_heads"],0 if repeated else 2)

@@ -88,7 +88,7 @@ def output_envelope(weights,delta,epsilon,value_norm,y_norm):
     upper=delta.exp()
     lower=(weights*(-delta).exp()).sum(-1)
     defect=(weights*(torch.expm1(delta)*(value_norm+y_norm)+upper*epsilon)).sum(-1)
-    return defect/lower.clamp_min(torch.finfo(lower.dtype).tiny)
+    return defect/lower  # zero/underflow is unresolved, not a paid denominator
 
 class SelectiveRankFibre(RankFibre):
     """Original source retained. Use *both* signed score and value
@@ -232,6 +232,130 @@ class SelectiveRankFibre(RankFibre):
             candidate_head_sites=self.candidate_head_sites,fallback_head_sites=self.fallback_head_sites,
             exact_head_fallbacks=self.exact_head_fallbacks)
 
+def planned_head_cut(weights,delta,epsilon,value_norm,budget,max_old):
+    """A priori debt on the SAME source sites. Fix a coarse reference
+    distribution before any reopening. Exact selected scores can
+    change normalization, but both original and partially reopened
+    mass are >= sum a exp(-delta). The partially reopened mean lies
+    in the ball max(||vhat||+epsilon). Thus the unselected centered
+    numerator is bounded by the following nonnegative debts.
+    Descending debt gives minimum count for this sufficient scalar
+    ledger, not minimum support for the true signed error.
+    Returns ordered old indices and per-batch/head required counts.
+    Current token always exact. Unpaid cap is marked -1.
+    """
+    lower=(weights*(-delta).exp()).sum(-1,keepdim=True)
+    radius=(value_norm+epsilon).amax(-1,keepdim=True)
+    debt=weights*(torch.expm1(delta)*(value_norm+radius)+delta.exp()*epsilon)
+    debt=debt[...,:-1]
+    old=debt.shape[-1];cap=min(old,max_old)
+    ordered,idx=debt.sort(dim=-1,descending=True,stable=True)
+    # Remaining debt for k=0..old, without cancellation.
+    tails=torch.cat((ordered.flip(-1).cumsum(-1).flip(-1),weights.new_zeros((*weights.shape[:-1],1))),-1)
+    limit=budget*lower
+    valid=torch.isfinite(debt).all(-1)&torch.isfinite(lower.squeeze(-1))&(lower.squeeze(-1)>0)&torch.isfinite(radius.squeeze(-1))
+    paid=tails[...,:cap+1]<=limit
+    count=(~paid).sum(-1)
+    count=torch.where(valid & (count<=cap),count,torch.full_like(count,-1))
+    return idx,count
+
+class BudgetedRankFibre(SelectiveRankFibre):
+    """Demand-driven support, one original source per temporal site.
+    Group heads by actual required support count. Unpaid heads skip
+    speculative fine gathering and immediately use original action.
+    Exact fine source remains device-resident; no storage claim.
+    """
+    def __init__(self,module,rank,tolerance,fraction):
+        super().__init__(module,rank,tolerance,fraction)
+        self.groups=0;self.planned_full_heads=0;self.postcheck_full_heads=0
+        self.zero_old_heads=0;self.query_head_sites=0
+    def forward(self,module,x,past,use_cache,mask):
+        if module.training or torch.is_grad_enabled():raise ValueError("frozen rank assay only")
+        if past is not None and not use_cache:raise ValueError("rank cache required")
+        state=self.append(module,x,past)
+        B,T,D=x.shape;H=module.n_heads;d=module.head_dim
+        n=0 if past is None else past.x.shape[1];N=n+T
+        allowed=visible_mask(module,T,n,mask,x.device)
+        q=metric_query(module,x)
+        Wk=module.qkv.weight[D:2*D].reshape(1,H,d,D)
+        Wv=module.qkv.weight[2*D:].reshape(H,d,D).transpose(-1,-2).contiguous().unsqueeze(0)
+        bias=None if module.qkv.bias is None else module.qkv.bias[2*D:].reshape(1,H,1,d)
+        def exact(heads):
+            pulled=q.index_select(1,heads)@Wk.index_select(1,heads)
+            s=(pulled@state.x[:,None].transpose(-2,-1))*module.scale
+            w=s.masked_fill(~allowed,float("-inf")).softmax(-1)
+            y=(w@state.x[:,None])@Wv.index_select(1,heads)
+            if bias is not None:y=y+w.sum(-1,keepdim=True)*bias.index_select(1,heads)
+            return y
+        all_heads=torch.arange(H,device=x.device)
+        if T!=1 or mask is not None or B!=1:
+            return projected_output(module,exact(all_heads)),state if use_cache else None
+        self.calls+=1;self.original_sites+=N;self.original_head_sites+=H*N
+        K=self.K.reshape(1,H,d,self.rank)
+        V=self.V.reshape(H,d,self.rank).transpose(-1,-2).contiguous().unsqueeze(0)
+        s=((q@K)@state.z[:,None].transpose(-2,-1))*module.scale
+        delta=(q.float().reshape(B,H,1,-1,24).norm(dim=-1)@state.key_radius.transpose(-2,-1))*module.scale
+        eps=state.value_radius.unsqueeze(-2);vn=state.value_norm.unsqueeze(-2)
+        a=s.softmax(-1).float()
+        cap=min(n,math.ceil(n*self.fraction))
+        # Independent equal head budgets imply the final Euclidean
+        # output budget through the actual output operator's norm bound.
+        budget=self.tolerance/(max(self.out_norm,1e-30)*math.sqrt(H))
+        order,counts=planned_head_cut(a,delta,eps,vn,budget,cap)
+        # One host read of count indices. Group equal-size cuts to
+        # avoid padded gather work and all-head support union.
+        counts=counts.reshape(H).tolist();groups={}
+        for h,k in enumerate(counts):groups.setdefault(k,[]).append(h)
+        result=x.new_empty((1,H,1,d));paid=[];union=[];full=[]
+        for k,hs in groups.items():
+            heads=torch.tensor(hs,device=x.device,dtype=torch.long)
+            if k<0:
+                self.planned_full_heads+=len(hs);full.extend(hs);continue
+            self.groups+=1
+            if k==0:self.zero_old_heads+=len(hs)
+            idx=order.index_select(1,heads)[...,:k]
+            idx=torch.cat((idx,torch.full((1,len(hs),1,1),N-1,device=x.device,dtype=torch.long)),-1).sort(-1).values
+            def gather(v):
+                return torch.gather(v[:,None].expand(-1,len(hs),-1,-1),2,idx.transpose(-1,-2).expand(-1,-1,-1,v.shape[-1]))
+            fine=gather(state.x);Z=gather(state.z)
+            pulled=q.index_select(1,heads)@Wk.index_select(1,heads)
+            gauge=(pulled@state.anchor[:,None].transpose(-2,-1))*module.scale
+            scores=s.index_select(1,heads).scatter(-1,idx,(pulled@fine.transpose(-2,-1))*module.scale-gauge)
+            dw=delta.index_select(1,heads).scatter(-1,idx,0.)
+            ev=eps.index_select(1,heads).scatter(-1,idx,0.)
+            w=scores.softmax(-1)
+            v=(w@state.z[:,None])@V.index_select(1,heads)
+            v=v+(w.gather(-1,idx)@(fine-Z@self.U-state.anchor[:,None]))@Wv.index_select(1,heads)
+            self.candidate_head_sites+=len(hs)*(k+1)
+            b=output_envelope(w.float(),dw,ev,vn.index_select(1,heads),v.float().norm(dim=-1,keepdim=True)).reshape(-1)
+            # Actual recomputed normalized bound is still authoritative
+            # for this estimated real admission. Numerical failures
+            # reopen original head, never clip debt to force acceptance.
+            ok=(torch.isfinite(b)&(b<=budget)).tolist()
+            v=v+state.anchor[:,None]@Wv.index_select(1,heads)
+            if bias is not None:v=v+w.sum(-1,keepdim=True)*bias.index_select(1,heads)
+            result.index_copy_(1,heads,v)
+            for j,(h,good) in enumerate(zip(hs,ok)):
+                if good:
+                    paid.append(float(b[j]));union.append(idx[:,j].reshape(-1))
+                    self.reopened_head_sites+=k+1
+                else:full.append(h);self.postcheck_full_heads+=1
+        if full:
+            heads=torch.tensor(full,device=x.device,dtype=torch.long)
+            result.index_copy_(1,heads,exact(heads))
+            self.exact_head_fallbacks+=len(full);self.fallback_head_sites+=len(full)*N
+            self.reopened_head_sites+=len(full)*N
+        self.reopened_sites+=N if full else torch.cat(union).unique().numel()
+        self.admitted+=1;self.fallbacks+=int(len(full)==H)
+        self.max_accepted_envelope=max(self.max_accepted_envelope,math.sqrt(sum(v*v for v in paid))*self.out_norm)
+        return projected_output(module,result),state if use_cache else None
+    def receipt(self):
+        return dict(super().receipt(),adaptive_budget=True,grouped_head_calls=self.groups,
+            planned_exact_heads=self.planned_full_heads,postcheck_exact_heads=self.postcheck_full_heads,
+            zero_old_reopen_heads=self.zero_old_heads,
+            actual_fine_head_work=self.candidate_head_sites+self.fallback_head_sites,
+            plan_scope="minimum count for frozen conservative debt ledger; not optimal true error")
+
 @contextmanager
 def attach_rank(model,rank,selective=None):
     if model.training or model.cfg.attention_mode!="fibre":raise ValueError("frozen fibre model")
@@ -240,7 +364,7 @@ def attach_rank(model,rank,selective=None):
         for b in model.blocks:
             a=b.attn
             if hasattr(a,"_rank_fibre_owner") or hasattr(a,"_fibre_tree_owner"):raise ValueError("existing fibre owner")
-            o=RankFibre(a,rank) if selective is None else SelectiveRankFibre(a,rank,*selective);a._rank_fibre_owner=o;installed.append(a);owners.append(o)
+            o=RankFibre(a,rank) if selective is None else (BudgetedRankFibre(a,rank,*selective[:2]) if len(selective)==3 and selective[2] else SelectiveRankFibre(a,rank,*selective[:2]));a._rank_fibre_owner=o;installed.append(a);owners.append(o)
         yield owners
     finally:
         for a in installed:delattr(a,"_rank_fibre_owner")

@@ -2088,3 +2088,32 @@ New duplicate/zero row and arbitrary RHS fixtures; native GPU
 acceptance and timings remain unrun. Actual FP32 quantization
 can still prevent convergence; do not promise 1e-15 or <1ms.
 All previous registrations immutable.
+
+
+### Dec 2 — adaptive signed-debt consumer cut
+Recovered actual #1559 memoized consumer and certified cut,
+#1560 GoldbachAdaptiveSignedDebtExact, #1561 deferred matrix
+action and #1548 intrinsic components: retain original incidence
+and select the smallest sufficient debt payment, not fixed
+fraction or globally shared head support. BudgetedRankFibre
+optional --fibre-adaptive-cut with explicit --fibre-reopen-fraction
+as maximum. Fix coarse normalized masses; common lower mass
+sum a exp(-delta) bounds both true and partially repaired mass.
+Any partially repaired centered output is bounded by
+M=max(||vhat||+epsilon). Unopened debt <=
+a[(exp(delta)-1)(||vhat||+M)+exp(delta)epsilon]; descending
+prefix pays minimum count for this conservative ledger, with
+current site always exact. Per-head budgets combine by
+Euclidean output norm bound. Group heads by actual required
+count, exact head action directly if cap unpaid; no speculative
+gather before known fallback. Recheck actual recomputed quotient
+estimate and pay any failed head; original head bias weights
+retained. Full/masked/multibatch path original. Removed
+denominator clamping that could understate error on underflow.
+Fine retained native source still resident; real bound evaluated
+numerically, no native rounding or global logit guarantee.
+Actual candidate+fallback work, zero-old-reopen, grouped
+launches, planned/postcheck fallback measured. This is not a
+guarantee that a useful cut exists or that grouped launch wins.
+Source tests written; user runs. Compare fixed fraction,
+adaptive cap and full direct on same native targets.
