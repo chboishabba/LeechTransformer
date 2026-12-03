@@ -44,7 +44,7 @@ def run(s,base,index,policy,checkpoint,checkpoint_sha,deadline):
             if cp["schema"]!=SCHEMA or (maze.split!="train" and cp["revision"]!=len(m["schedule"])):
                 raise ValueError("frozen student checkpoint")
             model=open_student(m,mpath.parent);model.load_state_dict(cp["model"],strict=True)
-        elif policy=="spike":
+        elif policy in ("spike","spike_equitable"):
             from scripts.x369_spike_motor import SpikeMotor
             from scripts.train_lila_dense_gpu_smoke import assert_gpu
             if (cp["schema"]!="x369.spike-motor.checkpoint.v1" or m["schema"]!="x369.spike-motor.v1"
@@ -55,7 +55,10 @@ def run(s,base,index,policy,checkpoint,checkpoint_sha,deadline):
             if (cp["families"].get(maze.family,maze.split)!=maze.split
                     or cp["layouts"].get(maze.fingerprint(),maze.split)!=maze.split):
                 raise ValueError("spiking motor split leakage")
-            assert_gpu();spike=SpikeMotor(mpath.parent,m,cp,"cuda:0")
+            eq=None
+            if policy=="spike_equitable":
+                eq=dict(path=str(pinned(base,s["equitable"])),sha256=s["equitable"]["sha256"])
+            assert_gpu();torch.cuda.reset_peak_memory_stats();spike=SpikeMotor(mpath.parent,m,cp,"cuda:0",equitable=eq)
         else:
             from scripts.x369_run_connectome_maze import open_compact_core
             from scripts.train_lila_dense_gpu_smoke import assert_gpu
@@ -94,7 +97,7 @@ def run(s,base,index,policy,checkpoint,checkpoint_sha,deadline):
                 learner_state=state[0].cpu().tolist() if policy=="student" else None,
                 learner_hidden=h[0].cpu().tolist() if h is not None else None,
                 teacher_state=state[:,0].cpu().tolist() if policy=="teacher" else None,
-                teacher_revision=rev if policy in ("teacher","spike") else None,
+                teacher_revision=rev if policy in ("teacher","spike","spike_equitable") else None,
                 spike_population_key=spike_key))
             if success or i==s["steps"]-1:break
             if spike is not None:spike.advance(obs,body.tick,deadline)
@@ -109,13 +112,20 @@ def run(s,base,index,policy,checkpoint,checkpoint_sha,deadline):
         wall_geometry_count=len(body.wall_ids),thorax_path_mm=positions,sensor_names=names,
         physical_chart=chart,physical_chart_sha=chart_sha,
         physical_rollout=True,contact_geometry_certified=False,live_donor_in_student=False,
-        spike_edge_actions=spike.work if spike is not None else None)
+        spike_edge_actions=spike.work if spike is not None else None,
+        spike_nodes=spike.e.n if spike is not None else None,
+        spike_edges=len(spike.e.w) if spike is not None else None,
+        spike_dtype=str(spike.e.w.dtype) if spike is not None else None,
+        equitable_sha=spike.quotient_sha if spike is not None else None,
+        spike_peak_allocated_bytes=torch.cuda.max_memory_allocated() if spike is not None else None,
+        spike_peak_reserved_bytes=torch.cuda.max_memory_reserved() if spike is not None else None,
+        floating_point_certified=False)
 
 def main():
     p=argparse.ArgumentParser()
     for k in ("manifest","output"):p.add_argument("--"+k,type=Path,required=True)
     p.add_argument("--manifest-sha",required=True);p.add_argument("--index",type=int,required=True)
-    p.add_argument("--policy",choices=("expert","teacher","student","spike"),required=True)
+    p.add_argument("--policy",choices=("expert","teacher","student","spike","spike_equitable"),required=True)
     p.add_argument("--checkpoint",type=Path);p.add_argument("--checkpoint-sha")
     p.add_argument("--soft-seconds",type=float,default=75.);a=p.parse_args();start=time.monotonic()
     if digest(a.manifest)!=a.manifest_sha or not 0<a.soft_seconds<=90:raise ValueError("registered run")
