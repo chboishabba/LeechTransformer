@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from scripts.x369_flygym_body_port import FlyGymBody
 
-def build(seed,substeps,cue,scale):
+def build(seed,substeps,cue,scale,*,maze=None,cell_mm=8.,range_mm=12.,wall_height_mm=4.):
     from importlib.metadata import version
     if version("flygym")!="2.1.0":raise ValueError("pin FlyGym 2.1.0 tutorial API")
     from flygym import Simulation
@@ -29,7 +29,22 @@ def build(seed,substeps,cue,scale):
     fly.add_actuators(fly.skeleton.get_actuated_dofs_from_preset(
         FlyBodyActuatedDOFPreset.LEGS_ACTIVE_ONLY),ActuatorType.POSITION,kp=100)
     fly.add_leg_adhesion()
-    world=FlatGroundWorld();world.add_fly(fly,[0,0,.7],Rotation3D("quat",[1,0,0,0]),
+    world=FlatGroundWorld()
+    if maze is None:
+        spawn,quat=[0,0,.7],[1,0,0,0];walls=[]
+    else:
+        import mujoco
+        from scripts.x369_physical_maze_geometry import boxes,start_pose,center
+        if not math.isfinite(wall_height_mm) or wall_height_mm<=0:raise ValueError("wall height")
+        walls=boxes(maze,cell_mm);spawn,quat=start_pose(maze,cell_mm)
+        goal=center(maze.find("G"),cell_mm)
+        for i,(x0,x1,y0,y1) in enumerate(walls):
+            geom=world.mjcf_root.worldbody.add_geom(name=f"maze_wall_{i}",type=mujoco.mjtGeom.mjGEOM_BOX,
+                pos=((x0+x1)/2,(y0+y1)/2,wall_height_mm/2),
+                size=((x1-x0)/2,(y1-y0)/2,wall_height_mm/2),contype=0,conaffinity=0)
+            # Existing ground-contact owner creates explicit contact pairs.
+            world.ground_geoms.append(geom)
+    world.add_fly(fly,spawn,Rotation3D("quat",quat),
         bodysegs_with_ground_contact=FlyBodyContactBodiesPreset.TIBIA_TARSUS_ONLY,
         add_ground_contact_sensors=False)
     sim=Simulation(world)
@@ -49,10 +64,19 @@ def build(seed,substeps,cue,scale):
         p=pos(s,name)
         if p.shape!=(len(names),3):raise ValueError("body segment layout")
         distances=np.linalg.norm(p-p[thorax],axis=1)
-        return np.concatenate((cue,np.tanh(distances/scale))).astype(np.float32)
+        if maze is None:local=cue
+        else:
+            from scripts.x369_physical_maze_geometry import sense,heading
+            q=np.asarray(s.get_body_rotations(name))[thorax]
+            local=sense(p[thorax,:2],heading(q),walls,goal,range_mm)
+        return np.concatenate((local,np.tanh(distances/scale))).astype(np.float32)
     body=FlyGymBody(sim,fly.name,ctl,observe,substeps=substeps)
     def evaluator():return pos(sim,fly.name)[thorax].copy()
-    return body,evaluator,["cue_left","cue_right"]+[str(n) for n in names]
+    if maze is None:prefix=["cue_left","cue_right"]
+    else:
+        from scripts.x369_physical_maze_geometry import NAMES
+        prefix=NAMES
+    return body,evaluator,prefix+[str(n) for n in names]
 
 def publish(path,obj):
     temp=path.with_name(path.name+".partial")
