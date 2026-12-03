@@ -4,7 +4,7 @@ receive identical local sensor chart and no pose/map. Capture their actual
 pre-action recurrent states and post-action consequences. A native run
 must establish wall collision and heading convention before promotion.
 """
-import argparse,json,math,time
+import argparse,json,math,time,hashlib
 from pathlib import Path
 import numpy as np
 import torch
@@ -22,11 +22,19 @@ def run(s,base,index,policy,checkpoint,checkpoint_sha,deadline):
         raise ValueError("registered plant")
     body,pose,names=build(seed,s["substeps"],[0.,0.],s["sensor_scale"],
         maze=maze,cell_mm=cell,range_mm=limit,wall_height_mm=s["wall_height_mm"])
-    if names!=s["sensor_names"]:raise ValueError("physical maze sensor chart")
+    chart=dict(plant="flygym-v2.1.0-flybody-42dof-hybrid",sensor_names=names,
+        sensor_scale=s["sensor_scale"],cell_mm=cell,range_mm=limit,wall_height_mm=s["wall_height_mm"],
+        substeps=s["substeps"],tick_seconds=body.tick_seconds,drive_low=body.low,drive_high=body.high)
+    chart_sha=hashlib.sha256(json.dumps(chart,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+    if policy!="expert" or s.get("physical_chart_sha") is not None:
+        if names!=s["sensor_names"] or chart_sha!=s["physical_chart_sha"]:
+            raise ValueError("physical maze chart bytes")
+    elif s.get("sensor_names") is not None and s["sensor_names"]!=names:
+        raise ValueError("physical maze sensor chart")
     model=None;state=None;rev=None
     if policy!="expert":
         mpath=pinned(base,s["policy_manifest"]);m=json.loads(mpath.read_bytes())
-        if m["sensor_names"]!=names or m["sensor_scale"]!=s["sensor_scale"] or m.get("physical_chart_sha")!=s["physical_chart_sha"]:
+        if m["sensor_names"]!=names or m["sensor_scale"]!=s["sensor_scale"] or m.get("physical_chart_sha")!=chart_sha:
             raise ValueError("same calibrated physical chart")
         if checkpoint is None or digest(checkpoint)!=checkpoint_sha:raise ValueError("pinned recipient revision")
         cp=torch.load(checkpoint,map_location="cpu",weights_only=True,mmap=True)
@@ -81,6 +89,7 @@ def run(s,base,index,policy,checkpoint,checkpoint_sha,deadline):
         path_length_mm=float(np.linalg.norm(np.diff(xyz,axis=0),axis=1).sum()),
         final_goal_distance_mm=float(np.linalg.norm(xyz[-1,:2]-goal)),
         wall_center_entries=wall_center_entries,thorax_path_mm=positions,sensor_names=names,
+        physical_chart=chart,physical_chart_sha=chart_sha,
         physical_rollout=True,contact_geometry_certified=False,live_donor_in_student=False)
 
 def main():
