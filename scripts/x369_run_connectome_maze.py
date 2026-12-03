@@ -43,12 +43,15 @@ def main():
     torch.manual_seed(s["seed"])
     model,_,_,encode,_,_,_=open_source(s["lila"],base)
     model,_=initialise(model,dict(initialization="warm",seed=s["seed"],lambda_geo=model.cfg.lambda_geo,
-        mode=s["lila"]["mode"],train_scope="all_active"))
+        mode=s["lila"]["mode"],train_scope=s.get("backbone_scope","all_active")))
+    if s.get("backbone_scope")=="frozen":
+        model.requires_grad_(False)
     if s.get("carrier","full_reference")=="compact":
         # Only the hot packet and calibration receipts are opened here.
         # The original graph, full basis and cold tiles remain off-device.
         h=torch.load(pinned(base,s["hot"]),map_location="cpu",weights_only=True,mmap=True)
         if (h["schema"]!="cns.compact.hot.v1" or h["source_sha"]!=s["connectome"]["sha256"]
+                or "D" not in h or "P" not in h
                 or h["ports"]!={k:s[k] for k in ("sensors","motors","readback")}):
             raise ValueError("compact source and ports")
         admission=s["compact_admission"]
@@ -76,7 +79,8 @@ def main():
         tiles={k:{key:v.to(device) if isinstance(v,torch.Tensor) else v for key,v in t.items()}
                for k,t in h["tiles"].items()}
         core=ReducedConnectome(tiles["M"],tiles["C"],*(h[k].to(device) for k in ("B","R","H")),
-            alpha=h["source"]["alpha"],source_identity=s["hot"]["sha256"])
+            alpha=h["source"]["alpha"],source_identity=s["hot"]["sha256"],
+            **{k:h[k].to(device) for k in ("D","P") if k in h})
         net=EmbodiedLila(model,core,s["sensors"],s["readback"],encode,
             mode_kwargs=mode_contract(model,s["lila"]["mode"])["forward_kwargs"])
         del h,tiles
