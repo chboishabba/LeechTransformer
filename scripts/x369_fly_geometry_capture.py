@@ -71,12 +71,12 @@ def interventions(student,teacher,bank,*,evaluate="dev"):
     return dict(**result,events=len(ev),split=evaluate,paired_native_step=True,
                 closed_loop_certified=False,teacher_absent_learning_certified=False)
 
-def body_geometry_objective(student,records,teacher_keys,teacher_chart,student_chart,*,relation_weight=0.):
+def body_geometry_objective(student,records,teacher_keys,teacher_chart,student_chart,*,chart_weight=1.,relation_weight=0.):
     """Detached teacher state at same post-observation boundary, with
     recipient recurrent replay. Add to existing task/action objective.
     Charts frozen on train anchors; bounded local Gram, no global bank.
     """
-    if not records or len(records)>256 or not 0<=relation_weight<float("inf"):
+    if not records or len(records)>256 or any(not 0<=w<float("inf") for w in (chart_weight,relation_weight)):
         raise ValueError("bounded train word")
     ref=student.sensory.weight;state=student.reset();keys=[]
     ep=records[0]["episode_id"]
@@ -87,6 +87,6 @@ def body_geometry_objective(student,records,teacher_keys,teacher_chart,student_c
         state,_=student.step(ref.new_tensor(r["observation"])[None,:],state)
         keys.append(state)
     h=torch.cat(keys);t=teacher_keys.detach()
-    loss=chart_loss(h,t,teacher_chart,student_chart)
+    loss=chart_weight*chart_loss(h,t,teacher_chart,student_chart)
     if relation_weight:loss=loss+relation_weight*relational_loss(h,t)
     return loss
