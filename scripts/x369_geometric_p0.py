@@ -524,15 +524,27 @@ def main_run(a):
             if out.exists():require(strict_json(out.read_bytes())==q,"paired eval changed")
             else:exclusive_json(out,q)
         print(json.dumps(q,allow_nan=False))
-    elif a.action in ("eval","quality_eval","quality_eval_v2"):
-        extended=a.action=="quality_eval_v2"
+    elif a.action in ("eval","quality_eval","quality_eval_v2","retention_eval"):
+        retention=a.action=="retention_eval"
+        extended=a.action in ("quality_eval_v2","retention_eval")
         quality=a.action!="eval"
         eval_kind=a.eval_objective or a.objective
         require(not quality or eval_kind=="ar","AR language quality receipt")
         evalreg=dict(reg,objective=eval_kind)
+        ids_sha=s["dev_ids"]["sha256"];cohort=None
+        if retention:
+            from scripts.x369_runtime_metrics import evaluation_plan
+            plan=evaluation_plan(s,spec.parent)
+            require(plan is not None and a.cohort in plan["retention"],"registered retention cohort")
+            cohort=plan["retention"][a.cohort]
+            dev=np.load(cohort["path"],mmap_mode="r",allow_pickle=False)
+            require(dev.dtype==np.int64 and dev.shape==(cohort["rows"],cohort["length"]) and 2<=dev.shape[1]<=model.cfg.block_size+1 and cohort["vocab"]==model.cfg.vocab_size and int(dev.min())>=0 and int(dev.max())<model.cfg.vocab_size,"retention token shape")
+            ids_sha=cohort["sha256"]
         identity=dict(step=step,model_sha256=model_digest(model),registration_sha256=file_sha256(mp),
-                      ids_sha256=s["dev_ids"]["sha256"],objective=eval_kind)
+                      ids_sha256=ids_sha,objective=eval_kind)
+        if retention:identity.update(cohort=a.cohort,plan_sha256=plan["sha256"])
         label=("quality_v2_" if extended else "quality_" if quality else "")+f"{eval_kind}_{step:06d}"
+        if retention:label=f"retention_{a.cohort}_{step:06d}"
         root=d/f"dev_shards_{label}";root.mkdir(exist_ok=True)
         parts=[];executed=False
         for start in range(0,len(dev),a.eval_rows):
@@ -541,6 +553,7 @@ def main_run(a):
                 if executed:break
                 q=evaluate(model,dev,evalreg,"cuda:0",start,end,quality=quality,extended=extended);q.update(identity=identity)
                 require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
+                if retention:require(file_sha256(cohort["path"])==ids_sha,"retention bytes changed")
                 exclusive_json(out,q);executed=True
             q=strict_json(out.read_bytes())
             require(q["identity"]==identity and q["start"]==start and q["end"]==end and
@@ -562,6 +575,48 @@ def main_run(a):
             if out.exists():require(strict_json(out.read_bytes())==q,"eval changed")
             else:exclusive_json(out,q)
         else:q=dict(identity=identity,complete=False,rows_done=parts[-1]["end"],rows_total=len(dev))
+        print(json.dumps(q,allow_nan=False))
+    elif a.action=="competence_eval":
+        from scripts.x369_runtime_metrics import evaluation_plan
+        from scripts.x369_capture_reverse_keys import tensors
+        from scripts.x369_p0_cache_probe import generate
+        plan=evaluation_plan(s,spec.parent)
+        require(a.objective=="ar" and plan is not None and a.cohort in plan["competence"],"registered AR competence cohort")
+        cohort=plan["competence"][a.cohort];cases=cohort["rows"]
+        require(cohort["vocab"]==model.cfg.vocab_size and cohort["max_symbols"]<=model.cfg.block_size,"native identity token vocabulary and context")
+        identity=dict(step=step,model_sha256=model_digest(model),registration_sha256=file_sha256(mp),
+            plan_sha256=plan["sha256"],bank_sha256=cohort["sha256"],cohort=a.cohort,split="dev")
+        root=d/f"competence_{a.cohort}_shards_{step:06d}";root.mkdir(exist_ok=True)
+        parts=[];executed=False
+        for i,row in enumerate(cases):
+            out=root/f"case_{i:06d}.json"
+            if not out.exists():
+                if executed:break
+                x,y=tensors(row,"cuda:0")
+                with torch.no_grad():
+                    logits=model(x,**kwargs(model))[0];mask=y!=-100
+                    ce=float(torch.nn.functional.cross_entropy(logits[mask],y[mask],reduction="sum"))
+                    correct=int((logits[mask].argmax(-1)==y[mask]).sum())
+                g=generate(model,row["prefix"],len(row["answer"]),tok.eos_id(),kwargs(model),"cuda:0",False)
+                require(math.isfinite(ce) and file_sha256(cohort["path"])==cohort["sha256"] and source_identity(ROOT,s["source_head"])==src,"competence evidence")
+                q=dict(identity=identity,index=i,id=row["id"],domain=row["domain"],family=row["family"],
+                    loss_sum=ce,target_tokens=len(row["answer"]),top1_correct=correct,
+                    answer=row["answer"],prediction=g["ids"],exact=g["ids"]==row["answer"],
+                    latency=g["latency"],live_donor=False)
+                exclusive_json(out,q);executed=True
+            q=strict_json(out.read_bytes())
+            require(q["identity"]==identity and q["index"]==i and q["id"]==row["id"],"competence shard")
+            parts.append(q)
+        q=dict(identity=identity,complete=len(parts)==len(cases),cases_done=len(parts),cases_total=len(cases))
+        if q["complete"]:
+            n=sum(v["target_tokens"] for v in parts);ce=math.fsum(v["loss_sum"] for v in parts)/n
+            q.update(ce_nats=ce,perplexity=math.exp(ce),target_tokens=n,
+                top1_accuracy=sum(v["top1_correct"] for v in parts)/n,
+                exact_match=sum(v["exact"] for v in parts)/len(parts),
+                known_answer_length=True,semantic_quality_measured=False,release_admitted=False)
+            out=d/f"competence_{a.cohort}_{step:06d}.json"
+            if out.exists():require(strict_json(out.read_bytes())==q,"competence changed")
+            else:exclusive_json(out,q)
         print(json.dumps(q,allow_nan=False))
     elif a.action=="fibre_rank_assay":
         from models.x369_rank_fibre import rank_assay
@@ -747,7 +802,7 @@ def main_run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("train","eval","quality_eval","quality_eval_v2","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit","kv_replay","fibre_assay","fibre_rank_assay","preflight"))
+    p.add_argument("action",choices=("train","eval","quality_eval","quality_eval_v2","retention_eval","competence_eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit","kv_replay","fibre_assay","fibre_rank_assay","preflight"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
@@ -755,7 +810,7 @@ def main():
     p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
     p.add_argument("--eval-rows",type=int,default=4)
-    p.add_argument("--eval-objective",choices=("ar","block"))
+    p.add_argument("--eval-objective",choices=("ar","block"));p.add_argument("--cohort")
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=8)
     p.add_argument("--decode",choices=("full","cached","probe","stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe","stream_fibre_tree","stream_fibre_radix","stream_moment_hybrid"),default="full")
     p.add_argument("--stream-window",type=int)
