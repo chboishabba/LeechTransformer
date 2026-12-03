@@ -411,14 +411,20 @@ def main_run(a):
         h=model_digest(model);cp=d/f"step_{end:06d}.pt"
         require(not cp.exists(),"checkpoint exists")
         from scripts.x369_process_owner_learning import durable_checkpoint,durable_receipt
+        checkpoint_start=time.perf_counter()
         durable_checkpoint(cp,dict(model_state_dict=to_cpu_tree(model.state_dict()),config=dataclasses.asdict(model.cfg),
             registration_sha256=file_sha256(mp),step=end,trace=trace,
             optimizer_state_dict=None if opt is None else to_cpu_tree(opt.state_dict()),rng_state=_capture_rng()))
+        checkpoint_write_seconds=time.perf_counter()-checkpoint_start
+        reopen_start=time.perf_counter()
         reopened=load_model(cp)
         require(model_digest(reopened)==h,"saved model reopen")
+        checkpoint_reopen_seconds=time.perf_counter()-reopen_start
         receipt=dict(registration_sha256=file_sha256(mp),
             start_step=step,step=end,trace=trace,model_sha256=h,before_model_sha256=before,
-            checkpoint_sha256=file_sha256(cp),release_admitted=False)
+            checkpoint_sha256=file_sha256(cp),release_admitted=False,
+            checkpoint_metrics=dict(bytes=cp.stat().st_size,write_and_serialize_seconds=checkpoint_write_seconds,
+                reopen_verify_seconds=checkpoint_reopen_seconds))
         if process_mode:
             revision=source_revision(model)
             require(source_revision(reopened)==revision,"saved full source revision")
