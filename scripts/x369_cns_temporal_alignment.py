@@ -23,7 +23,7 @@ def spike_features(ticks,neurons,boundaries,population,*,start,tick_seconds,taus
            for v in (ticks,neurons,boundaries,population)):
         raise ValueError("integer event addresses on same device")
     if (ticks.shape!=neurons.shape or ticks.numel()>max_events or not boundaries.numel()
-            or not population.numel() or int(boundaries[0])<=start
+            or not population.numel() or int(boundaries[0])<start
             or bool((boundaries[1:]<=boundaries[:-1]).any())
             or bool((ticks[1:]<ticks[:-1]).any())
             or bool(((ticks<start)|(ticks>=boundaries[-1])).any())
