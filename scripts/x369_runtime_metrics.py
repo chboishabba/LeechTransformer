@@ -123,3 +123,68 @@ class ChildMonitor:
 def read_int_hex(p):
     try:return int(p.read_text().strip(),16)
     except (OSError,ValueError):return None
+
+
+def evaluation_plan(spec,base):
+    """Pinned read-only retention/competence cohorts, never heldout tuning.
+    Same tokenizer. A cohort name is an operator registration, not proof
+    of semantic validity or historical training independence.
+    """
+    import re,json
+    from scripts.gfx803_moe_gpu_gate import file_sha256 as sha
+    ref=spec.get("evaluation_plan")
+    if ref is None:return None
+    p=(Path(base)/ref["path"]).resolve(strict=True)
+    if sha(p)!=ref["sha256"]:raise ValueError("evaluation plan identity")
+    m=json.loads(p.read_bytes())
+    if m["schema"]!="x369.runtime-evaluation-plan.v1" or m["tokenizer_sha256"]!=spec["tokenizer"]["sha256"]:
+        raise ValueError("same registered tokenizer")
+    domains={};tasks={}
+    def pin(r):
+        q=(p.parent/r["path"]).resolve(strict=True)
+        if sha(q)!=r["sha256"]:raise ValueError("cohort bytes")
+        return q
+    for v in m.get("retention",[]):
+        name=v["name"]
+        if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}",name) or name in domains:
+            raise ValueError("unique safe cohort name")
+        pr=pin(v["provenance"]);q=json.loads(pr.read_bytes())
+        if (q["schema"] not in ("x369.local-token-windows.v1","x369.legacy-tinystories-windows.v1")
+                or q["tokenizer_sha256"]!=m["tokenizer_sha256"]
+                or q["array_sha256"]["development"]!=v["array"]["sha256"]
+                or not 1<=q["counts"]["development"]<=4096):
+            raise ValueError("registered development provenance")
+        array=pin(v["array"])
+        domains[name]=dict(path=array,sha256=v["array"]["sha256"],rows=q["counts"]["development"],
+            length=q["length"],vocab=q["vocab"],provenance_sha256=v["provenance"]["sha256"])
+    for v in m.get("competence",[]):
+        name=v["name"]
+        if (not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,48}",name)
+                or name in tasks or v["reviewed"] is not True or not 2<=v["max_symbols"]<=256):
+            raise ValueError("registered reviewed task cohort")
+        bank=pin(v["bank"])
+        from scripts.x369_capture_reverse_keys import read_bank
+        rows=read_bank(bank,v["vocab"],v["max_symbols"])
+        dev=[x for x in rows if x["split"]=="dev"]
+        if not 1<=len(dev)<=4096:raise ValueError("bounded development tasks")
+        tasks[name]=dict(path=bank,sha256=v["bank"]["sha256"],rows=dev,
+            vocab=v["vocab"],max_symbols=v["max_symbols"])
+    if not domains and not tasks:raise ValueError("nonempty evaluation plan")
+    return dict(sha256=ref["sha256"],retention=domains,competence=tasks)
+
+def retention_delta(points):
+    """Signed forgetting relative to initial and best previously observed
+    checkpoint, on exactly the same fixed domain cohort."""
+    if not points:return []
+    base=points[0];best=base["ce_nats"];best_acc=base["top1_accuracy"];out=[]
+    for p in points:
+        if p["identity"]["ids_sha256"]!=base["identity"]["ids_sha256"] or p["target_tokens"]!=base["target_tokens"]:
+            raise ValueError("same retention cohort")
+        ce=p["ce_nats"];acc=p["top1_accuracy"]
+        out.append(dict(step=p["identity"]["step"],ce_nats=ce,perplexity=math.exp(ce),
+            top1_accuracy=acc,ce_change_from_first=ce-base["ce_nats"],
+            ce_forgetting_from_best_prior=max(0.,ce-best),
+            top1_drop_from_first=base["top1_accuracy"]-acc,
+            top1_forgetting_from_best_prior=max(0.,best_acc-acc)))
+        best=min(best,ce);best_acc=max(best_acc,acc)
+    return out
