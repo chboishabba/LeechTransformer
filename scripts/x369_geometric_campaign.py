@@ -150,6 +150,8 @@ def advance(a):
     s=strict_json(a.spec.read_bytes());source_identity(ROOT,s["source_head"])
     require(0<a.timeout<=90 and 1<=a.chunks<=100 and 1<=a.eval_rows<=128 and a.every>=1,"budget")
     selected=tuple(a.arm or ARMS);require(len(set(selected))==len(selected),"duplicate arms")
+    language=getattr(a,"language_quality",False)
+    require(not language or all(v.startswith("ar_") for v in selected),"language-only cadence requires AR arms")
     start=s.get("continuation",{}).get("step",0)
     schedule=segment_schedule(start,s["steps"],s["chunk_steps"])
     milestones=[start]+[t for i,t in enumerate(schedule,1) if i%a.every==0 or i==len(schedule)]
@@ -171,6 +173,7 @@ def advance(a):
         prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,eval_rows=a.eval_rows,workers=a.workers,
         comparison="same AR domain and same masked domain separately",
         heldout_selection=False,release_admitted=False)
+    if language:reg["language_quality"]=True
     def progress(arm):
         root=a.output/arm
         step=start
@@ -196,16 +199,18 @@ def advance(a):
         print(json.dumps(dict(status="preflight_complete",arm=arm,cases=cases,step=start)),flush=True)
     def evaluate(arm,step):
         if step not in milestones:return
-        for kind in ("ar","block"):
-            out=a.output/arm/f"dev_{kind}_{step:06d}.json"
+        for kind in (("ar",) if language else ("ar","block")):
+            label=("quality_" if language else "")+kind
+            out=a.output/arm/f"dev_{label}_{step:06d}.json"
             for _ in range(n):
                 if out.exists():break
-                invoke(a,arm,"eval","--eval-objective",kind)
+                invoke(a,arm,"quality_eval" if language else "eval","--eval-objective",kind)
             require(out.exists(),"complete fixed dev coverage before advance")
             q=strict_json(out.read_bytes())
             require(q["complete"] is True and q["identity"]["step"]==step and
                 q["identity"]["objective"]==kind and q["identity"]["ids_sha256"]==s["dev_ids"]["sha256"],
                 "evaluation identity")
+            if language:require(type(q["top1_correct"]) is int and 0<=q["top1_correct"]<=q["target_tokens"],"language quality coverage")
         if pair_n:
             out=a.output/arm/f"paired_dev_{step:06d}.json"
             for _ in range(pair_n):
@@ -288,8 +293,9 @@ def report(a):
             points=[];stream=[];paired=[]
             for t in [start]+[v for v in m["schedule"] if v<=step]:
                 expected=m["initial_model_sha256"] if t==start else strict_json((d/f"receipt_{t:06d}.json").read_bytes())["model_sha256"]
-                for kind in ("ar","block"):
-                    p=d/f"dev_{kind}_{t:06d}.json"
+                for kind in (("ar",) if reg.get("language_quality") else ("ar","block")):
+                    label=("quality_" if reg.get("language_quality") else "")+kind
+                    p=d/f"dev_{label}_{t:06d}.json"
                     if not p.exists():continue
                     q=strict_json(p.read_bytes());i=q["identity"]
                     require(q["complete"] is True and i["step"]==t and i["model_sha256"]==expected
@@ -337,6 +343,7 @@ def main():
     z.add_argument("--workers",type=int,default=2)
     z.add_argument("--chunks",type=int,default=1);z.add_argument("--every",type=int,default=5)
     z.add_argument("--timeout",type=float,default=90)
+    z.add_argument("--language-quality",action="store_true",help="new AR-only cadence with separate CE/top1 receipts")
     z.add_argument("--preflight",action="store_true",help="bounded disposable source checks at initial warm step")
     z=sub.add_parser("report")
     for k in ("spec","output"):z.add_argument("--"+k,type=Path,required=True)
