@@ -33,6 +33,7 @@ def spike_features(ticks,neurons,boundaries,population,*,start,tick_seconds,taus
     g=int(population.max())+1
     if not 1<=g<=4096 or torch.unique(population[population>=0]).numel()!=g:
         raise ValueError("explicit population partition")
+    if boundaries.numel()*g*(1+len(taus))>4_194_304:raise ValueError("population output budget")
     ends=torch.searchsorted(ticks,boundaries,right=False).cpu().tolist()
     bs=boundaries.cpu().tolist();trace=torch.zeros((len(taus),g),device=ticks.device,dtype=torch.float64)
     tau=trace.new_tensor(taus)[:,None];out=[];lo=0;prev=start
@@ -98,7 +99,8 @@ def audit(episodes,*,lag,rank,ridge,device="cuda",evaluate="dev",max_rows=4096):
         # No target command or future consequence in nuisance features.
         b=torch.cat((o[j],a[j-1],h[j-1]),1)
         groups[sp].append((c[i],h[j],b,y[j]));total+=len(j)
-        if total>max_rows:raise ValueError("bounded audit rows")
+        if total>max_rows or max(c.shape[1],h.shape[1],b.shape[1],y.shape[1])>2048:
+            raise ValueError("bounded audit rows/features; compress population first")
     def merge(sp):
         if not groups[sp]:raise ValueError("missing split")
         return tuple(torch.cat(x) for x in zip(*groups[sp]))
