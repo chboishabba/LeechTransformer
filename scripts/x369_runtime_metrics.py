@@ -18,13 +18,13 @@ def quality_metrics(logits,target):
     bins=(confidence*10).long().clamp(0,9)
     # Fixed ten bins, bounded by the evaluated shard; no atomics or
     # extra network forwards. Aggregate sufficient statistics, not ECEs.
-    counts=[];hits=[];sums=[]
-    for j in range(10):
-        mask=bins==j
-        counts.append(int(mask.sum()));hits.append(int((mask&correct).sum()))
-        sums.append(float(confidence[mask].double().sum()))
-    return dict(top5_correct=int(top5.sum()),calibration_count=counts,
-        calibration_correct=hits,calibration_confidence_sum=sums)
+    mask=bins[:,None]==torch.arange(10,device=z.device)[None,:]
+    counts=mask.sum(0);hits=(mask&correct[:,None]).sum(0)
+    sums=(confidence[:,None].double()*mask).sum(0)
+    # One small host transfer, not a scalar read per bin.
+    packed=torch.cat((top5.sum().double().reshape(1),counts.double(),hits.double(),sums)).cpu().tolist()
+    return dict(top5_correct=int(packed[0]),calibration_count=[int(v) for v in packed[1:11]],
+        calibration_correct=[int(v) for v in packed[11:21]],calibration_confidence_sum=packed[21:31])
 
 def quality_join(parts):
     n=sum(p["target_tokens"] for p in parts)
