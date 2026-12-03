@@ -3,7 +3,7 @@ Reuse the admitted model loader and native adaptive/AdamW learning owners.
 Only immutable episode boundaries are durable; a hard kill mid-episode
 requires replay of that episode. No original graph in the compact loop.
 """
-import argparse,json,math,time
+import argparse,json,math,time,os
 from pathlib import Path
 import torch
 from scripts.x369_plato_local import digest,atomic_save
@@ -56,6 +56,7 @@ def main():
     if (digest(a.manifest)!=a.manifest_sha or not 1<=a.max_episodes<=128
             or not math.isfinite(a.soft_seconds) or a.soft_seconds<=0
             or (a.previous is None)!=(a.previous_sha is None)):raise ValueError("campaign identity/budget")
+    deadline=start+a.soft_seconds
     s=json.loads(a.manifest.read_bytes());base=a.manifest.parent
     if (s["schema"]!="x369.connectome-maze.v1" or s["carrier"]!="compact"
             or s["lila"]["kind"]!="lila" or s["arm"] not in ARMS or type(s["carry"])is not bool
@@ -88,6 +89,17 @@ def main():
                 or cp["control"]!=control or cp["learning"]!=s["learning"]
                 or not 1<=cp["revision"]<=len(schedule) or cp["index"]!=schedule[cp["revision"]-1]):
             raise ValueError("checkpoint identity")
+        # Require the immediate predecessor in this same durable directory.
+        # Older ancestry is checked by the separate receipt-chain audit.
+        if a.previous.resolve()!= (a.directory/f"episode_{cp['revision']:06d}.pt").resolve():
+            raise ValueError("resume from canonical checkpoint path")
+        if cp["revision"]==1:
+            if cp["parent_sha"] is not None:raise ValueError("first parent")
+        else:
+            pred=a.directory/f"episode_{cp['revision']-1:06d}.pt"
+            if not pred.is_file() or digest(pred)!=cp["parent_sha"]:raise ValueError("predecessor bytes")
+        if cp["revision"]<len(schedule) and (a.directory/f"episode_{cp['revision']+1:06d}.pt").exists():
+            raise ValueError("resume from latest committed boundary")
         restore(net,cp["delta"])
         if opt is not None:opt.load_state_dict(cp["optimizer"])
         elif cp["optimizer"] is not None:raise ValueError("forward-only state")
@@ -103,10 +115,17 @@ def main():
                 if old["checkpoint_sha"]!=parent or old["manifest_sha"]!=a.manifest_sha or old["index"]!=i:
                     raise ValueError("existing evaluation identity")
                 continue
-            _,r=collect(net,ms[i],max_steps=s["max_steps"],carry=s["carry"],greedy=True)
+            try:
+                _,r=collect(net,ms[i],max_steps=s["max_steps"],carry=s["carry"],greedy=True,deadline=deadline)
+            except TimeoutError:
+                print(json.dumps(dict(stage="deadline",revision=revision,checkpoint_sha=parent,index=i)),flush=True)
+                return
             r.update(index=i,split=ms[i].split,checkpoint_sha=parent,manifest_sha=a.manifest_sha,
                      control=control,learning=False,donor_assisted=False)
-            with dest.open("x") as f:json.dump(r,f,allow_nan=False,indent=2)
+            tmp=dest.with_name(dest.name+".partial")
+            with tmp.open("x") as f:
+                json.dump(r,f,allow_nan=False,indent=2);f.flush();os.fsync(f.fileno())
+            os.link(tmp,dest);tmp.unlink()
         return
     start_revision=revision
     for _ in range(a.max_episodes):
@@ -117,14 +136,21 @@ def main():
             raise ValueError("existing episode; resume with independently pinned checkpoint")
         torch.cuda.synchronize(dev);torch.cuda.reset_peak_memory_stats(dev)
         t=time.monotonic()
-        kw=dict(max_steps=s["max_steps"],arm=s["arm"],seed=seed,carry=s["carry"])
-        if opt is None:
-            r=forward_episode(net,ms[i],**kw,visit=revision,sigma=s["sigma"],
-                              trace_mode=s.get("trace_mode","ordered"))
-            accepted+=int(r["trial"]["accepted"])
-        else:
-            r=train_episode(net,opt,ms[i],**kw,truncation=s["truncation"])
-            accepted+=1 # optimizer step, not necessarily nonzero update
+        kw=dict(max_steps=s["max_steps"],arm=s["arm"],seed=seed,carry=s["carry"],deadline=deadline)
+        try:
+            if opt is None:
+                r=forward_episode(net,ms[i],**kw,visit=revision,sigma=s["sigma"],
+                                  trace_mode=s.get("trace_mode","ordered"))
+                accepted+=int(r["trial"]["accepted"])
+            else:
+                r=train_episode(net,opt,ms[i],**kw,truncation=s["truncation"])
+                accepted+=1 # optimizer step, not necessarily nonzero update
+        except TimeoutError:
+            # Process exits; no partial parameter/optimizer state is published.
+            # Resume by reopening the last committed boundary and same seed.
+            print(json.dumps(dict(stage="deadline",revision=revision,checkpoint_sha=parent,
+                replay_index=i,elapsed=time.monotonic()-start)),flush=True)
+            return
         torch.cuda.synchronize(dev)
         resource=dict(episode_seconds=time.monotonic()-t,
             peak_allocated=torch.cuda.max_memory_allocated(dev),
