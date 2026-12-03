@@ -15,10 +15,22 @@ def acquire(raw,s,root):
             and isinstance(s["license"],str) and bool(s["license"].strip())
             and digest(raw)==s["sha256"],"reviewed pinned source shard")
     require(len(raw)<=64*1024*1024,"bounded source bytes")
+    mode=s.get("format","reviewed-rows")
+    require(mode in ("reviewed-rows","official-jsonl"),"source format")
+    if mode=="official-jsonl":
+        require(s["official_split"] in ("train","validation") and s["new_pool_attested"] is True
+            and type(s["validation_seed"]) is int and type(s["heldout_percent"]) is int
+            and 1<=s["heldout_percent"]<=99,"explicit new official split registration")
     rows=[];seen=set();splits={};payload={}
-    for line in raw.splitlines():
+    for line_no,line in enumerate(raw.splitlines()):
         if not line.strip():continue
         r=strict_json(line)
+        if mode=="official-jsonl":
+            require(set(r)=={"text"} and isinstance(r["text"],str) and bool(r["text"].strip()),"official text projection")
+            h=digest(r["text"].encode("utf-8"))
+            value=int(digest((str(s["validation_seed"])+":"+h).encode())[:16],16)%100
+            split="train" if s["official_split"]=="train" else ("heldout" if value<s["heldout_percent"] else "development")
+            r=dict(text=r["text"],id=s["sha256"]+":"+str(line_no),group=h,split=split)
         require(set(r)=={"text","id","split","group"} and all(isinstance(r[k],str) and r[k].strip() for k in r)
             and r["split"] in ("train","development","heldout") and r["id"] not in seen,
             "explicit story/split/group identity")
@@ -42,6 +54,8 @@ def acquire(raw,s,root):
     with (root/"shard-receipt.json").open("x") as f:
         json.dump(dict(schema="x369.tinystories-shard.receipt.v1",source_sha=s["sha256"],
             revision=s["revision"],license=s["license"],inventory=report,
+            format=mode,official_split=s.get("official_split"),validation_seed=s.get("validation_seed"),
+            heldout_percent=s.get("heldout_percent"),
             unknown_near_duplicates_excluded=False,donor_pretraining_overlap_unknown=True),f,indent=2)
     return report
 
