@@ -83,7 +83,7 @@ def archive_words(values,hot):
     import sys,zlib
     if sys.byteorder!="little":raise ValueError("little-endian archive")
     x=values.detach().cpu().contiguous()
-    base=decode(hot["code"],hot["exponent"]).cpu().contiguous()
+    base=decode(hot["code"].cpu(),hot["exponent"].cpu()).contiguous()
     if x.shape!=base.shape or x.dtype!=torch.float32:raise ValueError("source archive layout")
     raw=x.numpy().tobytes()
     xor=torch.bitwise_xor(x.view(torch.int32),base.view(torch.int32))
@@ -95,7 +95,7 @@ def archive_words(values,hot):
 def restore_archive(hot,archive):
     import sys,zlib,math
     if sys.byteorder!="little":raise ValueError("little-endian archive")
-    shape=tuple(archive["shape"]);base=decode(hot["code"],hot["exponent"]).cpu().contiguous()
+    shape=tuple(archive["shape"]);base=decode(hot["code"].cpu(),hot["exponent"].cpu()).contiguous()
     if shape!=tuple(base.shape):raise ValueError("archive shape")
     n=4*math.prod(shape);mode=archive["mode"];data=archive["payload"]
     if mode in ("zlib-raw","zlib-xor-planes"):
