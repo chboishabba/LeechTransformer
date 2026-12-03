@@ -35,7 +35,7 @@ class FlyStudent(nn.Module):
     def reset(self,batch=1):
         return self.sensory.weight.new_zeros((batch,self.memory_dim))
 
-    def step(self,obs,state):
+    def step_with_key(self,obs,state):
         if (obs.ndim!=2 or obs.shape!=(state.shape[0],self.sensor_dim)
                 or state.shape!=(obs.shape[0],self.memory_dim)
                 or obs.dtype!=self.sensory.weight.dtype or obs.device!=self.sensory.weight.device
@@ -46,7 +46,11 @@ class FlyStudent(nn.Module):
                               connectome_bias=bias,**self.kw)
         h=h[:,-1];key=torch.cat((h,state),-1)
         z=torch.tanh(self.memory(key))
-        return z,self.motor(key).tanh()
+        return z,self.motor(key).tanh(),h
+
+    def step(self,obs,state):
+        z,a,_=self.step_with_key(obs,state)
+        return z,a
 
     def consequence(self,state,command):
         return self.predict(torch.cat((state,command),-1)).tanh()
