@@ -86,6 +86,34 @@ def evaluate(model,word):
     return dict(command_mae=sum(errors)/len(errors),commands=pred,steps=len(errors),
         live_teacher=False,physical_rollout=False)
 
+
+def warm_student(model,s,base,bank):
+    """Start a new immutable data round from the previous completed student.
+    Reset optimizer and refit geometry on current train bank. Never carry
+    fitted charts or prior donor labels as though they belonged to this round.
+    """
+    if (s.get("warm_student") is None)!=(s.get("warm_manifest") is None):
+        raise ValueError("warm-start identity pair")
+    if s.get("warm_student") is None:return None
+    p=pinned(base,s["warm_manifest"]);old=json.loads(p.read_bytes())
+    fields=("lila","task_prefix","sensor_dim","memory_dim","sensor_names","sensor_scale",
+            "physical_chart_sha","backbone_scope")
+    if old["schema"]!="x369.fly-transfer.v1" or any(old.get(k)!=s.get(k) for k in fields):
+        raise ValueError("same native learner/physical chart")
+    old_bank=load_words(p.parent,old["bank"])
+    families={};layouts={}
+    for e in old_bank+bank:
+        if families.setdefault(e["family"],e["split"])!=e["split"]:
+            raise ValueError("warm round family leakage")
+        if e.get("layout") and layouts.setdefault(e["layout"],e["split"])!=e["split"]:
+            raise ValueError("warm round layout leakage")
+    cp=torch.load(pinned(base,s["warm_student"]),map_location="cpu",weights_only=True,mmap=True)
+    if (cp["schema"]!=SCHEMA or cp["manifest_sha"]!=s["warm_manifest"]["sha256"]
+            or cp["revision"]!=len(old["schedule"])):
+        raise ValueError("completed prior student revision")
+    model.load_state_dict(cp["model"],strict=True)
+    return s["warm_student"]["sha256"]
+
 def main():
     p=argparse.ArgumentParser();p.add_argument("action",choices=("init","train","evaluate"))
     for k in ("manifest","output"):p.add_argument("--"+k,type=Path,required=True)
@@ -109,15 +137,19 @@ def main():
     assisted=s["arm"] not in ("task_only","task_ooda")
     if assisted and not s.get("teacher_revision"):raise ValueError("action teacher authority")
     if geometry and not s.get("geometry_revision",s.get("teacher_revision")):raise ValueError("geometry authority")
-    model=open_student(s,base);ref=model.sensory.weight;rev=0;charts=None;prev=None
+    model=open_student(s,base);ref=model.sensory.weight;rev=0;charts=None;prev=None;warm_sha=None
     if a.previous:
         if digest(a.previous)!=a.previous_sha:raise ValueError("parent bytes")
         prev=torch.load(a.previous,map_location="cpu",weights_only=True)
         if prev["schema"]!=SCHEMA or prev["manifest_sha"]!=a.manifest_sha or not 0<=prev["revision"]<=len(schedule):
             raise ValueError("checkpoint identity")
         model.load_state_dict(prev["model"],strict=True);rev=prev["revision"];charts=prev["charts"]
-    elif weights["geometry_weight"] or weights["relation_weight"]:
-        charts=fit(model,bank,read_keys(base,s,bank),s)
+        warm_sha=prev.get("warm_sha")
+        if warm_sha!=(None if not s.get("warm_student") else s["warm_student"]["sha256"]):
+            raise ValueError("warm lineage")
+    else:
+        warm_sha=warm_student(model,s,base,bank)
+        if geometry:charts=fit(model,bank,read_keys(base,s,bank),s)
     if a.action=="evaluate":
         if rev!=len(schedule) or a.index is None or not 0<=a.index<len(bank) or bank[a.index]["split"] not in ("dev","heldout"):
             raise ValueError("frozen evaluation")
@@ -174,6 +206,6 @@ def main():
                       peak_reserved=torch.cuda.max_memory_reserved(ref.device));rev+=1
     atomic_save(a.output,dict(schema=SCHEMA,manifest_sha=a.manifest_sha,parent_sha=a.previous_sha,revision=rev,
         model=model.state_dict(),optimizer=None if opt is None else opt.state_dict(),charts=charts,
-        result=result,live_teacher_in_student=False,physical_rollout_certified=False))
+        result=result,warm_sha=warm_sha,optimizer_reset_at_round_init=True,live_teacher_in_student=False,physical_rollout_certified=False))
     print(json.dumps(dict(revision=rev,seconds=time.monotonic()-start,output_sha=digest(a.output)),allow_nan=False),flush=True)
 if __name__=="__main__":main()
