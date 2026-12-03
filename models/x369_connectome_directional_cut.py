@@ -33,14 +33,22 @@ def correction_slope(u):
     return (2*u.abs()).clamp_max(1)
 
 @torch.no_grad()
-def box_step(g,z,u,radius,actual_next,alpha):
+def box_step(g,z,u,radius,actual_next,alpha,input_radius=None):
     center,a,p=full_at(g,z,u,alpha)
     q=(g["F"].T@g["C"]).abs()@radius
+    if input_radius is not None:
+        if input_radius.shape!=u.shape or not torch.isfinite(input_radius).all() or bool((input_radius<0).any()):
+            raise ValueError("input uncertainty")
+        q=q+(g["F"].T@g["B"]).abs()@input_radius
     variation=torch.maximum((a+q).tanh()-p,p-(a-q).tanh()).clamp_min(0)
     # Signed multiplication is performed before taking the absolute.
     bound=(1-alpha)*radius+alpha*((g["M"]@g["F"]).abs()@variation)
     if g["D"] is not None:
-        bound=bound+alpha*(g["P"].abs()@(correction_slope(u)*(g["D"].abs()@radius)))
+        # Split the state variation at fixed center input from the
+        # input variation at the perturbed state (tanh is 1-Lipschitz).
+        term=correction_slope(u)*(g["D"].abs()@radius)
+        if input_radius is not None:term=term+input_radius
+        bound=bound+alpha*(g["P"].abs()@term)
     # Local signed defect relative to actual hot execution, includes its
     # observed numerical discrepancy from this FP64 ideal evaluation.
     # FP64 arithmetic and transform rounding still not enclosed.
