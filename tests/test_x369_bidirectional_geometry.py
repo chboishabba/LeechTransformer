@@ -57,3 +57,34 @@ def test_reverse_recipient(train_core):
     assert (model.core.C.values.grad is not None)==train_core
     assert core.M.values.grad is None and model.core is not core
     assert generate(model,ids[:,:1],3).shape==(2,3)
+
+
+def test_reverse_preserves_body_interface_and_replays_old_targets():
+    from models.x369_fly_student import FlyTeacher
+    from models.x369_cns_symbol_recipient import body_retention_loss
+    g=torch.Generator().manual_seed(47)
+    def rnd(*shape):return torch.randn(*shape,generator=g)*.1
+    n=24;k=(n//8)**2
+    core=ReducedConnectome(split_tiles(rnd(n,n),k)[0],split_tiles(rnd(n,n),k)[0],
+        rnd(n,13),rnd(6,n),rnd(4,n),alpha=.6,source_identity="fixture")
+    teacher=FlyTeacher(core,4).eval()
+    recipient=CnsSymbolRecipient.from_body_teacher(teacher,12,train_core=True)
+    source_state=teacher.reset();state=recipient.core.reset()
+    obs=rnd(3,4).tanh();records=[]
+    for i in range(3):
+        x=obs[i:i+1]
+        with torch.no_grad():
+            source_state,command=teacher.step(x,source_state)
+            state,y=recipient.body_step(x,state)
+        torch.testing.assert_close(y,command)
+        records.append(dict(episode_id="body",step=i,split="train",observation=x[0].tolist(),
+            next_observation=obs[min(i+1,2)].tolist(),teacher_revision="prior",
+            teacher_command=command[0].tolist(),terminal=i==2))
+    assert float(body_retention_loss(recipient,records,retention_revision="prior"))<1e-12
+    with torch.no_grad():recipient.core.M.values.add_(.01)
+    loss=body_retention_loss(recipient,records,retention_revision="prior")
+    loss.backward()
+    assert recipient.core.M.values.grad is not None
+    assert recipient.body_input.weight.grad is None and recipient.body_output.weight.grad is None
+    assert teacher.core.M.values.grad is None
+    with pytest.raises(ValueError):body_retention_loss(recipient,records,retention_revision="wrong")
