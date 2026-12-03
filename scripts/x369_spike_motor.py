@@ -132,6 +132,11 @@ class OnlinePopulation:
         self.tick=end
         return self.key
 
+class SpikeRefinementRequired(RuntimeError):
+    def __init__(self,tick,receipt,addresses):
+        super().__init__('unpaid source refinement at tick '+str(tick))
+        self.tick=tick;self.receipt=receipt;self.addresses=addresses
+
 class SpikeMotor:
     def __init__(self,base,s,cp,device,*,equitable=None,defect_cut=None,guard_mv=0.):
         from dashi.analysis.malecns_spike_source import registered_engine
@@ -194,7 +199,7 @@ class SpikeMotor:
                 if self.defect_cut:
                     self.max_voltage_radius=max(self.max_voltage_radius,receipt["max_voltage_radius"])
                     self.max_synaptic_radius=max(self.max_synaptic_radius,receipt["max_synaptic_radius"])
-                if nxt is None:raise RuntimeError("unpaid source refinement at tick "+str(self.state["tick"]))
+                if nxt is None:raise SpikeRefinementRequired(self.state["tick"],receipt,j.cpu().tolist())
                 self.state=nxt;work=receipt["edge_actions"]
             self.work+=work
             n+=len(j)
