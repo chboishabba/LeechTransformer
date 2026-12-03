@@ -90,14 +90,80 @@ def create_train_only_development(dataset:Path, output:Path, *,
     return receipt
 
 
+
+def register_legacy_tinystories(dataset,split_dir,output,*,provenance_sha256,split_sha256):
+    """Reopen an EXISTING train-only split of original real TinyStories.
+    No resampling, new heldout, tokenizer replacement or donor-independence
+    claim. The original evaluated heldout is never opened.
+    """
+    dataset=Path(dataset).resolve(strict=True);split_dir=Path(split_dir).resolve(strict=True)
+    mp=dataset/"provenance.json";rp=split_dir/"train_only_dev_provenance.json"
+    if _sha_file(mp)!=provenance_sha256 or _sha_file(rp)!=split_sha256:
+        raise ValueError("pinned original receipts required")
+    m=json.loads(mp.read_bytes());r=json.loads(rp.read_bytes())
+    if (m.get("source",{}).get("dataset")!="roneneldan/TinyStories"
+        or m.get("source",{}).get("train_split")!="train"
+        or m.get("source",{}).get("heldout_split")!="validation"
+        or m.get("not_random_token_smoke") is not True or m.get("real_dataset_samples") is not True
+        or "duplicate text SHA256" not in m.get("record_separation","")
+        or r.get("scope")!="training-only development split, NOT final heldout"
+        or r.get("origin_provenance_sha256")!=provenance_sha256
+        or r.get("not_final_model_quality_evidence") is not True):
+        raise ValueError("actual original TinyStories train-only source")
+    vocab=m["tokenizer_vocab"];tok=m["tokenizer_sha256"];length=m["length"]
+    if type(vocab)is not int or vocab<2 or type(length)is not int or length<2 or len(tok)!=64:
+        raise ValueError("original tokenizer and word shape")
+    src=dataset/"train_ids.npy";x=np.load(src,mmap_mode="r",allow_pickle=False)
+    h=_sha_bytes(x.tobytes());audit=m["split_audit"]["train"]
+    if (x.dtype!=np.int64 or x.shape!=(audit["rows"],length) or h!=audit["window_array_sha256"]
+        or h!=r["origin_train_array_sha256"] or _sha_file(src)!=r["origin_train_file_sha256"]
+        or len(x)!=r["original_train_rows"] or x.min()<0 or x.max()>=vocab):
+        raise ValueError("original source train words")
+    indices=[];arrays={}
+    for side,name,key in (("train","train_only_fit.npy","fit"),("development","train_only_development.npy","development")):
+        p=split_dir/name;y=np.load(p,mmap_mode="r",allow_pickle=False);j=np.asarray(r[key+"_indices"])
+        if (j.ndim!=1 or not np.issubdtype(j.dtype,np.integer) or len(j)==0
+            or len(j)!=r[key+"_rows"] or np.any((j<0)|(j>=len(x))) or len(np.unique(j))!=len(j)
+            or y.dtype!=np.int64 or y.shape!=(len(j),length)
+            or _sha_file(p)!=r[key+"_file_sha256"] or _sha_bytes(y.tobytes())!=r[key+"_array_sha256"]
+            or not np.array_equal(y,x[j])):
+            raise ValueError("existing split indices and bytes")
+        arrays[side]=y;indices.extend(j.tolist())
+    if sorted(indices)!=list(range(len(x))):
+        raise ValueError("complete disjoint original training partition")
+    if {w.tobytes() for w in arrays["train"]}&{w.tobytes() for w in arrays["development"]}:
+        raise ValueError("exact window collision")
+    output=Path(output);output.mkdir(mode=0o700,parents=True,exist_ok=False)
+    report=dict(schema="x369.legacy-tinystories-windows.v1",tokenizer_sha256=tok,vocab=vocab,length=length,
+        counts={k:len(v) for k,v in arrays.items()},array_sha256={},
+        original_provenance_sha256=provenance_sha256,original_split_sha256=split_sha256,
+        original_train_file_sha256=r["origin_train_file_sha256"],
+        exact_train_development_window_isolation=True,known_lineage_isolation=False,
+        original_document_identity_inherited_only=True,prior_development_exposure_unknown=True,
+        donor_pretraining_overlap_unknown=True,heldout_opened=False,release_admitted=False)
+    for side,y in arrays.items():
+        p=output/(side+"_ids.npy")
+        with p.open("xb") as f:np.save(f,y,allow_pickle=False)
+        report["array_sha256"][side]=_sha_file(p)
+    with (output/"provenance.json").open("x") as f:json.dump(report,f,sort_keys=True,indent=2)
+    return report
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--dataset",type=Path,required=True,
                         help="saved real token-preparation directory")
     parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--register-existing-split",type=Path)
+    parser.add_argument("--provenance-sha256");parser.add_argument("--split-sha256")
     parser.add_argument("--seed",type=int,default=41)
     parser.add_argument("--development-fraction",type=float,default=.2)
     args=parser.parse_args()
+    if args.register_existing_split is not None:
+        report=register_legacy_tinystories(args.dataset,args.register_existing_split,args.output,
+            provenance_sha256=args.provenance_sha256,split_sha256=args.split_sha256)
+        print(json.dumps(report,indent=2));return
+    if args.provenance_sha256 is not None or args.split_sha256 is not None:
+        raise ValueError("receipt hashes require existing split")
     report=create_train_only_development(
         args.dataset,args.output,seed=args.seed,
         development_fraction=args.development_fraction)
