@@ -7,7 +7,7 @@ import torch
 from scripts.x369_plato_local import digest,atomic_save
 from scripts.train_lila_dense_gpu_smoke import assert_gpu
 from models.x369_reduced_connectome import split_tiles
-from models.x369_dyadic_e8_tiles import encode,decode,reopen,payload
+from models.x369_dyadic_e8_tiles import encode,decode,reopen,payload,archive_words,restore_archive
 
 
 def main():
@@ -36,11 +36,15 @@ def main():
             if not torch.equal(reopen(packed,residual).view(torch.int32),original.contiguous().view(torch.int32)):
                 raise ValueError("dyadic word reconstruction")
             h["values"]=decode(packed["code"],packed["exponent"])
-            quantization[k]=dict(hot_payload=payload(packed),cold_payload=payload(residual),
+            exact_archive=archive_words(original,packed)
+            if not torch.equal(restore_archive(packed,exact_archive).view(torch.int32),original.cpu().contiguous().view(torch.int32)):
+                raise ValueError("exact archive reconstruction")
+            quantization[k]=dict(hot_payload=payload(packed),cold_payload=len(exact_archive["payload"]),
+                cold_mode=exact_archive["mode"],sparse_xor_payload=payload(residual),
                 original_payload=original.numel()*original.element_size(),
                 error_frobenius=float((h["values"].double()-original.double()).norm()))
             archive[k]=dict(ids=h["ids"].cpu(),packed={key:v.cpu() for key,v in packed.items()},
-                residual={key:v.cpu() for key,v in residual.items()})
+                exact_archive=exact_archive)
         hot[k]={key:val.cpu() if isinstance(val,torch.Tensor) else val for key,val in h.items()}
         cold[k]={key:val.cpu() if isinstance(val,torch.Tensor) else val for key,val in r.items()}
     if a.dyadic_archive:
