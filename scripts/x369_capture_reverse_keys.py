@@ -11,7 +11,7 @@ from scripts.x369_plato_local import pinned,digest,atomic_save,open_source,progr
 from scripts.x369_p0_active import mode_contract
 
 def read_bank(path,vocab_size,max_symbols):
-    bank=json.loads(path.read_bytes());ids=set();families={};words=set()
+    bank=json.loads(path.read_bytes());ids=set();families={};words=set();prompts=set()
     if not isinstance(bank,list) or not bank or type(max_symbols)is not int or max_symbols<2:
         raise ValueError("registered finite word bank")
     for r in bank:
@@ -24,8 +24,8 @@ def read_bank(path,vocab_size,max_symbols):
                 or any(type(i)is not int or not 0<=i<vocab_size for i in word)):
             raise ValueError("bounded symbol word")
         k=(tuple(r["prefix"]),tuple(r["answer"]))
-        if k in words:raise ValueError("duplicate semantic word")
-        words.add(k)
+        if k in words or k[0] in prompts:raise ValueError("duplicate or conflicting symbolic prompt")
+        words.add(k);prompts.add(k[0])
     return bank
 
 def tensors(row,device):
@@ -64,6 +64,12 @@ def main():
     model,*_=open_source(s["lila"],base);model.eval()
     if any(type(i)is not int or not 0<=i<model.cfg.vocab_size for m in mapping for i in m):
         raise ValueError("source tokenizer range")
+    # Different symbol prompts must not collapse to identical LILA input.
+    expanded=set()
+    for r in bank:
+        key=tuple(i for sym in r["prefix"] for i in mapping[sym])
+        if key in expanded:raise ValueError("tokenized causal prompt collision")
+        expanded.add(key)
     kw=mode_contract(model,s["lila"]["mode"])["forward_kwargs"]
     started=time.monotonic();rows=[]
     for r in bank[a.start:a.stop]:
