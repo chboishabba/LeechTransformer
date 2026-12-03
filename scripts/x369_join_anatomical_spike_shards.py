@@ -20,8 +20,17 @@ def export(base,s):
     if graph["schema"]!="malecns.spike-csr.v1" or graph["ids"]!=order:
         raise ValueError("same anatomical neuron order")
     n=len(order);del graph
+    receipt=json.loads(pinned(base,s["population_receipt"]).read_bytes())
+    if (receipt["schema"]!="malecns.spike-population.receipt.v1"
+            or receipt["graph_sha"]!=model["graph"]["sha256"]
+            or receipt["order_sha"]!=s["neuron_order"]["sha256"]
+            or receipt["population_sha"]!=s["population"]["sha256"]):
+        raise ValueError("same graph and annotation population receipt")
     pop=torch.load(pinned(base,s["population"]),map_location="cpu",weights_only=True)
     if pop.dtype!=torch.long or pop.shape!=(n,):raise ValueError("population support")
+    if not all(s.get(k) for k in ("port_revision","clock_revision")):raise ValueError("clock and port identity")
+    if model.get("port_revision")!=s["port_revision"] or model.get("clock_revision")!=s["clock_revision"]:
+        raise ValueError("same model clock and port revision")
     bank=json.loads(pinned(mp.parent,run["word"]).read_bytes())
     ep=[e for e in bank if e["id"]==run["episode_id"]]
     if len(ep)!=1:raise ValueError("unique episode")
@@ -52,6 +61,7 @@ def export(base,s):
         cns_revision=run["model"]["sha256"],port_revision=s["port_revision"],
         clock_revision=s["clock_revision"],tick_seconds=dt,start=0,
         population_sha=s["population"]["sha256"],neuron_order_sha=s["neuron_order"]["sha256"],
+        population_receipt_sha=s["population_receipt"]["sha256"],
         event_provenance="MaleCNS anatomical discrete exponential-synapse LIF comparator; not measured or trained E8CNS",
         source_run_sha=s["run_manifest"]["sha256"],source_last_shard_sha=parent,
         ticks=torch.cat(ts),neurons=torch.cat(ns),edge_actions=work,
