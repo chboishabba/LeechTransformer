@@ -101,13 +101,8 @@ def collect(model,maze,*,max_steps,carry=True,greedy=False,seed=0):
     # Evaluator invoked after all action selection; not a policy feature.
     return records,arena.score()
 
-def train_episode(model,optimizer,maze,*,max_steps,arm,seed,carry=True,
-                  gamma=.98,process_weight=.25,truncation=4,grad_clip=1.):
-    if maze.split!="train" or arm not in ARMS:raise ValueError("train-only policy")
-    if not (0<gamma<=1 and 0<=process_weight<math.inf and 0<grad_clip<math.inf
-            and type(truncation)is int and truncation>=1):
-        raise ValueError("learning policy")
-    records,score=collect(model,maze,max_steps=max_steps,carry=carry,seed=seed)
+def episode_targets(records,arm,seed,gamma):
+    if not records or arm not in ARMS or not 0<gamma<=1:raise ValueError("fixed learning word")
     # Baseline uses observed step/collision rewards plus terminal outcome.
     # Answer-only uses terminal goal feedback; full/shuffled use same baseline
     # rewards and equal-weight action-conditioned sensory prediction targets.
@@ -121,6 +116,16 @@ def train_episode(model,optimizer,maze,*,max_steps,arm,seed,carry=True,
     # Nontrivial deterministic cyclic correspondence control when possible.
     if arm=="shuffled_feedback" and len(targets)>1:
         shift=1+seed%(len(targets)-1);targets=targets[shift:]+targets[:shift]
+    return returns,targets
+
+def train_episode(model,optimizer,maze,*,max_steps,arm,seed,carry=True,
+                  gamma=.98,process_weight=.25,truncation=4,grad_clip=1.):
+    if maze.split!="train" or arm not in ARMS:raise ValueError("train-only policy")
+    if not (0<gamma<=1 and 0<=process_weight<math.inf and 0<grad_clip<math.inf
+            and type(truncation)is int and truncation>=1):
+        raise ValueError("learning policy")
+    records,score=collect(model,maze,max_steps=max_steps,carry=carry,seed=seed)
+    returns,targets=episode_targets(records,arm,seed,gamma)
     params=[p for p in model.parameters() if p.requires_grad]
     registered=[p for group in optimizer.param_groups for p in group["params"]]
     if not params or len(registered)!=len(params) or {id(p) for p in registered}!={id(p) for p in params}:
