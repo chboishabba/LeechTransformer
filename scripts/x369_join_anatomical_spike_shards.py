@@ -15,6 +15,8 @@ def export(base,s):
     if run["schema"]!="malecns.timed-spike-run.v1":raise ValueError("source run schema")
     model_path=pinned(mp.parent,run["model"]);model=json.loads(model_path.read_bytes())
     if model["schema"]!="malecns.spike-model.v1":raise ValueError("source model schema")
+    if "conductance_shadow" in model and "conductance_reference" in model:raise ValueError("one physical lane")
+    mode="shadow" if "conductance_shadow" in model else "reference" if "conductance_reference" in model else "current"
     graph=torch.load(pinned(model_path.parent,model["graph"]),map_location="cpu",weights_only=True,mmap=True)
     order=json.loads(pinned(base,s["neuron_order"]).read_bytes())
     if graph["schema"]!="malecns.spike-csr.v1" or graph["ids"]!=order:
@@ -43,7 +45,8 @@ def export(base,s):
                 or q["model_sha"]!=run["model"]["sha256"] or q["word_sha"]!=run["word"]["sha256"]
                 or q["episode_id"]!=run["episode_id"] or q["parent_sha"]!=parent
                 or q["begin"]!=end or not end<q["end"]<=final or q["final"]!=final
-                or q["node_count"]!=n or q["signal_kind"]!="simulated_spikes"):
+                or q["node_count"]!=n or q["signal_kind"]!="simulated_spikes"
+                or q.get("physical_model","current")!=mode or q.get("refinement_required") is not None):
             raise ValueError("complete causal chain")
         t,j=q["ticks"],q["neurons"]
         if (t.ndim!=1 or j.shape!=t.shape or t.dtype!=torch.long or j.dtype!=torch.long
@@ -62,7 +65,8 @@ def export(base,s):
         clock_revision=s["clock_revision"],tick_seconds=dt,start=0,
         population_sha=s["population"]["sha256"],neuron_order_sha=s["neuron_order"]["sha256"],
         population_receipt_sha=s["population_receipt"]["sha256"],
-        event_provenance="MaleCNS anatomical discrete exponential-synapse LIF comparator; not measured or trained E8CNS",
+        event_provenance="MaleCNS anatomical discrete exponential-synapse comparator; physical model="+mode+"; not measured or trained E8CNS",
+        physical_model=mode,floating_point_certified=False,
         source_run_sha=s["run_manifest"]["sha256"],source_last_shard_sha=parent,
         ticks=torch.cat(ts),neurons=torch.cat(ns),edge_actions=work,
         biological_event_identity_certified=False)
