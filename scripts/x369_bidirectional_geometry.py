@@ -56,6 +56,9 @@ def audit(bank,rank,*,device="cuda",evaluate="dev",ridge=1e-4):
     rev=validate(bank)
     if evaluate not in ("dev","heldout") or not 0<ridge<float("inf"):raise ValueError("frozen evaluation policy")
     tr=rows(bank,"train",device);ev=rows(bank,evaluate,device)
+    spectra={k:torch.linalg.svdvals(tr[k]-tr[k].mean(0)) for k in ("cns","lila")}
+    if type(rank)is not int or rank<1 or any(rank>v.numel() or not bool(v[rank-1]>v[0]*1e-10) for v in spectra.values()):
+        raise ValueError("uninhabited common rank")
     c,l=fit_charts(tr["cns"],tr["lila"],rank)
     cl=fit_plato_key(tr["cns"],tr["lila"])
     lc=fit_plato_key(tr["lila"],tr["cns"])
@@ -70,7 +73,10 @@ def audit(bank,rank,*,device="cuda",evaluate="dev",ridge=1e-4):
         reverse_null=normalized_error(reverse_null(ev["lila"]),ev["cns"]),
         cns_independent_roundtrip=normalized_error(lc(cl(ev["cns"])),ev["cns"]),
         lila_independent_roundtrip=normalized_error(cl(lc(ev["lila"])),ev["lila"]),
-        centered_gram_alignment=centered_gram_alignment(ev["cns"],ev["lila"]))
+        centered_gram_alignment=centered_gram_alignment(ev["cns"],ev["lila"]),
+        common_coordinate_ratio={k:rank/tr[k].shape[1] for k in spectra},
+        train_singular_values={k:v.cpu().tolist() for k,v in spectra.items()},
+        train_boundary_gap={k:float(v[rank-1]-v[rank]) if rank<v.numel() else None for k,v in spectra.items()})
     for name,chart in (("cns",c),("lila",l)):
         z,res=split(chart,ev[name]);result[name+"_residual"]=normalized_error(res,ev[name]-chart.mean)
     # Independently fitted local transition/readout probes in the common
