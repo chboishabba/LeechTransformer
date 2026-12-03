@@ -54,11 +54,27 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
         p=(a.spec.resolve().parent/s["paired_training"]["path"]).resolve(strict=True)
         require(sha(p)==s["paired_training"]["sha256"],"paired corpus bytes")
         new["paired_training"]=dict(s["paired_training"],path=str(p))
+    corpus=None
+    if getattr(a,"corpus",None) is not None:
+        require(not any(k in s for k in ("paired_training","plato_keys","moment_retrieval")),"re-register corpus-bound teacher/retrieval assets separately")
+        root=a.corpus.resolve(strict=True);pr=root/"provenance.json"
+        require(sha(pr)==a.corpus_sha256,"packed corpus receipt identity")
+        m=strict_json(pr.read_bytes())
+        require(m["schema"]=="x369.local-token-windows.v1" and m["tokenizer_sha256"]==s["tokenizer"]["sha256"] and m["known_lineage_isolation"] is True,"same tokenizer and admitted corpus")
+        for k,split in (("train_ids","train"),("dev_ids","development")):
+            p=root/(split+"_ids.npy");h=m["array_sha256"][split]
+            require(sha(p)==h,"packed corpus bytes")
+            x=np.load(p,mmap_mode="r",allow_pickle=False)
+            require(x.dtype==np.int64 and x.shape==(m["counts"][split],m["length"]) and len(x)>0,"packed corpus shape")
+            new[k]=dict(path=str(p),sha256=h)
+        require(new["train_ids"]["sha256"]!=new["dev_ids"]["sha256"],"distinct train/dev")
+        corpus=dict(provenance_sha256=a.corpus_sha256,counts=m["counts"],length=m["length"],heldout_opened=False)
+    else:require(getattr(a,"corpus_sha256",None) is None,"corpus receipt without corpus")
     a.output.mkdir(mode=0o700,parents=True,exist_ok=False)
     exclusive_json(a.output/"spec.json",new)
     exclusive_json(a.output/"lineage.json",dict(old_spec_sha256=sha(a.spec),
         old_source_head=s["source_head"],new_source_head=a.source_head,
-        warm_asset_sha256=s["teacher"]["sha256"],old_run_changed=False,
+        warm_asset_sha256=s["teacher"]["sha256"],old_run_changed=False,corpus=corpus,
         optimizer_reset=True,release_admitted=False))
     print(json.dumps(dict(spec=str(a.output/"spec.json"),source=a.source_head)))
 
@@ -296,6 +312,7 @@ def main():
     for k in ("spec","old-checkout","output"):z.add_argument("--"+k,type=Path,required=True)
     z.add_argument("--source-head",required=True);z.add_argument("--steps",type=int,default=20)
     z.add_argument("--chunk-steps",type=int,default=1)
+    z.add_argument("--corpus",type=Path);z.add_argument("--corpus-sha256")
     z.add_argument("--route-metric",choices=("source_euclidean","fisher384","fisher_hyperfabric"))
     z.add_argument("--hyperfabric-residual",choices=("pair","e8"))
     z.add_argument("--stream-training-window",type=int)
