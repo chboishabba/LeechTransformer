@@ -36,9 +36,7 @@ def trace_rows(model,layer,records,returns,*,carry,rho=.9,clip=5.,deadline=None)
     visits=0;signal=0.
     def observe(_m,args,out):
         nonlocal visits
-        x=args[0].reshape(layer.k,8,-1)[layer.ids%layer.k]
-        y=out.reshape(layer.k,8,-1)[layer.ids//layer.k]
-        local=torch.bmm(y,x.transpose(1,2))/x.shape[-1]
+        local=layer.local_activity(args[0],out)
         trace.mul_(rho).add_(local).clamp_(-clip,clip)
         credit.add_(trace,alpha=signal);visits+=1
     hook=layer.register_forward_hook(observe)
