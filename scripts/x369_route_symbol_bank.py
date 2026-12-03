@@ -56,5 +56,5 @@ def main():
     publish(a.bank,bank);publish(a.vocabulary,dict(symbols=SYMBOLS,lila_token_ids=mapping,
         tokenizer_sha=a.tokenizer_sha,semantics="explicit concatenated token words; integer displacement and inverse route"))
     print(json.dumps(dict(rows=len(bank),train=sum(r["split"]=="train" for r in bank),
-        dev=sum(r["split"]=="dev" for r in bank),heldout=sum(r["split"]=="heldout" for r in bank)),flush=True)
+        dev=sum(r["split"]=="dev" for r in bank),heldout=sum(r["split"]=="heldout" for r in bank))),flush=True)
 if __name__=="__main__":main()
