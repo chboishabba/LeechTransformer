@@ -74,7 +74,7 @@ def ladder(a,s,base):
         floating_point_certified=False,physical_competence_certified=False))
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("arm",choices=("full","equitable","cut","compare","ladder"))
+    p=argparse.ArgumentParser();p.add_argument("arm",choices=("full","equitable","cut","adaptive","compare","ladder"))
     for k in ("manifest","output"):p.add_argument("--"+k,type=Path,required=True)
     p.add_argument("--manifest-sha",required=True);p.add_argument("--soft-seconds",type=float,default=75.)
     p.add_argument("--full",type=Path);p.add_argument("--full-sha")
@@ -126,13 +126,16 @@ def main():
                 or any(not math.isfinite(x) or abs(x)>1 for x in v["observation"])
                 or (i and (r[i-1]["terminal"] or r[i-1]["next_tick"]!=v["tick"] or r[i-1]["next_observation"]!=v["observation"]))
                 for i,v in enumerate(r))):raise ValueError("same causal physical chart")
-    eq=None;cut=None
+    eq=None;cut=None;adaptive=[]
     if a.arm=="equitable":eq=dict(path=str(pinned(base,s["equitable"])),sha256=s["equitable"]["sha256"])
-    if a.arm=="cut":
+    if a.arm in ("cut","adaptive"):
         if not 0<=a.cut_index<len(s["cuts"]):raise ValueError("registered cut index")
         ref=s["cuts"][a.cut_index];cut=dict(path=str(pinned(base,ref)),sha256=ref["sha256"])
+    if a.arm=="adaptive":
+        adaptive=[dict(path=str(pinned(base,r)),sha256=r["sha256"]) for r in s["cuts"][a.cut_index+1:]]
+        if not adaptive:raise ValueError("registered nested cut ladder")
     assert_gpu();torch.cuda.reset_peak_memory_stats()
-    motor=SpikeMotor(mp.parent,m,cp,"cuda:0",equitable=eq,defect_cut=cut,guard_mv=s.get("guard_mv",0.))
+    motor=SpikeMotor(mp.parent,m,cp,"cuda:0",equitable=eq,defect_cut=cut,guard_mv=s.get("guard_mv",0.),adaptive_cuts=adaptive,history_bytes=s.get("history_bytes",64*1024*1024))
     ticks=[];keys=[];commands=[];refusal=None
     for i,v in enumerate(r):
         if time.monotonic()-started>=a.soft_seconds:raise TimeoutError("unpaid complete replay")
@@ -148,7 +151,8 @@ def main():
     torch.cuda.synchronize()
     result=dict(schema="x369.spike-equitable-arm.v1",manifest_sha=a.manifest_sha,arm=a.arm,
         episode_id=ep["id"],ticks=ticks,keys=keys,commands=commands,complete=refusal is None,refinement_required=refusal,cut_index=a.cut_index if a.arm=="cut" else None,
-        quotient_sha=motor.quotient_sha,nodes=motor.e.n,edges=len(motor.e.w),edge_actions=motor.work,
+        quotient_sha=motor.quotient_sha,initial_cut_sha=cut["sha256"] if cut is not None else None,
+        local_promotions=motor.promotions,history_bytes=motor.history.bytes if motor.history is not None else 0,nodes=motor.e.n,edges=len(motor.e.w),edge_actions=motor.work,
         defect_edges=len(motor.shadow.defect.w) if motor.defect_cut else 0,
         max_voltage_radius=motor.max_voltage_radius,max_synaptic_radius=motor.max_synaptic_radius,
         dtype=str(motor.e.w.dtype),seconds=time.monotonic()-started,
