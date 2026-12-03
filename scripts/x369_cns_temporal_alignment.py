@@ -8,13 +8,14 @@ import math
 import torch
 
 @torch.no_grad()
-def population_interval(trace,tau,group,age,elapsed):
+def population_interval(trace,tau,group,age,elapsed,multiplicity=None):
     """One strict-past interval. Shared offline/online accumulation.
     group excludes -1; age in seconds, strictly positive.
     """
     trace.mul_(torch.exp(-elapsed/tau))
-    count=trace.new_zeros(trace.shape[1]).index_add_(0,group,torch.ones_like(age))
-    trace.index_add_(1,group,torch.exp(-age[None,:]/tau))
+    mass=torch.ones_like(age) if multiplicity is None else multiplicity.to(age)
+    count=trace.new_zeros(trace.shape[1]).index_add_(0,group,mass)
+    trace.index_add_(1,group,torch.exp(-age[None,:]/tau)*mass[None,:])
     return torch.cat((count,trace.flatten()))
 
 @torch.no_grad()
