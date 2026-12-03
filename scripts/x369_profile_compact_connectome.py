@@ -11,6 +11,7 @@ from scripts.train_lila_dense_gpu_smoke import assert_gpu
 from models.x369_reduced_connectome import ReducedConnectome
 from models.x369_packed_e8_action import PackedE8Action
 from models.x369_dyadic_e8_tiles import decode
+from models.x369_shared_tile_action import expand
 
 def load(path,sha):
     if digest(path)!=sha:raise ValueError("pinned packet")
@@ -47,7 +48,16 @@ def main():
         for u in drives:
             z,y=core.sensor_step(z,u);outputs.append(y)
         return z,torch.stack(outputs),core.read_state(z)
+    # The comparison uses expanded literal tiles only offline. Do not
+    # count their transient creation as resident shared execution.
+    from models.x369_reduced_connectome import E8TileAction
+    for k in ("M","C"):
+        setattr(core,k,E8TileAction(expand(tiles[k])).eval())
     reference=tuple(v.cpu() for v in run())
+    for k in ("M","C"):
+        from models.x369_shared_tile_action import SharedTileAction
+        t=tiles[k]
+        setattr(core,k,(SharedTileAction(t) if t.get("layout")=="exact_dictionary_v1" else E8TileAction(t)).eval())
     if a.mode=="packed":
         if not a.archive or a.archive_sha!=h.get("dyadic_archive_sha"):
             raise ValueError("packed archive identity")
@@ -57,11 +67,12 @@ def main():
         for k in ("M","C"):
             a0=archive["tiles"][k];v=a0["packed"]
             code,e=v["code"].to(dev),v["exponent"].to(dev)
-            if not torch.equal(a0["ids"],h["tiles"][k]["ids"]) or not torch.equal(decode(code,e).view(torch.int32),tiles[k]["values"].contiguous().view(torch.int32)):
+            literal=expand(tiles[k])
+            if not torch.equal(a0["ids"],literal["ids"].cpu()) or not torch.equal(decode(code,e).view(torch.int32),literal["values"].contiguous().view(torch.int32)):
                 raise ValueError("packed code does not reproduce the admitted hot weights")
             setattr(core,k,PackedE8Action(a0["ids"].to(dev),code,e,tiles[k]["rank"],a.chunk).eval())
-        del archive,a0,v,code,e
-    del tiles,h
+        del archive,a0,v,code,e,literal
+    del tiles,h,t
     sync();init_peak=torch.cuda.max_memory_allocated(dev) if gpu else None
     if gpu:torch.cuda.reset_peak_memory_stats(dev)
     run();sync();times=[];errors=[]
