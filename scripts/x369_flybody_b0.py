@@ -71,6 +71,16 @@ def build(seed,substeps,cue,scale,*,maze=None,cell_mm=8.,range_mm=12.,wall_heigh
             local=sense(p[thorax,:2],heading(q),walls,goal,range_mm)
         return np.concatenate((local,np.tanh(distances/scale))).astype(np.float32)
     body=FlyGymBody(sim,fly.name,ctl,observe,substeps=substeps)
+    if maze is not None:
+        model=sim.mj_model
+        wall_ids={i for i in range(model.ngeom) if (mujoco.mj_id2name(model,mujoco.mjtObj.mjOBJ_GEOM,i) or '').split('/')[-1].startswith('maze_wall_')}
+        if len(wall_ids)!=len(walls):raise ValueError('compiled physical wall identity')
+        # The ground-contact owner creates explicit pairs with selected fly geoms.
+        paired=set()
+        for a,b in zip(model.pair_geom1,model.pair_geom2):
+            if (int(a) in wall_ids)!=(int(b) in wall_ids):paired.add(int(a) if int(a) in wall_ids else int(b))
+        if paired!=wall_ids:raise ValueError('unpaid physical wall contact pairs')
+        body.wall_ids=frozenset(wall_ids)
     def evaluator():return pos(sim,fly.name)[thorax].copy()
     if maze is None:prefix=["cue_left","cue_right"]
     else:
