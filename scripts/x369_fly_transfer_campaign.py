@@ -100,13 +100,22 @@ def warm_student(model,s,base,bank):
             "physical_chart_sha","backbone_scope")
     if old["schema"]!="x369.fly-transfer.v1" or any(old.get(k)!=s.get(k) for k in fields):
         raise ValueError("same native learner/physical chart")
-    old_bank=load_words(p.parent,old["bank"])
     families={};layouts={}
-    for e in old_bank+bank:
-        if families.setdefault(e["family"],e["split"])!=e["split"]:
-            raise ValueError("warm round family leakage")
-        if e.get("layout") and layouts.setdefault(e["layout"],e["split"])!=e["split"]:
-            raise ValueError("warm round layout leakage")
+    def admit(words):
+        for e in words:
+            if families.setdefault(e["family"],e["split"])!=e["split"]:
+                raise ValueError("warm round family leakage")
+            if e.get("layout") and layouts.setdefault(e["layout"],e["split"])!=e["split"]:
+                raise ValueError("warm round layout leakage")
+    admit(bank);ancestor=old;ap=p;seen=set()
+    while True:
+        h=digest(ap)
+        if h in seen or len(seen)>=128:raise ValueError("bounded acyclic warm lineage")
+        seen.add(h);admit(load_words(ap.parent,ancestor["bank"]))
+        if not ancestor.get("warm_manifest"):break
+        ap=pinned(ap.parent,ancestor["warm_manifest"]);ancestor=json.loads(ap.read_bytes())
+        if ancestor["schema"]!="x369.fly-transfer.v1" or any(ancestor.get(k)!=s.get(k) for k in fields):
+            raise ValueError("same ancestral native learner")
     cp=torch.load(pinned(base,s["warm_student"]),map_location="cpu",weights_only=True,mmap=True)
     if (cp["schema"]!=SCHEMA or cp["manifest_sha"]!=s["warm_manifest"]["sha256"]
             or cp["revision"]!=len(old["schedule"])):
