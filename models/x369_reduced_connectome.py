@@ -59,10 +59,16 @@ class E8TileAction(nn.Module):
         self.rank=r;self.k=r//8
         self.register_buffer("ids",ids.clone())
         self.values=nn.Parameter(v.detach().clone())
+        # Full tile cover is cheaper as one native dense GEMM than
+        # gather, batched GEMM and scatter. This uses the same parameter
+        # coordinates (and gradients), not a second trainable matrix.
+        self.full_cover=bool(ids.numel()==self.k*self.k and torch.equal(ids,torch.arange(ids.numel(),device=ids.device)))
 
     def forward(self,x):
         if x.ndim!=2 or x.shape[0]!=self.rank or x.dtype!=self.values.dtype or x.device!=self.values.device:
             raise ValueError("wave state")
+        if self.full_cover:
+            return self.values.reshape(self.k,self.k,8,8).transpose(1,2).reshape(self.rank,self.rank)@x
         z=x.reshape(self.k,8,-1)
         # Indexed native 8x8 action; off-diagonal and signed values retained.
         a=torch.bmm(self.values,z[self.ids%self.k])
@@ -81,7 +87,7 @@ class ReducedConnectome(nn.Module):
     Explicit state is carried across actions. B,R,H are the compiled
     sensor, motor and readback port operators.
     """
-    def __init__(self,m,c,b,r,h,*,alpha,source_identity):
+    def __init__(self,m,c,b,r,h,*,alpha,source_identity,D=None,P=None):
         super().__init__()
         if not 0<alpha<=1 or not source_identity:raise ValueError("source dynamics")
         self.M=E8TileAction(m);self.C=E8TileAction(c)
@@ -96,6 +102,13 @@ class ReducedConnectome(nn.Module):
         self.register_buffer("B",to_wave(b.T).T.contiguous())
         self.register_buffer("ports",to_wave(r))
         self.register_buffer("H",to_wave(h))
+        if (D is None)!=(P is None):raise ValueError("paired sensory correction")
+        if D is not None:
+            if (D.shape!=(b.shape[1],n) or P.shape!=(n,b.shape[1]) or
+                    any(t.dtype!=ref.dtype or t.device!=ref.device or not torch.isfinite(t).all() for t in (D,P))
+                    or bool(torch.count_nonzero(b))):raise ValueError("exact sparse sensory increment carrier")
+        self.register_buffer("D",None if D is None else to_wave(D))
+        self.register_buffer("P",None if P is None else to_wave(P.T).T.contiguous())
 
     def reset(self,batch=1):
         if type(batch)is not int or batch<1:raise ValueError("batch")
@@ -110,7 +123,11 @@ class ReducedConnectome(nn.Module):
         a=self.C(state)+self.B@sensor
         # tanh in original sample coordinates, never componentwise on modes.
         phi=to_wave(torch.tanh(from_wave(a.T))).T
-        z=(1-self.alpha)*state+self.alpha*self.M(phi)
+        successor=self.M(phi)
+        if self.D is not None:
+            a0=self.D@state
+            successor=successor+self.P@(torch.tanh(a0+sensor)-torch.tanh(a0))
+        z=(1-self.alpha)*state+self.alpha*successor
         return z,self.ports@z
 
     def get_extra_state(self):
@@ -120,4 +137,4 @@ class ReducedConnectome(nn.Module):
         if state!=self.get_extra_state():raise ValueError("source chart mismatch")
 
     def resident_bytes(self):
-        return self.M.bytes()+self.C.bytes()+sum(t.numel()*t.element_size() for t in (self.B,self.ports,self.H))
+        return self.M.bytes()+self.C.bytes()+sum(t.numel()*t.element_size() for t in (self.B,self.ports,self.H,self.D,self.P) if t is not None)
