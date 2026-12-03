@@ -141,16 +141,36 @@ def invoke(a,arm,action,*extra):
         "--objective",objective,"--method",method,"--prefix",str(a.prefix),
         "--rounds",str(a.rounds),"--sigma",str(a.sigma),"--eval-rows",str(a.eval_rows),
         "--workers",str(a.workers),*extra]
-    tic=time.perf_counter()
-    print(json.dumps(dict(status="child_start",arm=arm,action=action,args=list(extra),timeout_seconds=a.timeout)),flush=True)
-    subprocess.run(cmd,cwd=ROOT,check=True,timeout=a.timeout)
-    print(json.dumps(dict(status="child_complete",arm=arm,action=action,args=list(extra),elapsed_seconds=time.perf_counter()-tic)),flush=True)
+    # Sidecar instrumentation does not change checkpoint or optimizer identity.
+    root=a.output/"runtime";root.mkdir(exist_ok=True)
+    attempt=max([int(p.name.split("_")[1]) for p in root.glob("attempt_*_start.json")],default=-1)+1
+    stem=root/f"attempt_{attempt:08d}"
+    reg_sha=sha(a.output/"campaign.json")
+    event=dict(schema="x369.campaign.child.v1",campaign_sha256=reg_sha,attempt=attempt,
+        arm=arm,action=action,args=list(extra),timeout_seconds=a.timeout)
+    exclusive_json(Path(str(stem)+"_start.json"),event)
+    tic=time.perf_counter();status="complete";code=0
+    print(json.dumps(dict(status="child_start",**event)),flush=True)
+    try:
+        subprocess.run(cmd,cwd=ROOT,check=True,timeout=a.timeout)
+    except subprocess.TimeoutExpired:
+        status="timeout";code=None;raise
+    except subprocess.CalledProcessError as e:
+        status="failed";code=e.returncode;raise
+    except BaseException:
+        status="interrupted";code=None;raise
+    finally:
+        done=dict(event,status=status,returncode=code,elapsed_seconds=time.perf_counter()-tic)
+        exclusive_json(Path(str(stem)+"_finish.json"),done)
+        print(json.dumps(dict(done,event="child_finish")),flush=True)
 
 def advance(a):
     s=strict_json(a.spec.read_bytes());source_identity(ROOT,s["source_head"])
     require(0<a.timeout<=90 and 1<=a.chunks<=100 and 1<=a.eval_rows<=128 and a.every>=1,"budget")
     selected=tuple(a.arm or ARMS);require(len(set(selected))==len(selected),"duplicate arms")
-    language=getattr(a,"language_quality",False)
+    existing=a.output/"campaign.json"
+    prior=strict_json(existing.read_bytes()) if existing.exists() else None
+    language=getattr(a,"language_quality",False) or (prior.get("language_quality",False) if prior is not None else all(v.startswith("ar_") for v in selected))
     require(not language or all(v.startswith("ar_") for v in selected),"language-only cadence requires AR arms")
     start=s.get("continuation",{}).get("step",0)
     schedule=segment_schedule(start,s["steps"],s["chunk_steps"])
@@ -174,6 +194,14 @@ def advance(a):
         comparison="same AR domain and same masked domain separately",
         heldout_selection=False,release_admitted=False)
     if language:reg["language_quality"]=True
+    # A new AR campaign gets a small fixed inference assay at each dev milestone.
+    # An existing registration is never retrofitted with a changed policy.
+    if prior is not None:
+        if "generation_plan" in prior:reg["generation_plan"]=prior["generation_plan"]
+    elif language:
+        reg["generation_plan"]=dict(prompts=["Once upon a time, a little girl found","The dog looked at the little bird and"],max_tokens=8,
+            ordinary="cached",fibre=["stream","stream_fibre_radix"],fibre_max_nodes=64,fibre_tolerance=.02)
+    plan=reg.get("generation_plan")
     def progress(arm):
         root=a.output/arm
         step=start
@@ -229,6 +257,24 @@ def advance(a):
             q=strict_json(out.read_bytes())
             require(q["complete"] is True and q["identity"]["step"]==step and
                 q["identity"]["window"]==s["stream_training_window"],"stream development identity")
+    def generation(arm,step):
+        if plan is None or step not in milestones:return
+        d=a.output/arm;mp=d/"registration.json"
+        m=strict_json(mp.read_bytes())
+        expected=m["initial_model_sha256"] if step==start else strict_json((d/f"receipt_{step:06d}.json").read_bytes())["model_sha256"]
+        policies=plan["fibre"] if arm=="ar_adaptive_fibre" else [plan["ordinary"]]
+        for i,prompt in enumerate(plan["prompts"]):
+            for policy in policies:
+                out=d/f"generation_{step:06d}_{i:02d}_{policy}.json"
+                if not out.exists():
+                    try:invoke(a,arm,"generate","--prompt",prompt,"--max-tokens",str(plan["max_tokens"]),
+                        "--decode",policy,"--fibre-max-nodes",str(plan["fibre_max_nodes"]),
+                        "--fibre-tolerance",str(plan["fibre_tolerance"]),"--generation-receipt",str(out.resolve()))
+                    except (subprocess.TimeoutExpired,subprocess.CalledProcessError):
+                        print(json.dumps(dict(status="generation_unpaid",arm=arm,step=step,prompt_index=i,policy=policy)),flush=True);continue
+                q=strict_json(out.read_bytes());g=q["generation_policy"]
+                require(q["step"]==step and q["model_sha256"]==expected and q["registration_sha256"]==sha(mp)
+                    and g["prompt"]==prompt and g["decode"]==policy and g["max_tokens"]==plan["max_tokens"],"generation identity")
     with run_lock(a.output.resolve()):
         a.output.mkdir(parents=True,exist_ok=True);mp=a.output/"campaign.json"
         if mp.exists():require(strict_json(mp.read_bytes())==reg,"campaign changed")
@@ -237,7 +283,7 @@ def advance(a):
             exclusive_json(mp,reg)
         for arm in selected:
             preflight(arm)
-            evaluate(arm,progress(arm))
+            evaluate(arm,progress(arm));generation(arm,progress(arm))
         # One bounded child per arm in each round; never choose by scores.
         tic=time.perf_counter();initial=sum(progress(arm) for arm in selected)
         for _ in range(a.chunks):
@@ -246,7 +292,7 @@ def advance(a):
                 if t==s["steps"]:continue
                 invoke(a,arm,"train");end=progress(arm)
                 require(end==(schedule[0] if t==start else schedule[schedule.index(t)+1]),"unexpected progress")
-                evaluate(arm,end)
+                evaluate(arm,end);generation(arm,end)
                 current={name:progress(name) for name in selected}
                 elapsed=time.perf_counter()-tic;done=sum(current.values())-initial
                 remaining=sum(s["steps"]-v for v in current.values())
