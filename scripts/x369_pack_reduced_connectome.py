@@ -80,6 +80,7 @@ def main():
         source_sha=v["source_sha"],source=v["source"],basis_sha=v["basis_sha"],
         ports=v["ports"],ports_sha=v["ports_sha"],cold_sha=digest(a.cold),
         tiles=hot,**{k:c[k] for k in ("B","R","H","D","P") if k in c},source_parity=False,
+        anchors_sha=v.get("anchors_sha"),anchor_rank=v.get("anchor_rank",0),nonlinear_field=v.get("nonlinear_field","legacy_forced"),
         demand_bank_sha=a.demand_bank_sha,selection="directional_train" if scores is not None else "energy",quantization=quantization,dyadic_archive_sha=digest(a.dyadic_archive) if a.dyadic_archive else None))
     print(dict(hot_sha=digest(a.hot),cold_sha=digest(a.cold),
                hot_bytes=a.hot.stat().st_size,cold_bytes=a.cold.stat().st_size))
