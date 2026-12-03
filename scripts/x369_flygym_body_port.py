@@ -53,7 +53,7 @@ def collect_body(student,body,*,steps,episode_id,split,score_transition,teacher=
     records=[];obs=body.observe()
     for i in range(steps):
         deadline_guard(deadline)
-        x=ref.new_tensor(obs)[None,:];z,a=student.step(x,z)
+        x=ref.new_tensor(obs)[None,:];z,a,h=student.step_with_key(x,z)
         target=None
         if teacher is not None:
             t,b=teacher.step(x,t);target=b[0].cpu().tolist()
@@ -70,7 +70,7 @@ def collect_body(student,body,*,steps,episode_id,split,score_transition,teacher=
             observation=obs.tolist(),command=command,next_observation=nxt.tolist(),
             teacher_command=target,teacher_revision=teacher_revision,credit=float(credit),terminal=bool(done),
             tick=before,next_tick=body.tick,tick_seconds=body.tick_seconds,phase="post_observation_pre_action",
-            learner_state=z[0].cpu().tolist(),teacher_state=None if t is None else t[:,0].cpu().tolist()))
+            learner_state=z[0].cpu().tolist(),learner_hidden=h[0].cpu().tolist(),teacher_state=None if t is None else t[:,0].cpu().tolist()))
         obs=nxt
         if done:break
     return records
