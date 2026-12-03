@@ -84,3 +84,22 @@ Acquire actual student-controlled words first, assemble immutable bank, replay a
 timeout --signal=TERM --kill-after=5s 85s python -m scripts.x369_capture_spike_teacher --manifest "$TARGETS" --manifest-sha "$(sha256sum "$TARGETS" | cut -d' ' -f1)" --output enriched.json --key-output spike-keys.pt
 ```
 Use existing x369.fly-transfer.v1 manifest with bank ref to enriched.json, teacher_revision=motor checkpoint SHA, geometry_signal_kind=simulated_spikes, geometry_revision=source model SHA, geometry_clock_revision and geometry_port_revision from source, geometry_keys=[spike-keys ref]. Keep actual no-teacher, matched, shifted/no geometry controls and original frozen heldout. Existing native learner and supervisor, no extra model. Full integrated regression and actual acceptance still unpaid.
+
+
+## Weighted synchronous source reduction — 2026-12-03
+Canonical ledger: https://github.com/chboishabba/dashi_agda/blob/0ce744a18a26d2ac5d32b978c6c37bfea8cc32dc/Docs/roadmaps/MultiscaleMemoryFieldAbstractCNSP020261203.md. Exact incoming-equitable separate W+ and W− source squares (pre→post CSR, transpose for column states), identical sensory port words, shared local dynamics and synchronous initialization; original population multiplicities retained. Agda SpikeSynchronousPartitionExact b3426347/8e02b4ae uses existing trajectory transport, pointwise lift/restrict and exact grouped incidence lemma; kernel unpaid. dashiBRAIN d6a8e889/bd3fd696 exact sparse dyadic refinement and pinned compiler; guarded budget/iteration refusal, no approximate merge. LILA 0fce9f67/3b2527be weighted strict-past readout, 58c00da4 independent spike_equitable physical arm, 3900899d separate native replay/compare; tests 84736c78/0171b2e0. CPU exact compiler 513061 finite checks, zero observed state discrepancy, 832→237 nodes, 4271→1221 incidences, 4109 admitted steps and 48 matched refusals on constructed graphs; weighted readout copied definitions 15360 checks max discrepancy 5.68e-12. No actual anatomical compression, native speed, physiology, full regression or kernel result. Actual source/plant/calibration, native replay and free control remain P0. Exact quotient may be trivial; do not promote approximate clustering. One-time CPU compile not resumable, source bytes cold hash still charged, reduced FP64 vs original possible FP32 means native parity independent. 
+
+### Exact synchrony reduction: source preparation and matched acceptance
+In dashiBRAIN, manifest schema malecns.spike-equitable-compile.v1: model, population, neuron_order, population_receipt (all pinned {path,sha256}), max_rounds (1..256). Actual registered graph, sensory port words and source populations, no synthetic fallback. Compiler may refuse on integer budget, cap, or timeout. This is CPU one-time sparse preparation, not yet resumable. Run with the existing 90s hard-bound discipline, report timeout rather than substitute an approximate quotient.
+```sh
+timeout --signal=TERM --kill-after=5s 85s python -m scripts.compile_malecns_spike_equitable --manifest "$EQ_MANIFEST" --manifest-sha "$(sha256sum "$EQ_MANIFEST" | cut -d' ' -f1)" --output equitable.pt
+```
+In LeechTransformer use x369.spike-equitable-replay.v1 manifest (motor_manifest, motor_checkpoint, word, episode_id, equitable); all file refs pinned. Same original calibration and assembled physical chart. Ensure dashiBRAIN root on PYTHONPATH. Run full/equitable in separate native children, then compare. Example:
+```sh
+H="$(sha256sum "$REPLAY" | cut -d' ' -f1)"
+for ARM in full equitable; do
+  timeout --signal=TERM --kill-after=5s 85s python -m scripts.x369_audit_spike_equitable "$ARM" --manifest "$REPLAY" --manifest-sha "$H" --output "$ARM.json" || break
+done
+python -m scripts.x369_audit_spike_equitable compare --manifest "$REPLAY" --manifest-sha "$H" --full full.json --full-sha "$(sha256sum full.json | cut -d' ' -f1)" --equitable equitable.json --equitable-sha "$(sha256sum equitable.json | cut -d' ' -f1)" --output comparison.json
+```
+No full/quotient equivalence promotion from small readout error. Compare dtype, source acquisition, compiler cost, event work, time and peak GPU memory, then independent physical trajectories. Add equitable pinned ref to physical maze manifest and use --policy spike_equitable with same motor checkpoint. Separate full spike policy remains. If refusal or no savings, report that outcome and retain source; approximate directional consumer cuts remain next lane. 
