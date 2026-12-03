@@ -64,9 +64,19 @@ def main():
     if s["schema"]!="x369.temporal-alignment.v1" or not math.isfinite(s["tick_seconds"]) or s["tick_seconds"]<=0:
         raise ValueError("declared clock")
     if torch.device(a.device).type=="cuda":assert_gpu()
+    if s["evaluate"]=="heldout":
+        dev=json.loads(pinned(a.manifest.parent,s["dev_selection"]).read_bytes())
+        frozen={k:s[k] for k in ("signal_kind","cns_revision","lila_revision","port_revision","clock_revision","tick_seconds","rank","lag","ridge","common_start")}
+        frozen["learner_field"]=s.get("learner_field","learner_state")
+        frozen["taus"]=s.get("taus")
+        frozen["population"]=s.get("population")
+        if dev["schema"]!="x369.temporal-alignment.receipt.v1" or dev["split"]!="dev" or dev["configuration"]!=frozen:
+            raise ValueError("heldout requires pinned dev-selected configuration")
     rows=join(a.manifest.parent,s,a.device)
-    result=audit(rows,lag=s["lag"],rank=s["rank"],ridge=s["ridge"],device=a.device,evaluate=s["evaluate"])
-    result.update(schema="x369.temporal-alignment.receipt.v1",manifest_sha=a.manifest_sha,
+    result=audit(rows,lag=s["lag"],rank=s["rank"],ridge=s["ridge"],device=a.device,evaluate=s["evaluate"],common_start=s["common_start"])
+    config={k:s[k] for k in ("signal_kind","cns_revision","lila_revision","port_revision","clock_revision","tick_seconds","rank","lag","ridge","common_start")}
+    config.update(learner_field=s.get("learner_field","learner_state"),taus=s.get("taus"),population=s.get("population"))
+    result.update(configuration=config,schema="x369.temporal-alignment.receipt.v1",manifest_sha=a.manifest_sha,
         lag_seconds=s["lag"]*result["decision_ticks"]*s["tick_seconds"],learner_field=s.get("learner_field","learner_state"),
         seconds=time.monotonic()-start)
     publish(a.output,result);print(json.dumps(result,allow_nan=False),flush=True)
