@@ -88,7 +88,8 @@ def run(s,base,index,policy,checkpoint,checkpoint_sha,deadline):
         split=maze.split,layout=maze.fingerprint(),seed=seed,steps=len(records),success=success,
         path_length_mm=float(np.linalg.norm(np.diff(xyz,axis=0),axis=1).sum()),
         final_goal_distance_mm=float(np.linalg.norm(xyz[-1,:2]-goal)),
-        wall_center_entries=wall_center_entries,thorax_path_mm=positions,sensor_names=names,
+        wall_center_entries=wall_center_entries,wall_contact_ticks=body.wall_contact_ticks,
+        wall_geometry_count=len(body.wall_ids),thorax_path_mm=positions,sensor_names=names,
         physical_chart=chart,physical_chart_sha=chart_sha,
         physical_rollout=True,contact_geometry_certified=False,live_donor_in_student=False)
 
