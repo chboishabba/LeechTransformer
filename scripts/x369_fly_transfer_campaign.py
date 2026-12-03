@@ -132,8 +132,8 @@ def main():
                 process_weight=weights["process_weight"])
             loss=base_loss;terms=dict(body=float(base_loss.detach()))
             if keys is not None:
-                g=body_geometry_objective(model,word,keys,t,c,relation_weight=weights["relation_weight"])
-                loss=loss+weights["geometry_weight"]*g;terms["geometry"]=float(g.detach())
+                g=body_geometry_objective(model,word,keys,t,c,chart_weight=weights["geometry_weight"],relation_weight=weights["relation_weight"])
+                loss=loss+g;terms["geometry"]=float(g.detach())
             if not torch.isfinite(loss):raise ValueError("finite joint objective")
             return loss,base_loss,len(word),terms
         try:
