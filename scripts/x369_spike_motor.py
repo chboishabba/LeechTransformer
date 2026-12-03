@@ -123,12 +123,21 @@ class OnlinePopulation:
         if (end<=self.tick or ticks.shape!=neurons.shape or ticks.dtype!=torch.long or neurons.dtype!=torch.long
                 or bool(((ticks<=self.tick)|(ticks>end)).any()) or bool((ticks[1:]<ticks[:-1]).any())
                 or bool(((neurons<0)|(neurons>=len(self.pop))).any())):raise ValueError("bounded online event interval")
+        mass=self.trace.new_ones(len(neurons)) if self.multiplicity is None else self.multiplicity[neurons].to(self.trace)
+        return self.advance_population(end,ticks,self.pop[neurons],mass)
+
+    def advance_population(self,end,ticks,groups,mass):
+        if (end<=self.tick or ticks.shape!=groups.shape or ticks.shape!=mass.shape
+                or ticks.dtype!=torch.long or groups.dtype!=torch.long
+                or bool(((ticks<=self.tick)|(ticks>end)).any()) or bool((ticks[1:]<ticks[:-1]).any())
+                or bool(((groups< -1)|(groups>=self.trace.shape[1])).any())
+                or not bool(torch.isfinite(mass).all() and (mass>0).all())):
+            raise ValueError("bounded population event interval")
         t=torch.cat((torch.full_like(self.pending,self.tick),ticks))
-        j=torch.cat((self.pending,neurons))
-        self.pending=j[t==end].clone()
-        mask=t<end;g=self.pop[j[mask]];age=(end-t[mask]).double()*self.dt;keep=g>=0
-        mass=None if self.multiplicity is None else self.multiplicity[j[mask][keep]]
-        self.key=population_interval(self.trace,self.tau,g[keep],age[keep],(end-self.tick)*self.dt,mass)
+        g=torch.cat((self.pending,groups));m=torch.cat((self.pending_mass,mass.to(self.trace)))
+        self.pending=g[t==end].clone();self.pending_mass=m[t==end].clone()
+        mask=(t<end)&(g>=0);age=(end-t[mask]).double()*self.dt
+        self.key=population_interval(self.trace,self.tau,g[mask],age,(end-self.tick)*self.dt,m[mask])
         self.tick=end
         return self.key
 
@@ -138,12 +147,16 @@ class SpikeRefinementRequired(RuntimeError):
         self.tick=tick;self.receipt=receipt;self.addresses=addresses
 
 class SpikeMotor:
-    def __init__(self,base,s,cp,device,*,equitable=None,defect_cut=None,guard_mv=0.):
+    def __init__(self,base,s,cp,device,*,equitable=None,defect_cut=None,guard_mv=0.,adaptive_cuts=(),history_bytes=64*1024*1024):
         from dashi.analysis.malecns_spike_source import registered_engine
         from dashi.analysis.malecns_conductance_shadow import ConductanceShadow,ConductanceReference
         m,graph,pop,order,mode=model_inputs(base,s)
         if cp["physical_model"]!=mode:raise ValueError("same physical model lane")
-        self.quotient_sha=None;multiplicity=None;cut=None
+        self.quotient_sha=None;multiplicity=None;cut=None;self.cut_chart=None
+        self.history=None;self.promotions=[];self.adaptive_cuts=list(adaptive_cuts)
+        if self.adaptive_cuts and (defect_cut is None or len(self.adaptive_cuts)>7):raise ValueError("bounded nested cut ladder")
+        self._base,self._spec,self._cp,self._device,self._guard=base,s,cp,device,guard_mv
+        self._graph,self._model=graph,m
         if equitable is not None and defect_cut is not None:raise ValueError("one registered cut")
         ref=equitable if defect_cut is None else defect_cut
         if ref is None:
@@ -169,7 +182,9 @@ class SpikeMotor:
             else:
                 from dashi.analysis.malecns_spike_defect_cut import open_cut
                 self.e,self.addr,self.feat,self.gain,cut=open_cut(m,q,device,guard_mv)
-            pop=p;multiplicity=mult.to(device);self.quotient_sha=ref["sha256"];del q
+            pop=p;multiplicity=mult.to(device);self.quotient_sha=ref["sha256"]
+            if defect_cut is not None:self.cut_chart={k:q[k] for k in ("colour","representatives")}
+            del q
         self.shadow=cut
         self.defect_cut=cut is not None
         self.max_voltage_radius=0.;self.max_synaptic_radius=0.
@@ -183,6 +198,32 @@ class SpikeMotor:
         if self.mu.shape!=self.enc.key.shape or self.scale.shape!=self.mu.shape or self.w.shape!=(len(self.mu)+1,2) or not bool((self.scale>0).all()) or not all(bool(torch.isfinite(x).all()) for x in (self.mu,self.scale,self.w)):
             raise ValueError("motor chart shape")
         self.substeps=s["substeps"]
+        if self.adaptive_cuts:
+            from dashi.analysis.malecns_spike_local_reopen import PaidHistory
+            self.history=PaidHistory(self.e.n,history_bytes)
+    @torch.no_grad()
+    def promote_next(self,deadline):
+        from dashi.analysis.malecns_spike_local_reopen import promote
+        if not self.adaptive_cuts or self.history is None:raise ValueError("no registered reopening")
+        ref=self.adaptive_cuts[0]
+        candidate=SpikeMotor(self._base,self._spec,self._cp,self._device,defect_cut=ref,guard_mv=self._guard)
+        if candidate.e.n<=self.e.n:raise ValueError("strictly finer cut required")
+        graph=torch.load(self._graph,map_location="cpu",weights_only=True,mmap=True)
+        weights=graph["counts"]*self._model["synapse_mv"]
+        state,h,metrics=promote(self.e,self.state,self.history,self.cut_chart,candidate.cut_chart,
+            graph["ptr"].numpy(),graph["dst"].numpy(),weights.numpy(),deadline=deadline)
+        del graph,weights
+        if time.monotonic()>=deadline:raise TimeoutError("local promotion budget")
+        metrics.update(tick=state["tick"],old_sha=self.quotient_sha,new_sha=candidate.quotient_sha)
+        # The readout trace and pending event masses are population-addressed.
+        # Retain them, change only the future block-to-population chart.
+        self.enc.pop=candidate.enc.pop;self.enc.multiplicity=candidate.enc.multiplicity
+        self.e,self.addr,self.feat,self.gain=candidate.e,candidate.addr,candidate.feat,candidate.gain
+        self.shadow,self.state,self.history=candidate.shadow,state,h
+        self.cut_chart,self.quotient_sha=candidate.cut_chart,candidate.quotient_sha
+        self.drive=self.e.w.new_zeros(self.e.n)
+        self.adaptive_cuts.pop(0);self.promotions.append(metrics)
+
     @torch.no_grad()
     def command(self):
         return predict(self.w,((self.enc.key-self.mu)/self.scale)[None,:])[0].clamp(-1,1).cpu().tolist()
@@ -190,23 +231,32 @@ class SpikeMotor:
     def advance(self,obs,end,deadline):
         if end-self.state["tick"]!=self.substeps:raise ValueError("same body decision clock")
         x=self.drive.new_tensor(obs);self.drive.zero_();self.drive.index_add_(0,self.addr,self.gain*x[self.feat])
-        ts=[];ns=[];n=0
+        ts=[];gs=[];ms=[];n=0
         while self.state["tick"]<end:
             if time.monotonic()>=deadline:raise TimeoutError("unpaid spiking body interval")
             if self.shadow is None:j,work=self.e.step(self.state,self.drive)
             else:
-                nxt,j,receipt=self.shadow.step(self.state,self.drive)
+                if self.defect_cut:nxt,j,receipt=self.shadow.step(self.state,self.drive,history=self.history)
+                else:nxt,j,receipt=self.shadow.step(self.state,self.drive)
                 if self.defect_cut:
                     self.max_voltage_radius=max(self.max_voltage_radius,receipt["max_voltage_radius"])
                     self.max_synaptic_radius=max(self.max_synaptic_radius,receipt["max_synaptic_radius"])
-                if nxt is None:raise SpikeRefinementRequired(self.state["tick"],receipt,j.cpu().tolist())
+                if nxt is None:
+                    self.work+=receipt["edge_actions"]
+                    if not self.adaptive_cuts:raise SpikeRefinementRequired(self.state["tick"],receipt,j.cpu().tolist())
+                    self.promote_next(deadline)
+                    x=self.drive.new_tensor(obs);self.drive.index_add_(0,self.addr,self.gain*x[self.feat])
+                    continue
                 self.state=nxt;work=receipt["edge_actions"]
             self.work+=work
             n+=len(j)
             if n>2_000_000:raise ValueError("bounded online event interval")
-            if len(j):ts.append(torch.full_like(j,self.state["tick"]));ns.append(j)
+            if len(j):
+                ts.append(torch.full_like(j,self.state["tick"]));gs.append(self.enc.pop[j])
+                ms.append(self.enc.trace.new_ones(len(j)) if self.enc.multiplicity is None else self.enc.multiplicity[j].to(self.enc.trace))
         empty=self.addr.new_empty(0)
-        self.enc.advance(end,torch.cat(ts) if ts else empty,torch.cat(ns) if ns else empty)
+        self.enc.advance_population(end,torch.cat(ts) if ts else empty,torch.cat(gs) if gs else empty,
+            torch.cat(ms) if ms else self.enc.trace.new_empty(0))
 
 def main():
     p=argparse.ArgumentParser()
