@@ -10,6 +10,7 @@ not a certificate that the original biological model factors through it.
 import torch
 from torch import nn
 from models.trialectic_wave_prior import wave3,unwave3
+from models.x369_shared_tile_action import SharedTileAction
 
 
 def to_wave(x):
@@ -75,6 +76,11 @@ class E8TileAction(nn.Module):
         out=torch.zeros_like(z).index_add(0,self.ids//self.k,a)
         return out.reshape_as(x)
 
+    def local_activity(self,x,y):
+        pre=x.reshape(self.k,8,-1)[self.ids%self.k]
+        post=y.reshape(self.k,8,-1)[self.ids//self.k]
+        return torch.bmm(post,pre.transpose(1,2))/x.shape[-1]
+
     def bytes(self):
         return self.ids.numel()*self.ids.element_size()+self.values.numel()*self.values.element_size()
 
@@ -90,7 +96,8 @@ class ReducedConnectome(nn.Module):
     def __init__(self,m,c,b,r,h,*,alpha,source_identity,D=None,P=None):
         super().__init__()
         if not 0<alpha<=1 or not source_identity:raise ValueError("source dynamics")
-        self.M=E8TileAction(m);self.C=E8TileAction(c)
+        self.M=SharedTileAction(m) if m.get('layout')=='exact_dictionary_v1' else E8TileAction(m)
+        self.C=SharedTileAction(c) if c.get('layout')=='exact_dictionary_v1' else E8TileAction(c)
         n=self.M.rank
         if self.C.rank!=n or b.ndim!=2 or b.shape[0]!=n or r.ndim!=2 or r.shape!=(6,n) or h.ndim!=2 or h.shape[1]!=n:
             raise ValueError("compact ports")
