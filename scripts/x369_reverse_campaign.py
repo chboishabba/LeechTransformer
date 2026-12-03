@@ -125,6 +125,9 @@ def main():
             or s["learning"] not in ("adamw","forward") or s["key_mode"] not in ("matched","shuffled","none")
             or type(s["seed"])is not int or not math.isfinite(s["lr"]) or s["lr"]<=0):
         raise ValueError("registered reverse arm")
+    scope=s.get("train_core_scope","all" if s["train_core"] else "frozen")
+    if scope not in ("all","sampled_C_only","frozen") or (scope!="frozen")!=s["train_core"]:
+        raise ValueError("registered compact learning scope")
     weights={k:float(s[k]) for k in ("geometry_weight","relation_weight","body_weight")}
     if any(not 0<=v<float("inf") for v in weights.values()):raise ValueError("objective weights")
     assisted=bool(weights["geometry_weight"] or weights["relation_weight"])
@@ -158,6 +161,9 @@ def main():
                 or prev["bank_sha"]!=s["bank"]["sha256"] or prev["vocabulary_sha"]!=s["vocabulary"]["sha256"]
                 or not 0<=prev["revision"]<=len(schedule)):raise ValueError("checkpoint identity")
         model=restore(prev,device);rev=prev["revision"];charts=prev["charts"];body_revision=prev["body_revision"]
+    if scope=="sampled_C_only":
+        model.core.M.requires_grad_(False)
+        model.core.C.requires_grad_(True)
     model.eval()
     if a.action in ("evaluate","body-replay"):
         # No key shards, live LILA, original graph, hot source packet,
@@ -220,7 +226,7 @@ def main():
                       peak_reserved=torch.cuda.max_memory_reserved(device));rev+=1
     atomic_save(a.output,dict(schema=SCHEMA,manifest_sha=a.manifest_sha,parent_sha=a.previous_sha,
         bank_sha=s["bank"]["sha256"],vocabulary_sha=s["vocabulary"]["sha256"],revision=rev,
-        architecture=architecture(model),body_revision=body_revision,charts=charts,
+        architecture=architecture(model),train_core_scope=scope,body_revision=body_revision,charts=charts,
         model=model.state_dict(),optimizer=None if opt is None else opt.state_dict(),result=result,
         source_calibration_scope="initialization_only",current_source_fidelity_certified=False))
     print(json.dumps(dict(revision=rev,seconds=time.monotonic()-start,output_sha=digest(a.output)),allow_nan=False),flush=True)
