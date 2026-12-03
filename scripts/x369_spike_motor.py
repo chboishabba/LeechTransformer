@@ -27,7 +27,7 @@ def model_inputs(base,s):
             or bool((pop< -1).any())):raise ValueError("actual population chart")
     g=int(pop.max())+1;taus=s["taus"]
     if (not taus or len(taus)>8 or len(set(taus))!=len(taus) or any(not math.isfinite(x) or x<=0 for x in taus)
-            or not 1<=g or g*(1+len(taus))>2048 or torch.unique(pop[pop>=0]).numel()!=g):
+            or g<1 or g*(1+len(taus))>2048 or torch.unique(pop[pop>=0]).numel()!=g):
         raise ValueError("bounded declared temporal chart")
     if m["sensor_dim"]!=len(s["sensor_names"]) or not s["physical_chart_sha"] or not 1<=s["substeps"]<=1000:
         raise ValueError("registered body chart")
@@ -80,8 +80,14 @@ def calibrate(base,s,device):
     om=o.mean(0);os=o.std(0,unbiased=False).clamp_min(1e-6)
     baseline=predict(fit((o-om)/os,y,s["ridge"]),(c-om)/os).clamp(-1,1)
     null=y.mean(0).expand_as(b)
+    # Shift within each separate episode: same marginals, broken event/action
+    # pairing. Diagnostic control, not a significance test.
+    shuffled={k:torch.cat([v[0].roll(max(1,len(v[0])//2),0) for v in data[k]]) for k in data}
+    shuffled_pred=predict(fit((shuffled["train"]-mu)/scale,y,s["ridge"]),
+        (shuffled["dev"]-mu)/scale).clamp(-1,1)
     metrics=dict(train_rows=len(x),dev_rows=len(a),dev_mse=float((pred-b).square().mean()),
         observation_mse=float((baseline-b).square().mean()),constant_mse=float((null-b).square().mean()),
+        shifted_spike_mse=float((shuffled_pred-b).square().mean()),
         nonzero_feature_fraction=float((x!=0).double().mean()),feature_width=x.shape[1])
     if not all(math.isfinite(v) for v in metrics.values()):raise ValueError("finite calibration")
     return dict(schema="x369.spike-motor.checkpoint.v1",model_sha=s["model"]["sha256"],
@@ -113,6 +119,7 @@ class SpikeMotor:
         from dashi.analysis.malecns_spike_source import registered_engine
         from dashi.analysis.malecns_conductance_shadow import ConductanceShadow,ConductanceReference
         m,graph,pop,order,mode=model_inputs(base,s)
+        if cp["physical_model"]!=mode:raise ValueError("same physical model lane")
         q=torch.load(graph,map_location="cpu",weights_only=True,mmap=True)
         if q["ids"]!=order:raise ValueError("same anatomical node order")
         self.e,self.addr,self.feat,self.gain,_=registered_engine(m,q,device);del q
@@ -124,7 +131,7 @@ class SpikeMotor:
         self.enc=OnlinePopulation(pop.to(device),s["taus"],m["lif"]["dt"])
         self.drive=self.e.w.new_zeros(self.e.n);self.work=0
         self.mu,self.scale,self.w=[cp[k].to(device) for k in ("mu","scale","w")]
-        if self.mu.shape!=self.enc.key.shape or self.scale.shape!=self.mu.shape or self.w.shape!=(len(self.mu)+1,2) or not bool((self.scale>0).all()):
+        if self.mu.shape!=self.enc.key.shape or self.scale.shape!=self.mu.shape or self.w.shape!=(len(self.mu)+1,2) or not bool((self.scale>0).all()) or not all(bool(torch.isfinite(x).all()) for x in (self.mu,self.scale,self.w)):
             raise ValueError("motor chart shape")
         self.substeps=s["substeps"]
     @torch.no_grad()
