@@ -37,10 +37,11 @@ def main():
         raise ValueError("exact train word coverage")
     total=sum(len(e["records"]) for e in bank if e["split"]=="train")
     if not 0<total<=4096 or len({e["id"] for e in bank})!=len(bank):raise ValueError("bounded unique word bank")
+    families=dict(cp["families"]);layouts=dict(cp["layouts"])
     for e in bank:
         if (e["split"] not in ("train","dev","heldout") or e.get("physical_chart_sha")!=m["physical_chart_sha"]
-                or not e.get("layout") or cp["families"].get(e["family"],e["split"])!=e["split"]
-                or cp["layouts"].get(e["layout"],e["split"])!=e["split"]):raise ValueError("motor calibration split identity")
+                or not e.get("layout") or families.setdefault(e["family"],e["split"])!=e["split"]
+                or layouts.setdefault(e["layout"],e["split"])!=e["split"]):raise ValueError("motor calibration split identity")
     w,mu,scale=[cp[k].to(device) for k in ("w","mu","scale")]
     if not all(bool(torch.isfinite(v).all()) for v in (w,mu,scale)) or not bool((scale>0).all()):
         raise ValueError("finite motor chart")
