@@ -38,7 +38,8 @@ def main():
     if trace["split"] not in ("train","dev") or not trace["drives"]:raise ValueError("calibration trace")
     tiles={k:{key:v.to(a.device) if isinstance(v,torch.Tensor) else v for key,v in t.items()} for k,t in h["tiles"].items()}
     core=ReducedConnectome(tiles["M"],tiles["C"],*(h[k].to(a.device) for k in ("B","R","H")),
-        alpha=s["identity"]["alpha"],source_identity=a.hot_sha)
+        alpha=s["identity"]["alpha"],source_identity=a.hot_sha,
+        **{k:h[k].to(a.device) for k in ("D","P") if k in h})
     q=b["basis"]["Q"].to(a.device)
     order=s["order"];inv=torch.empty_like(order);inv[order]=torch.arange(order.numel())
     def addr(ids):
