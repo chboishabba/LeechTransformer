@@ -314,7 +314,14 @@ def trace_summary(trace):
             ce_before=q.get("train_ce_before"),ce_after=q.get("train_ce_after"),
             objective_before=q.get("objective_before"),objective_after=q.get("objective_after"),
             tokens_per_second=q["tokens_per_second"],peak_allocated_bytes=q["peak_bytes"]))
+    flags={k:dict(observed=sum(type(q.get(k)) is bool for q in trace),accepted=sum(q.get(k) is True for q in trace))
+        for k in ("accepted","head_accepted","route_accepted","affine_accepted")}
+    work={k:dict(observed=sum(type(q.get(k)) is int for q in trace),total=sum(q[k] for q in trace if type(q.get(k)) is int))
+        for k in ("backward_calls","full_source_calls","model_forward_calls","suffix_blocks","full_expert_suffix_calls")}
     return dict(steps=len(trace),target_tokens=n,seconds=secs,tokens_per_second=n/max(secs,1e-12),
+        steps_per_second=len(trace)/max(secs,1e-12),proposal_flags=flags,work_counters=work,
+        peak_reserved_bytes=max((q["peak_reserved_bytes"] for q in trace if "peak_reserved_bytes" in q),default=None),
+        peak_incremental_allocated_bytes=max((q["peak_incremental_allocated_bytes"] for q in trace if "peak_incremental_allocated_bytes" in q),default=None),
         peak_allocated_bytes=max(q["peak_bytes"] for q in trace),
         train_ce_before=trace[0].get("train_ce_before"),train_ce_after=trace[-1].get("train_ce_after"),
         points=points)
@@ -343,6 +350,13 @@ def language_curve(arm,train_rows):
             segment_row_coverage=distinct/train_rows,segment_equivalent_passes=draws/train_rows,
             dev_target_tokens=n,dev_ce_nats=q["ce_nats"],dev_top1_accuracy=None if correct is None else correct/n,
             model_sha256=q["identity"]["model_sha256"]))
+    if out and out[0]["step"]==start:
+        baseline=out[0]
+        for q in out:
+            delta=baseline["dev_ce_nats"]-q["dev_ce_nats"]
+            n=q["segment_target_tokens"];sec=q["segment_train_seconds"]
+            q.update(ce_reduction_from_baseline=delta,ce_reduction_per_million_targets=delta*1e6/n if n else None,
+                ce_reduction_per_training_hour=delta*3600/sec if sec else None)
     return out
 
 def matched_language(arms,train_rows):
@@ -359,6 +373,26 @@ def matched_language(arms,train_rows):
         dev_target_tokens=k[3],arms=v) for k,v in sorted(groups.items()) if len(v)>1],
         scope="same campaign, segment-relative compute, no heldout, no interpolation",
         generation_quality_measured=False,release_admitted=False)
+
+
+def child_summary(root,reg_sha):
+    """Sum observed child elapsed times, including failures; no invented
+    durations for killed supervisors or historical uninstrumented runs."""
+    by={};unfinished=[]
+    for p in sorted((root/"runtime").glob("attempt_*_start.json")):
+        s=strict_json(p.read_bytes())
+        require(s["campaign_sha256"]==reg_sha and s["schema"]=="x369.campaign.child.v1","child identity")
+        finish=p.with_name(p.name.replace("_start.json","_finish.json"))
+        if not finish.exists():unfinished.append(s);continue
+        q=strict_json(finish.read_bytes())
+        require(all(q[k]==v for k,v in s.items()) and q["status"] in ("complete","timeout","failed","interrupted")
+            and math.isfinite(q["elapsed_seconds"]) and q["elapsed_seconds"]>=0,"child finish identity")
+        a=by.setdefault(q["arm"],{}).setdefault(q["action"],dict(attempts=0,seconds=0.,completed=0,failed=0,timeouts=0,interrupted=0))
+        a["attempts"]+=1;a["seconds"]+=q["elapsed_seconds"]
+        a[dict(complete="completed",failed="failed",timeout="timeouts",interrupted="interrupted")[q["status"]]]+=1
+    return dict(by_arm_action=by,unfinished=unfinished,
+        observed_child_seconds=sum(v["seconds"] for a in by.values() for v in a.values()),
+        scope="observed child wall time including load, evaluation and failed work; excludes supervisor downtime, unrecorded history and unfinished duration")
 
 def report(a):
     # No GPU work, no scoring-driven selection and no training changes.
@@ -378,9 +412,21 @@ def report(a):
                 and all(m[k]==reg[k] for k in ("prefix","rounds","sigma","eval_rows")),
                 "arm registration identity")
             step,last=chain(d,m);start=segment_start(m)
-            points=[];stream=[];paired=[]
+            points=[];stream=[];paired=[];generations=[];missing_generation=[];checkpoints=[]
             for t in [start]+[v for v in m["schedule"] if v<=step]:
                 expected=m["initial_model_sha256"] if t==start else strict_json((d/f"receipt_{t:06d}.json").read_bytes())["model_sha256"]
+                if t!=start:
+                    cp=d/f"step_{t:06d}.pt";checkpoints.append(dict(step=t,bytes=cp.stat().st_size))
+                plan=reg.get("generation_plan")
+                if plan is not None and t in reg["milestones"]:
+                    for j,prompt in enumerate(plan["prompts"]):
+                        for policy in (plan["fibre"] if arm=="ar_adaptive_fibre" else [plan["ordinary"]]):
+                            p=d/f"generation_{t:06d}_{j:02d}_{policy}.json"
+                            if not p.exists():missing_generation.append(dict(step=t,prompt_index=j,policy=policy));continue
+                            q=strict_json(p.read_bytes());g=q["generation_policy"]
+                            require(q["step"]==t and q["model_sha256"]==expected and q["registration_sha256"]==sha(mp)
+                                and g["prompt"]==prompt and g["decode"]==policy and g["max_tokens"]==plan["max_tokens"],"generation report identity")
+                            generations.append(q)
                 for kind in (("ar",) if reg.get("language_quality") else ("ar","block")):
                     label=("quality_" if reg.get("language_quality") else "")+kind
                     p=d/f"dev_{label}_{t:06d}.json"
@@ -401,9 +447,11 @@ def report(a):
                     collection.append(q)
             result[arm]=dict(step=step,target=s["steps"],start=start,execution=m["execution"],
                 training=trace_summary([] if last is None else last["trace"][start:]),development=points,
-                stream_development=stream,paired_development=paired)
+                stream_development=stream,paired_development=paired,generation=generations,
+                missing_generation=missing_generation,checkpoint_sizes=checkpoints)
         summary=dict(schema="x369.geometric-campaign.report.v1",campaign=reg,
-            arms=result,heldout_opened=False,release_admitted=False)
+            arms=result,heldout_opened=False,release_admitted=False,
+            runtime=child_summary(root,sha(root/"campaign.json")))
         if reg.get("language_quality"):
             train=(a.spec.parent/s["train_ids"]["path"]).resolve(strict=True)
             require(sha(train)==s["train_ids"]["sha256"],"report train bytes")
