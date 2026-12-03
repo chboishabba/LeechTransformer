@@ -47,6 +47,15 @@ def state_tensors(state):
     return tuple(state)
 
 def state_bytes(state):
+    if getattr(state,"radix_fibre_state",False):
+        # Full ternary forest: n leaves, r roots, (n-r)/2 internal nodes.
+        # Every node carries equal-sized mean and radius tensors. Do not
+        # enumerate all leaves at each decode tick merely for telemetry.
+        n,r=state.length,len(state.roots)
+        if n<1 or r<1 or n<r or (n-r)%2:raise ValueError("radix forest count")
+        node=state.roots[0]
+        size=lambda t:t.numel()*t.element_size()
+        return ((3*n-r)//2)*(size(node.mean)+size(node.radius))+size(state.max_norm)
     return sum(t.numel()*t.element_size() for t in state_tensors(state))
 
 def visible_mask(module,T,past,explicit,device):
