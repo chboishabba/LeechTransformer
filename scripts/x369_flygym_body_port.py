@@ -15,6 +15,8 @@ class FlyGymBody:
         self.sim=sim;self.fly_name=fly_name;self.controller=controller
         self.observe_local=observe_local;self.substeps=substeps
         self.low=drive_low;self.high=drive_high
+        self.tick=0;self.tick_seconds=float(sim.timestep)
+        if not math.isfinite(self.tick_seconds) or self.tick_seconds<=0:raise ValueError("physics clock")
         self.hybrid_obs=HybridControllerObservation;self.apply=apply_locomotion_action
     def observe(self):
         x=np.asarray(self.observe_local(self.sim,self.fly_name),dtype=np.float32)
@@ -31,6 +33,7 @@ class FlyGymBody:
             action=self.controller.step(signal,obs)
             self.apply(self.sim,self.fly_name,action)
             self.sim.step_with_profile()
+            self.tick+=1
         return self.observe()
 
 @torch.no_grad()
@@ -57,6 +60,7 @@ def collect_body(student,body,*,steps,episode_id,split,score_transition,teacher=
         if exploration:
             a=(a+exploration*torch.randn(a.shape,generator=gen,device=a.device,dtype=a.dtype)).clamp(-1,1)
         command=a[0].cpu().tolist()
+        before=body.tick
         nxt=body.step(command)
         # Evaluator may observe private world state but returns only credit
         # and termination AFTER action. Caller must audit this boundary.
@@ -64,7 +68,9 @@ def collect_body(student,body,*,steps,episode_id,split,score_transition,teacher=
         if not math.isfinite(credit) or credit<0:raise ValueError("task credit")
         records.append(dict(episode_id=episode_id,step=i,split=split,
             observation=obs.tolist(),command=command,next_observation=nxt.tolist(),
-            teacher_command=target,teacher_revision=teacher_revision,credit=float(credit),terminal=bool(done)))
+            teacher_command=target,teacher_revision=teacher_revision,credit=float(credit),terminal=bool(done),
+            tick=before,next_tick=body.tick,tick_seconds=body.tick_seconds,phase="post_observation_pre_action",
+            learner_state=z[0].cpu().tolist(),teacher_state=None if t is None else t[:,0].cpu().tolist()))
         obs=nxt
         if done:break
     return records
