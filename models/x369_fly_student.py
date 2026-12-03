@@ -76,20 +76,27 @@ def transfer_objective(student,records,*,arm,teacher_weight=1.,process_weight=.2
     Continuous action labels in normalized [-1,1] body command chart.
     Caller owns optimizer or existing native adaptive proposal mechanism.
     """
-    if arm not in ("task_only","teacher_action","teacher_ooda","shuffled_teacher") or not records:
+    if arm not in ("task_only","teacher_action","teacher_ooda","shuffled_teacher","shuffled_ooda","task_ooda") or not records:
         raise ValueError("transfer arm")
     if any(not math.isfinite(w) or w<0 for w in (teacher_weight,process_weight)):
         raise ValueError("objective weights")
     ref=student.sensory.weight;state=student.reset();total=ref.new_zeros(())
+    episode=records[0]["episode_id"]
+    if any(r["episode_id"]!=episode or r["step"]!=i or (i and records[i-1]["next_observation"]!=r["observation"]) or (i and records[i-1]["terminal"]) for i,r in enumerate(records)):
+        raise ValueError("contiguous same episode word")
     teachers=[r.get("teacher_command") for r in records]
-    if arm=="shuffled_teacher":
-        teachers=teachers[1:]+teachers[:1]
-    for r,t in zip(records,teachers):
+    targets=[r["next_observation"] for r in records]
+    if arm=="shuffled_teacher":teachers=teachers[1:]+teachers[:1]
+    if arm=="shuffled_ooda":targets=targets[1:]+targets[:1]
+    assisted=arm not in ("task_only","task_ooda")
+    if assisted and (not records[0].get("teacher_revision") or any(r.get("teacher_revision")!=records[0]["teacher_revision"] for r in records)):
+        raise ValueError("fixed attributed teacher revision")
+    for r,t,target in zip(records,teachers,targets):
         if r["split"]!="train" or not r.get("episode_id"):
             raise ValueError("train only experienced word")
         obs=ref.new_tensor(r["observation"])[None,:]
         actual=ref.new_tensor(r["command"])[None,:]
-        nxt=ref.new_tensor(r["next_observation"])[None,:]
+        nxt=ref.new_tensor(target)[None,:]
         if actual.shape!=(1,2) or nxt.shape!=obs.shape or not all(bool(torch.isfinite(a).all()) for a in (actual,nxt)) or bool((actual.abs()>1).any()) or bool((nxt.abs()>1).any()):
             raise ValueError("body word")
         state,pred=student.step(obs,state)
@@ -98,13 +105,13 @@ def transfer_objective(student,records,*,arm,teacher_weight=1.,process_weight=.2
         credit=float(r["credit"])
         if not math.isfinite(credit) or credit<0:raise ValueError("nonnegative task credit")
         loss=credit*F.mse_loss(pred,actual)
-        if arm!="task_only":
+        if assisted:
             if t is None:raise ValueError("missing detached teacher target")
             t=ref.new_tensor(t)[None,:]
             if t.shape!=(1,2) or not torch.isfinite(t).all() or bool((t.abs()>1).any()):
                 raise ValueError("teacher command")
             loss=loss+teacher_weight*F.mse_loss(pred,t)
-        if arm=="teacher_ooda":
+        if arm in ("teacher_ooda","shuffled_ooda","task_ooda"):
             loss=loss+process_weight*F.mse_loss(student.consequence(state,actual),nxt)
         total=total+loss
     return total/len(records)
