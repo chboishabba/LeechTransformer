@@ -346,7 +346,8 @@ def advance(a):
                     and i["registration_sha256"]==sha(mp) and i["plan_sha256"]==assays["sha256"] and i["cohort"]==name
                     and i["ids_sha256" if kind=="retention" else "bank_sha256"]==v["sha256"],"cohort identity")
     def generation(arm,step):
-        if plan is None or step not in milestones:return
+        missing=[]
+        if plan is None or step not in milestones:return missing
         d=a.output/arm;mp=d/"registration.json"
         m=strict_json(mp.read_bytes())
         expected=m["initial_model_sha256"] if step==start else strict_json((d/f"receipt_{step:06d}.json").read_bytes())["model_sha256"]
@@ -359,16 +360,19 @@ def advance(a):
                         "--decode",policy,"--fibre-max-nodes",str(plan["fibre_max_nodes"]),
                         "--fibre-tolerance",str(plan["fibre_tolerance"]),"--generation-receipt",str(out.resolve()))
                     except (subprocess.TimeoutExpired,subprocess.CalledProcessError):
-                        print(json.dumps(dict(status="generation_unpaid",arm=arm,step=step,prompt_index=i,policy=policy)),flush=True);continue
+                        missing.append(dict(arm=arm,step=step,prompt_index=i,policy=policy))
+                        print(json.dumps(dict(status="generation_unpaid",**missing[-1])),flush=True);continue
                 q=strict_json(out.read_bytes());g=q["generation_policy"]
                 require(q["step"]==step and q["model_sha256"]==expected and q["registration_sha256"]==sha(mp)
                     and g["prompt"]==prompt and g["decode"]==policy and g["max_tokens"]==plan["max_tokens"],"generation identity")
+        return missing
     with run_lock(a.output.resolve()):
         a.output.mkdir(parents=True,exist_ok=True);mp=a.output/"campaign.json"
         if mp.exists():require(strict_json(mp.read_bytes())==reg,"campaign changed")
         else:
             require(not any(a.output.iterdir()),"new campaign directory")
             exclusive_json(mp,reg)
+        baseline_missing=[]
         for arm in selected:
             d=a.output/arm;mp=d/"registration.json"
             if mp.exists():
@@ -376,13 +380,13 @@ def advance(a):
                 require(actual==progress(arm),"validated checkpoint chain")
             if baseline_only:require(progress(arm)==start,"baseline-only requires initial segment cursor")
             preflight(arm)
-            evaluate(arm,progress(arm));generation(arm,progress(arm));additional_assays(arm,progress(arm))
+            evaluate(arm,progress(arm));baseline_missing.extend(generation(arm,progress(arm)));additional_assays(arm,progress(arm))
         # Ordinary AR controls must start from the identical actual model.
         ordinary=[v for v in selected if v in ("ar_adamw","ar_geometric","ar_adaptive_unified")]
         require(len({strict_json((a.output/v/"registration.json").read_bytes())["initial_model_sha256"] for v in ordinary})<=1,"matched warm model identity")
         if baseline_only:
-            print(json.dumps(dict(status="baseline_only_complete",progress={v:progress(v) for v in selected},
-                training_started=False,release_admitted=False)),flush=True);return
+            print(json.dumps(dict(status="baseline_only_incomplete" if baseline_missing else "baseline_only_complete",progress={v:progress(v) for v in selected},
+                missing_generation=baseline_missing,training_started=False,release_admitted=False)),flush=True);return
         # One bounded child per arm in each round; never choose by scores.
         tic=time.perf_counter();initial=sum(progress(arm) for arm in selected)
         for _ in range(a.chunks):
