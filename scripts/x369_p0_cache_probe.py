@@ -49,6 +49,8 @@ def generate(model,context_ids,budget,eos,kwargs,device,cached):
         raise ValueError("generation context/budget")
     model.eval()
     ids=[];kv=hist=None;current=list(context_ids);stop="budget"
+    from scripts.x369_runtime_metrics import DecodeClock
+    clock=DecodeClock()
     min_margin=None
     with torch.inference_mode():
         for i in range(budget):
@@ -70,11 +72,12 @@ def generate(model,context_ids,budget,eos,kwargs,device,cached):
             margin=float(top[0].double()-top[1].double())
             min_margin=margin if min_margin is None else min(min_margin,margin)
             v=int(logits.argmax())
+            clock.decision(v!=eos)
             if v==eos:stop="eos";break
             ids.append(v)
             current=[v] if cached else current+[v]
     return dict(ids=ids,stop=stop,min_observed_top1_margin=min_margin,
-                cache_equivalence_certified=False)
+                cache_equivalence_certified=False,latency=clock.receipt())
 
 def stream_language_value(model,problem,window,retain_history=True,retain_attention=False,retrieval=None):
     """Teacher-forced original AR source under explicit segmented policy.
@@ -130,6 +133,8 @@ def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_his
     if fine_owners and not retain_attention:raise ValueError("fine owners require retained moments")
     from scripts.x369_moment_hybrid import seal
     if archive is not None and model.cfg.attention_mode!="kv":raise ValueError("KV1 archive requires KV source")
+    from scripts.x369_runtime_metrics import DecodeClock
+    timer=DecodeClock()
     peak_attention_bytes=0
     kv=hist=None;position=clock=0;resets=[];chunks=[];out=None;generated=[];stop="budget";segment_tokens=[];segment_chunks=[]
     def consume(tokens):
@@ -162,6 +167,7 @@ def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_his
             z=out[0][0,-1]
             if not bool(torch.isfinite(z).all()):raise ValueError("nonfinite stream logits")
             v=int(z.argmax())
+            timer.decision(v!=eos)
             if v==eos:stop="eos";break
             generated.append(v)
             if j+1==budget:break
@@ -169,7 +175,7 @@ def stream_generate(model,context_ids,budget,eos,kwargs,device,window,retain_his
             consume([v])
     if archive is not None:archive.capture(kv,hist,out[0][:,-1],clock,segment_tokens,segment_chunks)
     seal(fine_owners)
-    return dict(ids=generated,stop=stop,prompt_ids=list(context_ids),prompt_tokens=len(context_ids),
+    return dict(ids=generated,stop=stop,latency=timer.receipt(),prompt_ids=list(context_ids),prompt_tokens=len(context_ids),
         consumed_tokens=clock,unconsumed_generated_suffix=len(context_ids)+len(generated)-clock,
         segment_reset_times=resets,source_chunk_lengths=chunks,attention_window=window,
         final_segment_position=position,retained_recurrent_history=retain_history,
