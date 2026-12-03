@@ -72,3 +72,42 @@ def reopen(hot,cold):
 
 def payload(packet):
     return sum(v.numel()*v.element_size() for v in packet.values())
+
+
+def archive_words(values,hot):
+    """Lossless cold archive; byte-plane XOR, raw compressed or literal.
+    Host byte packing only, not neural arithmetic. Choose shortest payload
+    before metadata; archive plus separately resident hot may still cost
+    more than source alone. Exact source words remain recoverable.
+    """
+    import sys,zlib
+    if sys.byteorder!="little":raise ValueError("little-endian archive")
+    x=values.detach().cpu().contiguous()
+    base=decode(hot["code"],hot["exponent"]).cpu().contiguous()
+    if x.shape!=base.shape or x.dtype!=torch.float32:raise ValueError("source archive layout")
+    raw=x.numpy().tobytes()
+    xor=torch.bitwise_xor(x.view(torch.int32),base.view(torch.int32))
+    planes=xor.view(torch.uint8).reshape(-1,4).T.contiguous().numpy().tobytes()
+    candidates=[("raw",raw),("zlib-raw",zlib.compress(raw,1)),("zlib-xor-planes",zlib.compress(planes,1))]
+    mode,payload=min(candidates,key=lambda p:len(p[1]))
+    return dict(mode=mode,payload=payload,shape=list(x.shape))
+
+def restore_archive(hot,archive):
+    import sys,zlib,math
+    if sys.byteorder!="little":raise ValueError("little-endian archive")
+    shape=tuple(archive["shape"]);base=decode(hot["code"],hot["exponent"]).cpu().contiguous()
+    if shape!=tuple(base.shape):raise ValueError("archive shape")
+    n=4*math.prod(shape);mode=archive["mode"];data=archive["payload"]
+    if mode in ("zlib-raw","zlib-xor-planes"):
+        obj=zlib.decompressobj()
+        data=obj.decompress(data,n+1)
+        if len(data)!=n or not obj.eof or obj.unused_data or obj.unconsumed_tail:
+            raise ValueError("invalid compressed archive extent")
+    elif mode!="raw":raise ValueError("archive mode")
+    if len(data)!=n:raise ValueError("archive byte extent")
+    if n==0:return base
+    b=torch.frombuffer(bytearray(data),dtype=torch.uint8)
+    if mode=="zlib-xor-planes":
+        v=b.reshape(4,-1).T.contiguous().view(torch.int32).reshape(shape)
+        return torch.bitwise_xor(base.view(torch.int32),v).view(torch.float32)
+    return b.view(torch.float32).reshape(shape)
