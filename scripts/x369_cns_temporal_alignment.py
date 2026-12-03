@@ -63,7 +63,7 @@ def cka(x,y):
     return None if not bool(d>0) else float((x.T@y).square().sum()/d)
 
 @torch.no_grad()
-def audit(episodes,*,lag,rank,ridge,device="cuda",evaluate="dev",max_rows=4096):
+def audit(episodes,*,lag,rank,ridge,device="cuda",evaluate="dev",max_rows=4096,common_start=None):
     """Nonnegative lag: CNS at i, learner at i+lag, same episode only.
     Control for local observation and previous executed commands at the
     *target* boundary, plus previous learner state. Compare same rows.
@@ -75,6 +75,8 @@ def audit(episodes,*,lag,rank,ridge,device="cuda",evaluate="dev",max_rows=4096):
     if (type(lag)is not int or lag<0 or type(rank)is not int or rank<1
             or not 0<ridge<float("inf") or evaluate not in ("dev","heldout")
             or not 1<=max_rows<=4096):raise ValueError("registered audit")
+    common_start=max(1,lag) if common_start is None else common_start
+    if type(common_start)is not int or common_start<max(1,lag):raise ValueError("common lag cohort")
     groups={"train":[],"dev":[],"heldout":[]};ids=set();families={};clock=None;identity=None;total=0
     for e in episodes:
         sp=e["split"];rev=tuple(e[k] for k in ("cns_revision","lila_revision","port_revision","signal_kind","clock_revision"))
@@ -86,7 +88,7 @@ def audit(episodes,*,lag,rank,ridge,device="cuda",evaluate="dev",max_rows=4096):
         ids.add(e["id"])
         if families.setdefault(e["family"],sp)!=sp:raise ValueError("family leakage")
         t=torch.as_tensor(e["ticks"])
-        if t.ndim!=1 or t.dtype!=torch.long or len(t)<lag+3 or not bool((t[1:]>t[:-1]).all()):
+        if t.ndim!=1 or t.dtype!=torch.long or len(t)<common_start+2 or not bool((t[1:]>t[:-1]).all()):
             raise ValueError("decision clock")
         dt=t[1:]-t[:-1]
         if not bool((dt==dt[0]).all()):raise ValueError("uniform decision ticks for lag audit")
@@ -95,10 +97,10 @@ def audit(episodes,*,lag,rank,ridge,device="cuda",evaluate="dev",max_rows=4096):
         c,h,o,a,y=(torch.as_tensor(e[k],device=device,dtype=torch.float64) for k in ("cns","lila","observation","command","consequence"))
         if any(v.ndim!=2 or len(v)!=len(t) or not v.shape[1] or not torch.isfinite(v).all() for v in (c,h,o,a,y)):
             raise ValueError("paired boundary features")
-        j=torch.arange(max(1,lag),len(t),device=device);i=j-lag
+        j=torch.arange(common_start,len(t),device=device);i=j-lag
         # No target command or future consequence in nuisance features.
         b=torch.cat((o[j],a[j-1],h[j-1]),1)
-        groups[sp].append((c[i],h[j],b,y[j]));total+=len(j)
+        groups[sp].append((c[i],h[j],b,y[j],a[j]));total+=len(j)
         if total>max_rows or max(c.shape[1],h.shape[1],b.shape[1],y.shape[1])>2048:
             raise ValueError("bounded audit rows/features; compress population first")
     def merge(sp):
@@ -108,8 +110,8 @@ def audit(episodes,*,lag,rank,ridge,device="cuda",evaluate="dev",max_rows=4096):
     # Frozen training normalization, including nuisance features.
     def norm(i,x):
         z=tr[i];return (x-z.mean(0))/z.std(0,unbiased=False).clamp_min(1e-8)
-    ct,ht,bt,yt=[norm(i,v) for i,v in enumerate(tr)]
-    ce,he,be,ye=[norm(i,v) for i,v in enumerate(ev)]
+    ct,ht,bt,yt,at=[norm(i,v) for i,v in enumerate(tr)]
+    ce,he,be,ye,ae=[norm(i,v) for i,v in enumerate(ev)]
     wc,wh=fit(bt,ct,ridge),fit(bt,ht,ridge)
     rc,rl=ct-predict(wc,bt),ht-predict(wh,bt)
     ec,el=ce-predict(wc,be),he-predict(wh,be)
@@ -122,15 +124,17 @@ def audit(episodes,*,lag,rank,ridge,device="cuda",evaluate="dev",max_rows=4096):
     def rotate(z,sp):
         return torch.cat([p.roll(max(1,len(p)//2),0) for p in z.split([len(q[0]) for q in groups[sp]])])
     def mse(a,b):return float((a-b).square().mean())
-    def score(target_t,target_e):
-        baseline=predict(fit(bt,target_t,ridge),be)
+    def score(target_t,target_e,base_t=bt,base_e=be):
+        baseline=predict(fit(base_t,target_t,ridge),base_e)
         def augmented(z,v):
-            return predict(fit(torch.cat((bt,z),1),target_t,ridge),torch.cat((be,v),1))
+            return predict(fit(torch.cat((base_t,z),1),target_t,ridge),torch.cat((base_e,v),1))
         return dict(baseline_mse=mse(baseline,target_e),
             cns_mse=mse(augmented(zt,ze),target_e),
             shuffled_mse=mse(augmented(rotate(zt,"train"),rotate(ze,evaluate)),target_e))
     return dict(signal_kind=identity[3],revisions=list(identity),lag_decisions=lag,
-        decision_ticks=clock,rank=rank,split=evaluate,train_rows=len(ct),eval_rows=len(ce),
+        decision_ticks=clock,common_start=common_start,rank=rank,split=evaluate,train_rows=len(ct),eval_rows=len(ce),
         raw_cka=cka(ce,he),conditional_cka=cka(ec,el),chart_mse=mse(ze,zel),
         shuffled_chart_mse=mse(rotate(ze,evaluate),zel),learner=score(ht,he),
-        consequence=score(yt,ye),causal_effect_certified=False,biological_spikes_certified=False)
+        consequence=score(yt,ye),
+        consequence_given_action=score(yt,ye,torch.cat((bt,at),1),torch.cat((be,ae),1)),
+        causal_effect_certified=False,biological_spikes_certified=False)
