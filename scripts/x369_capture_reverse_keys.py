@@ -58,6 +58,9 @@ def main():
     vocab=json.loads(pinned(base,s["vocabulary"]).read_bytes());mapping=vocab["lila_token_ids"]
     if (not isinstance(mapping,list) or len(mapping)<2 or any(not isinstance(m,list) or not m for m in mapping)
             or len({tuple(m) for m in mapping})!=len(mapping)):raise ValueError("explicit distinct symbol mapping")
+    if vocab.get("schema")=="x369.tinystories-identity-vocab.v1":
+        if vocab["tokenizer_sha256"]!=s["lila"]["tokenizer"]["sha256"] or mapping!=[[i] for i in range(len(mapping))]:
+            raise ValueError("same native TinyStories tokenizer and identity mapping")
     bank=read_bank(pinned(base,s["bank"]),len(mapping),s["max_symbols"])
     if not 0<=a.start<a.stop<=len(bank) or a.stop-a.start>64:raise ValueError("bounded row shard")
     if any(r["split"]!="train" for r in bank[a.start:a.stop]):raise ValueError("train targets only")
