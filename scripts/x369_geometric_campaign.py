@@ -260,10 +260,11 @@ def advance(a):
 def trace_summary(trace):
     if not trace:return dict(steps=0,target_tokens=0,seconds=0.,tokens_per_second=None,
         peak_allocated_bytes=None,train_ce_before=None,train_ce_after=None,points=[])
-    n=0;secs=0.;points=[]
+    n=0;secs=0.;points=[];seen=set();draws=0
     for q in trace:
         n+=q["target_tokens"];secs+=q["seconds"]
-        points.append(dict(step=q["step"],tokens=n,seconds=secs,
+        seen.update(q["row_indices"]);draws+=len(q["row_indices"])
+        points.append(dict(step=q["step"],tokens=n,seconds=secs,row_draws=draws,distinct_rows=len(seen),
             ce_before=q.get("train_ce_before"),ce_after=q.get("train_ce_after"),
             objective_before=q.get("objective_before"),objective_after=q.get("objective_after"),
             tokens_per_second=q["tokens_per_second"],peak_allocated_bytes=q["peak_bytes"]))
@@ -271,6 +272,47 @@ def trace_summary(trace):
         peak_allocated_bytes=max(q["peak_bytes"] for q in trace),
         train_ce_before=trace[0].get("train_ce_before"),train_ce_after=trace[-1].get("train_ce_after"),
         points=points)
+
+
+def language_curve(arm,train_rows):
+    """Attach actual cumulative compute and coverage to complete AR dev points.
+    Segment-relative counters: an extended run does not pretend to include
+    the parent segment's compute. No interpolation or heldout selection.
+    """
+    start=arm["start"];trace=arm["training"]["points"]
+    by_step={q["step"]:q for q in trace}
+    out=[]
+    for q in sorted(arm["development"],key=lambda q:q["identity"]["step"]):
+        if q["identity"]["objective"]!="ar":continue
+        t=q["identity"]["step"]
+        require(t==start or t in by_step,"quality point has no committed compute")
+        p=by_step.get(t,dict(tokens=0,seconds=0.,row_draws=0,distinct_rows=0))
+        n=q["target_tokens"];correct=q.get("top1_correct")
+        require(type(n)is int and n>0 and math.isfinite(q["ce_nats"]),"finite language point")
+        if correct is not None:
+            require(type(correct)is int and 0<=correct<=n and q["top1_accuracy"]==correct/n,"accuracy accounting")
+        draws=p["row_draws"];distinct=p["distinct_rows"]
+        out.append(dict(step=t,segment_target_tokens=p["tokens"],segment_train_seconds=p["seconds"],
+            segment_row_draws=draws,segment_distinct_rows=distinct,
+            segment_row_coverage=distinct/train_rows,segment_equivalent_passes=draws/train_rows,
+            dev_target_tokens=n,dev_ce_nats=q["ce_nats"],dev_top1_accuracy=None if correct is None else correct/n,
+            model_sha256=q["identity"]["model_sha256"]))
+    return out
+
+def matched_language(arms,train_rows):
+    require(type(train_rows)is int and train_rows>0,"positive registered train size")
+    curves={k:language_curve(v,train_rows) for k,v in arms.items() if "development" in v}
+    # Match only actual complete observations at equal segment start and
+    # target-token exposure; different optimizer costs remain visible.
+    groups={}
+    for name,curve in curves.items():
+        for q in curve:
+            key=(arms[name]["start"],q["step"],q["segment_target_tokens"],q["dev_target_tokens"])
+            groups.setdefault(key,{})[name]=q
+    return dict(curves=curves,matched=[dict(start=k[0],step=k[1],segment_target_tokens=k[2],
+        dev_target_tokens=k[3],arms=v) for k,v in sorted(groups.items()) if len(v)>1],
+        scope="same campaign, segment-relative compute, no heldout, no interpolation",
+        generation_quality_measured=False,release_admitted=False)
 
 def report(a):
     # No GPU work, no scoring-driven selection and no training changes.
@@ -314,8 +356,14 @@ def report(a):
             result[arm]=dict(step=step,target=s["steps"],start=start,execution=m["execution"],
                 training=trace_summary([] if last is None else last["trace"][start:]),development=points,
                 stream_development=stream,paired_development=paired)
-        print(json.dumps(dict(schema="x369.geometric-campaign.report.v1",campaign=reg,
-            arms=result,heldout_opened=False,release_admitted=False),allow_nan=False))
+        summary=dict(schema="x369.geometric-campaign.report.v1",campaign=reg,
+            arms=result,heldout_opened=False,release_admitted=False)
+        if reg.get("language_quality"):
+            train=(a.spec.parent/s["train_ids"]["path"]).resolve(strict=True)
+            require(sha(train)==s["train_ids"]["sha256"],"report train bytes")
+            arr=np.load(train,mmap_mode="r",allow_pickle=False)
+            summary["language_quality"]=matched_language(result,len(arr))
+        print(json.dumps(summary,allow_nan=False))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
