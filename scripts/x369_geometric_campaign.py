@@ -60,7 +60,11 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
         root=a.corpus.resolve(strict=True);pr=root/"provenance.json"
         require(sha(pr)==a.corpus_sha256,"packed corpus receipt identity")
         m=strict_json(pr.read_bytes())
-        require(m["schema"]=="x369.local-token-windows.v1" and m["tokenizer_sha256"]==s["tokenizer"]["sha256"] and m["known_lineage_isolation"] is True,"same tokenizer and admitted corpus")
+        legacy=m["schema"]=="x369.legacy-tinystories-windows.v1"
+        require(m["tokenizer_sha256"]==s["tokenizer"]["sha256"] and (
+            (m["schema"]=="x369.local-token-windows.v1" and m["known_lineage_isolation"] is True) or
+            (legacy and m["exact_train_development_window_isolation"] is True and m["heldout_opened"] is False and m["release_admitted"] is False)),
+            "same tokenizer and admitted corpus")
         for k,split in (("train_ids","train"),("dev_ids","development")):
             p=root/(split+"_ids.npy");h=m["array_sha256"][split]
             require(sha(p)==h,"packed corpus bytes")
@@ -68,7 +72,9 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
             require(x.dtype==np.int64 and x.shape==(m["counts"][split],m["length"]) and len(x)>0,"packed corpus shape")
             new[k]=dict(path=str(p),sha256=h)
         require(new["train_ids"]["sha256"]!=new["dev_ids"]["sha256"],"distinct train/dev")
-        corpus=dict(provenance_sha256=a.corpus_sha256,counts=m["counts"],length=m["length"],heldout_opened=False)
+        corpus=dict(provenance_sha256=a.corpus_sha256,counts=m["counts"],length=m["length"],heldout_opened=False,
+            schema=m["schema"],historical_train_only=legacy,prior_development_exposure_unknown=legacy,
+            known_lineage_isolation=m["known_lineage_isolation"])
     else:require(getattr(a,"corpus_sha256",None) is None,"corpus receipt without corpus")
     a.output.mkdir(mode=0o700,parents=True,exist_ok=False)
     exclusive_json(a.output/"spec.json",new)
