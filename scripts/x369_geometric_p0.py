@@ -128,16 +128,25 @@ def problem(ids,reg,seed):
     s=reg["spec"];return task(ids,reg["objective"],reg["prefix"],seed,reg["rounds"])
 
 @torch.no_grad()
-def evaluate(model,dev,reg,device,start,end):
-    total=0;sum_ce=0.
+def evaluate(model,dev,reg,device,start,end,*,quality=False):
+    total=0;sum_ce=0.;correct=0
     for i in range(start,end):
         ids=torch.as_tensor(dev[i:i+1].copy(),device=device,dtype=torch.long)
-        _,ce,n=forward(model,problem(ids,reg,reg["spec"]["seed"]+1000003+i))
+        pr=problem(ids,reg,reg["spec"]["seed"]+1000003+i)
+        if quality:
+            from scripts.x369_geometric_learning import loss
+            x,y,attn,mask,prefix=pr
+            logits,h,_,_=model(x,attention_mask=attn,denoise_mask=mask,refinement_prefix=prefix,**kwargs(model))
+            _,ce,n=loss(model,h,logits,y,mask)
+            correct+=int(((logits.argmax(-1)==y) if mask is None else (logits.argmax(-1)==y)[mask]).sum())
+        else:_,ce,n=forward(model,pr)
         total+=n;sum_ce+=float(ce)*n
-    return dict(start=start,end=end,loss_sum=sum_ce,target_tokens=total,ce_nats=sum_ce/total,
+    q=dict(start=start,end=end,loss_sum=sum_ce,target_tokens=total,ce_nats=sum_ce/total,
         perplexity=math.exp(sum_ce/total) if reg["objective"]=="ar" else None,
         masked_token_exp_ce=math.exp(sum_ce/total) if reg["objective"]=="block" else None,
         same_corruption_schedule=True)
+    if quality:q.update(top1_correct=correct,top1_accuracy=correct/total)
+    return q
 
 def main_run(a):
     spec=a.spec.resolve();s=strict_json(spec.read_bytes());assets=admission(s,spec.parent)
@@ -222,7 +231,7 @@ def main_run(a):
         require(d!=parent and not d.is_relative_to(parent) and not parent.is_relative_to(d),"separate continuation directory")
     if mp.exists():require(strict_json(mp.read_bytes())==reg,"registration changed")
     else:
-        require(a.action in ("train","eval","preflight") and (not d.exists() or not any(d.iterdir())),
+        require(a.action in ("train","eval","quality_eval","preflight") and (not d.exists() or not any(d.iterdir())),
                 "register new run with train/eval")
         d.mkdir(parents=True,exist_ok=True);(durable_receipt if process_mode else exclusive_json)(mp,reg)
     step,last=chain(d,reg)
@@ -501,24 +510,27 @@ def main_run(a):
             if out.exists():require(strict_json(out.read_bytes())==q,"paired eval changed")
             else:exclusive_json(out,q)
         print(json.dumps(q,allow_nan=False))
-    elif a.action=="eval":
+    elif a.action in ("eval","quality_eval"):
+        quality=a.action=="quality_eval"
         eval_kind=a.eval_objective or a.objective
+        require(not quality or eval_kind=="ar","AR language quality receipt")
         evalreg=dict(reg,objective=eval_kind)
         identity=dict(step=step,model_sha256=model_digest(model),registration_sha256=file_sha256(mp),
                       ids_sha256=s["dev_ids"]["sha256"],objective=eval_kind)
-        label=f"{eval_kind}_{step:06d}"
+        label=("quality_" if quality else "")+f"{eval_kind}_{step:06d}"
         root=d/f"dev_shards_{label}";root.mkdir(exist_ok=True)
         parts=[];executed=False
         for start in range(0,len(dev),a.eval_rows):
             end=min(start+a.eval_rows,len(dev));out=root/f"rows_{start:06d}.json"
             if not out.exists():
                 if executed:break
-                q=evaluate(model,dev,evalreg,"cuda:0",start,end);q.update(identity=identity)
+                q=evaluate(model,dev,evalreg,"cuda:0",start,end,quality=quality);q.update(identity=identity)
                 require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
                 exclusive_json(out,q);executed=True
             q=strict_json(out.read_bytes())
             require(q["identity"]==identity and q["start"]==start and q["end"]==end and
                     q["target_tokens"]>0 and math.isfinite(q["loss_sum"]),"dev shard")
+            if quality:require(type(q["top1_correct"]) is int and 0<=q["top1_correct"]<=q["target_tokens"],"quality shard")
             parts.append(q)
         complete=bool(parts) and parts[-1]["end"]==len(dev)
         if complete:
@@ -526,6 +538,8 @@ def main_run(a):
             q=dict(identity=identity,complete=True,target_tokens=n,ce_nats=ce,
                 perplexity=math.exp(ce) if eval_kind=="ar" else None,
                 masked_token_exp_ce=math.exp(ce) if eval_kind=="block" else None,release_admitted=False)
+            if quality:
+                count=sum(p["top1_correct"] for p in parts);q.update(top1_correct=count,top1_accuracy=count/n)
             out=d/f"dev_{label}.json"
             if out.exists():require(strict_json(out.read_bytes())==q,"eval changed")
             else:exclusive_json(out,q)
@@ -692,7 +706,7 @@ def main_run(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("train","eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit","kv_replay","fibre_assay","fibre_rank_assay","preflight"))
+    p.add_argument("action",choices=("train","eval","quality_eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit","kv_replay","fibre_assay","fibre_rank_assay","preflight"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
     p.add_argument("--geometry",choices=("c2_c3_residual",),default="c2_c3_residual")
     p.add_argument("--objective",choices=("ar","block"),default="ar")
