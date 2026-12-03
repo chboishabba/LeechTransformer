@@ -133,20 +133,22 @@ class OnlinePopulation:
         return self.key
 
 class SpikeMotor:
-    def __init__(self,base,s,cp,device,*,equitable=None):
+    def __init__(self,base,s,cp,device,*,equitable=None,defect_cut=None,guard_mv=0.):
         from dashi.analysis.malecns_spike_source import registered_engine
         from dashi.analysis.malecns_conductance_shadow import ConductanceShadow,ConductanceReference
         m,graph,pop,order,mode=model_inputs(base,s)
         if cp["physical_model"]!=mode:raise ValueError("same physical model lane")
-        self.quotient_sha=None;multiplicity=None
-        if equitable is None:
+        self.quotient_sha=None;multiplicity=None;cut=None
+        if equitable is not None and defect_cut is not None:raise ValueError("one registered cut")
+        ref=equitable if defect_cut is None else defect_cut
+        if ref is None:
             q=torch.load(graph,map_location="cpu",weights_only=True,mmap=True)
             if q["ids"]!=order:raise ValueError("same anatomical node order")
             self.e,self.addr,self.feat,self.gain,_=registered_engine(m,q,device);del q
         else:
             from dashi.analysis.malecns_spike_equitable import open_quotient
-            q=torch.load(pinned(base,equitable),map_location="cpu",weights_only=True,mmap=True)
-            if (q["schema"]!="malecns.spike-equitable.v1" or q["model_sha"]!=s["model"]["sha256"]
+            q=torch.load(pinned(base,ref),map_location="cpu",weights_only=True,mmap=True)
+            if (q["schema"]!=("malecns.spike-equitable.v1" if defect_cut is None else "malecns.spike-defect-cut.v1") or q["model_sha"]!=s["model"]["sha256"]
                     or q["graph_sha"]!=m["graph"]["sha256"] or q["population_sha"]!=s["population"]["sha256"]
                     or q["neuron_order_sha"]!=s["neuron_order"]["sha256"]
                     or q["population_receipt_sha"]!=s["population_receipt"]["sha256"]
@@ -158,9 +160,14 @@ class SpikeMotor:
                     or not torch.equal(torch.bincount(colour,minlength=k),mult)
                     or not torch.equal(p[colour],pop)):
                 raise ValueError("source multiplicity and population transport")
-            self.e,self.addr,self.feat,self.gain=open_quotient(m,q,device)
-            pop=p;multiplicity=mult.to(device);self.quotient_sha=equitable["sha256"];del q
-        self.shadow=None
+            if defect_cut is None:self.e,self.addr,self.feat,self.gain=open_quotient(m,q,device)
+            else:
+                from dashi.analysis.malecns_spike_defect_cut import open_cut
+                self.e,self.addr,self.feat,self.gain,cut=open_cut(m,q,device,guard_mv)
+            pop=p;multiplicity=mult.to(device);self.quotient_sha=ref["sha256"];del q
+        self.shadow=cut
+        self.defect_cut=cut is not None
+        self.max_voltage_radius=0.;self.max_synaptic_radius=0.
         if mode=="shadow":self.shadow=ConductanceShadow(self.e,**m["conductance_shadow"])
         elif mode=="reference":self.shadow=ConductanceReference(self.e,**m["conductance_reference"],
             **{k:m["lif"][k] for k in ("dt","tau_m","tau_s")})
@@ -184,7 +191,10 @@ class SpikeMotor:
             if self.shadow is None:j,work=self.e.step(self.state,self.drive)
             else:
                 nxt,j,receipt=self.shadow.step(self.state,self.drive)
-                if nxt is None:raise RuntimeError("unpaid conductance refinement at tick "+str(self.state["tick"]))
+                if self.defect_cut:
+                    self.max_voltage_radius=max(self.max_voltage_radius,receipt["max_voltage_radius"])
+                    self.max_synaptic_radius=max(self.max_synaptic_radius,receipt["max_synaptic_radius"])
+                if nxt is None:raise RuntimeError("unpaid source refinement at tick "+str(self.state["tick"]))
                 self.state=nxt;work=receipt["edge_actions"]
             self.work+=work
             n+=len(j)
