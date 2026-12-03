@@ -38,3 +38,18 @@ def test_fixed_readout_does_not_commute_with_untransported_addresses():
     y=b.advance(2,torch.tensor([1]),torch.tensor([1]))
     assert x[0]==1 and y[0]==0
     assert x[:2].sum()==y[:2].sum()
+
+
+def test_synchronous_block_population_multiplicity():
+    rng=torch.Generator().manual_seed(369)
+    sizes=torch.tensor([2,3,5,7]);p=torch.tensor([0,1,0,-1])
+    colour=torch.arange(4).repeat_interleave(sizes);pop=p[colour]
+    full=OnlinePopulation(pop,[.001,.01,.04],.0001)
+    small=OnlinePopulation(p,[.001,.01,.04],.0001,sizes)
+    for before in range(0,100,5):
+        t=torch.arange(before+1,before+6).repeat_interleave(4);j=torch.arange(4).repeat(5)
+        keep=torch.rand(len(t),generator=rng)<.4;t=t[keep];j=j[keep]
+        fi=torch.cat([torch.where(colour==k)[0] for k in j]) if len(j) else j
+        ft=t.repeat_interleave(sizes[j])
+        x=full.advance(before+5,ft,fi);y=small.advance(before+5,t,j)
+        torch.testing.assert_close(x,y,atol=1e-11,rtol=0)
