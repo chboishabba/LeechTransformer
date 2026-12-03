@@ -72,6 +72,7 @@ def main():
             or any(type(i)is not int or not 0<=i<len(ms) or ms[i].split not in ("dev","heldout") for i in evaluation)
             or len(set(evaluation))!=len(evaluation)):raise ValueError("split-bound schedule")
     a.directory.mkdir(parents=True,exist_ok=True)
+    if s.get("require_port_anchor") is not True:raise ValueError("resident production requires anchored unforced chart")
     net=open_maze_model(s,base);control=initialize_control(net,s)
     dev=next(net.parameters()).device
     if dev.type!="cuda":raise ValueError("native GPU required")
@@ -107,6 +108,7 @@ def main():
                      control=control,learning=False,donor_assisted=False)
             with dest.open("x") as f:json.dump(r,f,allow_nan=False,indent=2)
         return
+    start_revision=revision
     for _ in range(a.max_episodes):
         if revision>=len(schedule) or time.monotonic()-start>=a.soft_seconds:break
         i=schedule[revision];seed=s["seed"]+revision
@@ -138,6 +140,6 @@ def main():
         parent=digest(dest);dt=time.monotonic()-start
         print(json.dumps(dict(revision=revision,total=len(schedule),checkpoint_sha=parent,
             resource=resource,checkpoint_bytes=dest.stat().st_size,elapsed=dt,
-            rate=revision/max(dt,1e-9),eta=(len(schedule)-revision)*dt/max(revision,1)),allow_nan=False),flush=True)
+            rate=(revision-start_revision)/max(dt,1e-9),eta=(len(schedule)-revision)*dt/max(revision-start_revision,1)),allow_nan=False),flush=True)
 
 if __name__=="__main__":main()
