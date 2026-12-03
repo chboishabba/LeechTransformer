@@ -20,7 +20,7 @@ def build(root,prov,manifest,*,prefix,length,counts,seed):
         and all(type(v)is int and 1<=v<=4096 for v in counts.values()),"bounded registered task bank")
     assets={a["id"]:a for a in m["assets"]}
     require(len(assets)==len(m["assets"]),"unique assets")
-    owners={};candidates={};freq=Counter();group_split={}
+    candidates={};freq=Counter();group_split={}
     for split in counts:
         path=root/(split+"_ids.npy");require(sha(path)==p["array_sha256"][split],"same token array")
         x=np.load(path,mmap_mode="r",allow_pickle=False);ix=p["index"][split]
@@ -33,7 +33,6 @@ def build(root,prov,manifest,*,prefix,length,counts,seed):
             if a["family"]!="tinystories":continue
             w=tuple(map(int,x[i,:length]));require(all(0<=z<p["vocab"] for z in w),"token IDs")
             key=w[:prefix];freq[key]+=1
-            owners.setdefault(key,set()).add(split)
             rows.append((i,a,r,w))
         candidates[split]=rows
     bank=[];sources=[];selected={}
