@@ -95,3 +95,42 @@ def audit(bank,rank,*,device="cuda",evaluate="dev",ridge=1e-4):
         consumer_mean_control=normalized_error(tr["consumer"].mean(0).expand_as(y),y),
         functional_native_intervention=False,universal_invariant=False)
     return result
+
+
+@torch.no_grad()
+def positive_pair_audit(bank,edges_cns,edges_lila,rank,*,device="cuda",max_events=256):
+    """Bounded train-only JEPA whitened-MSE graph comparator.
+    Two independently supplied, attributed positive-pair ledgers share
+    event identities. No arbitrary declaration of semantically good views:
+    caller must verify each pair is the intended same scene/intervention.
+    This uses the existing finite spectral oracle, not full JEPA training.
+    """
+    from scripts.x369_teacher_geometry import spectral_positive_chart
+    validate(bank)
+    ids=[r["event_id"] for r in bank if r["split"]=="train"]
+    if not 2<len(ids)<=max_events<=256:raise ValueError("bounded positive graph")
+    idx={v:i for i,v in enumerate(ids)}
+    def graph(edges):
+        p=torch.zeros((len(ids),len(ids)),dtype=torch.float64,device=device)
+        for e in edges:
+            if e["left"] not in idx or e["right"] not in idx or not e.get("pair_ref"):
+                raise ValueError("attributed train pair")
+            w=float(e["weight"])
+            if not 0<w<float("inf"):raise ValueError("positive mass")
+            i,j=idx[e["left"]],idx[e["right"]]
+            p[i,j]+=w
+            if i!=j:p[j,i]+=w
+        if not bool(p.sum()>0):raise ValueError("empty pair graph")
+        return p/p.sum()
+    a,b=graph(edges_cns),graph(edges_lila)
+    x,gx,kx=spectral_positive_chart(a,rank)
+    y,gy,ky=spectral_positive_chart(b,rank)
+    # Compare weighted-orthonormal spectral projectors on event support,
+    # not arbitrary eigenvector signs or a chosen basis within a subspace.
+    u=x*a.sum(1).sqrt()[:,None];v=y*b.sum(1).sqrt()[:,None]
+    return dict(events=len(ids),rank=rank,cns_gap=float(gx),lila_gap=float(gy),
+        positive_joint_difference=float((a-b).norm()),
+        normalized_kernel_difference=float((kx-ky).norm()),
+        projector_difference=float((u@u.T-v@v.T).norm()),
+        principal_cosines=torch.linalg.svdvals(u.T@v).cpu().tolist(),
+        good_views_certified=False,heldout_native_transfer=False)
