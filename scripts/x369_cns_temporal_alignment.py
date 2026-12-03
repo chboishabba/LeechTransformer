@@ -8,6 +8,16 @@ import math
 import torch
 
 @torch.no_grad()
+def population_interval(trace,tau,group,age,elapsed):
+    """One strict-past interval. Shared offline/online accumulation.
+    group excludes -1; age in seconds, strictly positive.
+    """
+    trace.mul_(torch.exp(-elapsed/tau))
+    count=trace.new_zeros(trace.shape[1]).index_add_(0,group,torch.ones_like(age))
+    trace.index_add_(1,group,torch.exp(-age[None,:]/tau))
+    return torch.cat((count,trace.flatten()))
+
+@torch.no_grad()
 def spike_features(ticks,neurons,boundaries,population,*,start,tick_seconds,taus,max_events=2_000_000):
     """Encode events in [previous boundary, current boundary).
     population: [neuron] long, -1 excludes a neuron, contiguous group IDs.
@@ -38,12 +48,9 @@ def spike_features(ticks,neurons,boundaries,population,*,start,tick_seconds,taus
     bs=boundaries.cpu().tolist();trace=torch.zeros((len(taus),g),device=ticks.device,dtype=torch.float64)
     tau=trace.new_tensor(taus)[:,None];out=[];lo=0;prev=start
     for hi,b in zip(ends,bs):
-        trace*=torch.exp(-((b-prev)*tick_seconds)/tau)
         group=population[neurons[lo:hi]];keep=group>=0;group=group[keep]
         age=(b-ticks[lo:hi][keep]).double()*tick_seconds
-        count=trace.new_zeros(g).index_add_(0,group,torch.ones_like(age))
-        trace.index_add_(1,group,torch.exp(-age[None,:]/tau))
-        out.append(torch.cat((count,trace.flatten())))
+        out.append(population_interval(trace,tau,group,age,(b-prev)*tick_seconds))
         lo=hi;prev=b
     return torch.stack(out)
 
