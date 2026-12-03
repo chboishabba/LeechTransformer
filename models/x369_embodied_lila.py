@@ -9,6 +9,7 @@ from torch import nn
 from torch.nn import functional as F
 from models.model import LeechGPT
 from models.x369_connectome_recurrent import ConnectomeRecurrent
+from models.x369_reduced_connectome import ReducedConnectome
 from scripts.x369_egocentric_maze import ACTIONS, FEATURES, Arena
 
 ARMS=("baseline","answer_only","full_ooda","shuffled_feedback")
@@ -16,16 +17,20 @@ ARMS=("baseline","answer_only","full_ooda","shuffled_feedback")
 class EmbodiedLila(nn.Module):
     def __init__(self, backbone, core, sensors, readback, encode, *, mode_kwargs=None):
         super().__init__()
-        if not isinstance(backbone,LeechGPT) or not isinstance(core,ConnectomeRecurrent):
+        if not isinstance(backbone,LeechGPT) or not isinstance(core,(ConnectomeRecurrent,ReducedConnectome)):
             raise TypeError("actual native recipient and backbone required")
         if core.ports.shape[0]!=len(ACTIONS):
             raise ValueError("six explicit motor ports")
+        self.compact=isinstance(core,ReducedConnectome)
         for ids in (sensors,readback):
-            if not ids or len(set(ids))!=len(ids) or any(type(i)is not int or not 0<=i<core.n for i in ids):
+            if not ids or len(set(ids))!=len(ids) or any(type(i)is not int or i<0 or (not self.compact and i>=core.n) for i in ids):
                 raise ValueError("explicit chart addresses")
+        if self.compact and (core.B.shape[1]!=len(sensors) or core.H.shape[0]!=len(readback)):
+            raise ValueError("compiled port arity")
         if len(sensors)!=len(FEATURES):raise ValueError("sensor arity")
         ref=backbone.tok_emb.weight
-        if ref.device!=core.gen.device or ref.dtype!=core.gen.dtype:
+        core_ref=next(core.parameters())
+        if ref.device!=core_ref.device or ref.dtype!=core_ref.dtype:
             raise ValueError("common native dtype/device")
         self.backbone=backbone;self.core=core;self.encode=encode
         self.kw=dict(mode_kwargs or {})
@@ -43,10 +48,13 @@ class EmbodiedLila(nn.Module):
     def reset(self):
         return self.core.reset(1)
 
+    def read_state(self,state):
+        return self.core.read_state(state) if self.compact else state[self.readback].T
+
     def language(self,ids,state,targets=None):
         # This same backbone receives the embodied state in a language task.
         return self.backbone(ids,targets=targets,
-            connectome_bias=self.state_to_hidden(state[self.readback].T),**self.kw)
+            connectome_bias=self.state_to_hidden(self.read_state(state)),**self.kw)
 
     def observe(self,obs,state):
         if len(obs)!=len(FEATURES) or any(v not in (0,1) for v in obs):
@@ -59,9 +67,12 @@ class EmbodiedLila(nn.Module):
         _,h,_,_=self.language(ids,state)
         h=h[:,-1]
         sensor=state.new_tensor(obs)[None,:]+torch.tanh(self.hidden_to_sensor(h))
-        drive=torch.zeros_like(state).index_copy(0,self.sensors,sensor.T)
-        z,logits=self.core.step(state,drive)
-        key=torch.cat((h,z[self.readback].T),dim=-1)
+        if self.compact:
+            z,logits=self.core.sensor_step(state,sensor.T)
+        else:
+            drive=torch.zeros_like(state).index_copy(0,self.sensors,sensor.T)
+            z,logits=self.core.step(state,drive)
+        key=torch.cat((h,self.read_state(z)),dim=-1)
         return z,logits.T[0],key
 
     def prediction(self,key,action):
@@ -72,7 +83,7 @@ class EmbodiedLila(nn.Module):
 def collect(model,maze,*,max_steps,carry=True,greedy=False,seed=0):
     if type(max_steps)is not int or max_steps<1:raise ValueError("bounded episode")
     model.eval()  # deterministic dropout policy for replay and inference
-    gen=torch.Generator(device=model.core.gen.device).manual_seed(seed)
+    gen=torch.Generator(device=next(model.core.parameters()).device).manual_seed(seed)
     arena=Arena(maze);state=model.reset();records=[]
     for _ in range(max_steps):
         obs=arena.observe()
