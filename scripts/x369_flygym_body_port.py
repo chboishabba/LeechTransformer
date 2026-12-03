@@ -16,6 +16,7 @@ class FlyGymBody:
         self.observe_local=observe_local;self.substeps=substeps
         self.low=drive_low;self.high=drive_high
         self.tick=0;self.tick_seconds=float(sim.timestep)
+        self.wall_ids=frozenset();self.wall_contact_ticks=0
         if not math.isfinite(self.tick_seconds) or self.tick_seconds<=0:raise ValueError("physics clock")
         self.hybrid_obs=HybridControllerObservation;self.apply=apply_locomotion_action
     def observe(self):
@@ -34,6 +35,10 @@ class FlyGymBody:
             self.apply(self.sim,self.fly_name,action)
             self.sim.step_with_profile()
             self.tick+=1
+            if self.wall_ids:
+                contacts=self.sim.mj_data.contact
+                self.wall_contact_ticks+=int(any(int(contacts[i].geom1) in self.wall_ids or int(contacts[i].geom2) in self.wall_ids
+                                                 for i in range(self.sim.mj_data.ncon)))
         return self.observe()
 
 @torch.no_grad()
