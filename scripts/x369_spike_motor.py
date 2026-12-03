@@ -111,7 +111,10 @@ def calibrate(base,s,device):
 
 class OnlinePopulation:
     """Causal bounded state. Boundary-equal events are pending, not visible."""
-    def __init__(self,pop,taus,dt):
+    def __init__(self,pop,taus,dt,multiplicity=None):
+        self.multiplicity=multiplicity
+        if multiplicity is not None and (multiplicity.shape!=pop.shape or multiplicity.device!=pop.device or multiplicity.dtype!=torch.long or bool((multiplicity<1).any())):
+            raise ValueError('positive source multiplicity')
         self.pop=pop;self.dt=dt;self.tau=torch.tensor(taus,device=pop.device,dtype=torch.float64)[:,None]
         self.trace=self.tau.new_zeros((len(taus),int(pop.max())+1))
         self.tick=0;self.pending=torch.empty(0,device=pop.device,dtype=torch.long)
@@ -124,25 +127,45 @@ class OnlinePopulation:
         j=torch.cat((self.pending,neurons))
         self.pending=j[t==end].clone()
         mask=t<end;g=self.pop[j[mask]];age=(end-t[mask]).double()*self.dt;keep=g>=0
-        self.key=population_interval(self.trace,self.tau,g[keep],age[keep],(end-self.tick)*self.dt)
+        mass=None if self.multiplicity is None else self.multiplicity[j[mask][keep]]
+        self.key=population_interval(self.trace,self.tau,g[keep],age[keep],(end-self.tick)*self.dt,mass)
         self.tick=end
         return self.key
 
 class SpikeMotor:
-    def __init__(self,base,s,cp,device):
+    def __init__(self,base,s,cp,device,*,equitable=None):
         from dashi.analysis.malecns_spike_source import registered_engine
         from dashi.analysis.malecns_conductance_shadow import ConductanceShadow,ConductanceReference
         m,graph,pop,order,mode=model_inputs(base,s)
         if cp["physical_model"]!=mode:raise ValueError("same physical model lane")
-        q=torch.load(graph,map_location="cpu",weights_only=True,mmap=True)
-        if q["ids"]!=order:raise ValueError("same anatomical node order")
-        self.e,self.addr,self.feat,self.gain,_=registered_engine(m,q,device);del q
+        self.quotient_sha=None;multiplicity=None
+        if equitable is None:
+            q=torch.load(graph,map_location="cpu",weights_only=True,mmap=True)
+            if q["ids"]!=order:raise ValueError("same anatomical node order")
+            self.e,self.addr,self.feat,self.gain,_=registered_engine(m,q,device);del q
+        else:
+            from dashi.analysis.malecns_spike_equitable import open_quotient
+            q=torch.load(pinned(base,equitable),map_location="cpu",weights_only=True,mmap=True)
+            if (q["schema"]!="malecns.spike-equitable.v1" or q["model_sha"]!=s["model"]["sha256"]
+                    or q["graph_sha"]!=m["graph"]["sha256"] or q["population_sha"]!=s["population"]["sha256"]
+                    or q["neuron_order_sha"]!=s["neuron_order"]["sha256"]
+                    or q["population_receipt_sha"]!=s["population_receipt"]["sha256"]
+                    or q["source_nodes"]!=len(order) or q["real_arithmetic_only"] is not True):
+                raise ValueError("same registered equitable source")
+            colour=q["colour"];mult=q["multiplicity"];k=len(mult);p=q["population"]
+            if (colour.dtype!=torch.long or colour.shape!=pop.shape or mult.dtype!=torch.long
+                    or p.dtype!=torch.long or p.shape!=(k,) or k<1 or bool(((colour<0)|(colour>=k)).any())
+                    or not torch.equal(torch.bincount(colour,minlength=k),mult)
+                    or not torch.equal(p[colour],pop)):
+                raise ValueError("source multiplicity and population transport")
+            self.e,self.addr,self.feat,self.gain=open_quotient(m,q,device)
+            pop=p;multiplicity=mult.to(device);self.quotient_sha=equitable["sha256"];del q
         self.shadow=None
         if mode=="shadow":self.shadow=ConductanceShadow(self.e,**m["conductance_shadow"])
         elif mode=="reference":self.shadow=ConductanceReference(self.e,**m["conductance_reference"],
             **{k:m["lif"][k] for k in ("dt","tau_m","tau_s")})
         self.state=(self.shadow or self.e).reset()
-        self.enc=OnlinePopulation(pop.to(device),s["taus"],m["lif"]["dt"])
+        self.enc=OnlinePopulation(pop.to(device),s["taus"],m["lif"]["dt"],multiplicity)
         self.drive=self.e.w.new_zeros(self.e.n);self.work=0
         self.mu,self.scale,self.w=[cp[k].to(device) for k in ("mu","scale","w")]
         if self.mu.shape!=self.enc.key.shape or self.scale.shape!=self.mu.shape or self.w.shape!=(len(self.mu)+1,2) or not bool((self.scale>0).all()) or not all(bool(torch.isfinite(x).all()) for x in (self.mu,self.scale,self.w)):
