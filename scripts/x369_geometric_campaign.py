@@ -187,8 +187,49 @@ def invoke(a,arm,action,*extra):
         exclusive_json(Path(str(stem)+"_finish.json"),done)
         print(json.dumps(dict(done,event="child_finish")),flush=True)
 
+def audit_inputs(a):
+    """CPU-only input admission, no model forward, training or output writes."""
+    from scripts.x369_p0_active import admission,load_model,validate_data
+    from scripts.x369_runtime_metrics import evaluation_plan
+    s=strict_json(a.spec.read_bytes())
+    source_identity(ROOT,s["source_head"])
+    require(s["initialization"]=="warm" and s.get("train_scope","all_active")=="all_active","warm all-active spec")
+    assets=admission(s,a.spec.resolve().parent)
+    model=load_model(assets["teacher"],assets.get("config"))
+    require(model.cfg.moe_guarded_ffn==(s["mode"]=="student"),"checkpoint mode")
+    require(model.cfg.moe_route_geometry in ("c2_invariant","c2_c3_residual"),"compatible C2/C3 source")
+    tr,dev,tok=validate_data(model,assets,s)
+    require(tr.shape[1]>=4 and tr.shape[1]-1<=model.cfg.block_size,"bounded AR preflight context")
+    plan=evaluation_plan(s,a.spec.parent)
+    if plan is not None:
+        for v in plan["retention"].values():
+            x=np.load(v["path"],mmap_mode="r",allow_pickle=False)
+            require(x.dtype==np.int64 and x.shape==(v["rows"],v["length"])
+                and 2<=x.shape[1]<=model.cfg.block_size+1 and v["vocab"]==model.cfg.vocab_size
+                and int(x.min())>=0 and int(x.max())<model.cfg.vocab_size,"retention cohort bounds")
+        for v in plan["competence"].values():
+            require(v["vocab"]==model.cfg.vocab_size and v["max_symbols"]<=model.cfg.block_size,"task cohort bounds")
+    print(json.dumps(dict(schema="x369.language-input-audit.v1",spec_sha256=sha(a.spec),
+        source_head=s["source_head"],assets={k:dict(path=str(v),sha256=sha(v)) for k,v in assets.items()},
+        train_shape=list(tr.shape),dev_shape=list(dev.shape),vocab=tok.get_piece_size(),
+        source_geometry=model.cfg.moe_route_geometry,attention_mode=model.cfg.attention_mode,
+        evaluation_plan_registered=plan is not None,native_tested=False,training_started=False,
+        release_admitted=False),allow_nan=False))
+
+def require_dev_identity(q,*,step,objective,ids_sha,model_sha,registration_sha,targets=None):
+    i=q["identity"]
+    require(q["complete"] is True and i["step"]==step and i["objective"]==objective
+        and i["ids_sha256"]==ids_sha and i["model_sha256"]==model_sha
+        and i["registration_sha256"]==registration_sha
+        and type(q["target_tokens"]) is int and q["target_tokens"]>0
+        and (targets is None or q["target_tokens"]==targets)
+        and math.isfinite(q["ce_nats"]) and q["ce_nats"]>=0,"complete checkpoint-bound development identity")
+
 def advance(a):
     s=strict_json(a.spec.read_bytes());source_identity(ROOT,s["source_head"])
+    from scripts.x369_p0_active import admission
+    admission(s,a.spec.resolve().parent)
+    baseline_only=getattr(a,"baseline_only",False)
     require(0<a.timeout<=90 and 1<=a.chunks<=100 and 1<=a.eval_rows<=128 and a.every>=1,"budget")
     selected=tuple(a.arm or ARMS);require(len(set(selected))==len(selected),"duplicate arms")
     existing=a.output/"campaign.json"
@@ -204,7 +245,7 @@ def advance(a):
         require(selected==(old["objective"]+"_"+old["method"],),"continuation must retain its original arm")
     dev=np.load((a.spec.parent/s["dev_ids"]["path"]).resolve(),mmap_mode="r",allow_pickle=False)
     n=(len(dev)+a.eval_rows-1)//a.eval_rows
-    require(n>0,"empty development")
+    require(n>0 and dev.ndim==2 and dev.dtype==np.int64 and dev.shape[1]>=4,"valid development preflight words")
     pair_n=0
     if "paired_training" in s:
         p=(a.spec.resolve().parent/s["paired_training"]["path"]).resolve(strict=True)
@@ -241,7 +282,7 @@ def advance(a):
     def preflight(arm):
         # Read-only except registration and receipts; the disposable
         # update case never publishes a checkpoint. Only at warm start.
-        if not a.preflight or progress(arm)!=start:return
+        if not (a.preflight or baseline_only) or progress(arm)!=start:return
         cases=["forward","cache","update"]
         if arm=="ar_adaptive_moment":cases.append("memory")
         root=a.output/arm;mp=root/"registration.json"
@@ -263,9 +304,10 @@ def advance(a):
                 invoke(a,arm,"quality_eval_v2" if extended else "quality_eval" if language else "eval","--eval-objective",kind)
             require(out.exists(),"complete fixed dev coverage before advance")
             q=strict_json(out.read_bytes())
-            require(q["complete"] is True and q["identity"]["step"]==step and
-                q["identity"]["objective"]==kind and q["identity"]["ids_sha256"]==s["dev_ids"]["sha256"],
-                "evaluation identity")
+            d=a.output/arm;mp=d/"registration.json";m=strict_json(mp.read_bytes())
+            expected=m["initial_model_sha256"] if step==start else strict_json((d/f"receipt_{step:06d}.json").read_bytes())["model_sha256"]
+            require_dev_identity(q,step=step,objective=kind,ids_sha=s["dev_ids"]["sha256"],model_sha=expected,
+                registration_sha=sha(mp),targets=len(dev)*(dev.shape[1]-1) if kind=="ar" else None)
             if language:require(type(q["top1_correct"]) is int and 0<=q["top1_correct"]<=q["target_tokens"],"language quality coverage")
         if pair_n:
             out=a.output/arm/f"paired_dev_{step:06d}.json"
@@ -328,8 +370,19 @@ def advance(a):
             require(not any(a.output.iterdir()),"new campaign directory")
             exclusive_json(mp,reg)
         for arm in selected:
+            d=a.output/arm;mp=d/"registration.json"
+            if mp.exists():
+                actual,_=chain(d,strict_json(mp.read_bytes()))
+                require(actual==progress(arm),"validated checkpoint chain")
+            if baseline_only:require(progress(arm)==start,"baseline-only requires initial segment cursor")
             preflight(arm)
             evaluate(arm,progress(arm));generation(arm,progress(arm));additional_assays(arm,progress(arm))
+        # Ordinary AR controls must start from the identical actual model.
+        ordinary=[v for v in selected if v in ("ar_adamw","ar_geometric","ar_adaptive_unified")]
+        require(len({strict_json((a.output/v/"registration.json").read_bytes())["initial_model_sha256"] for v in ordinary})<=1,"matched warm model identity")
+        if baseline_only:
+            print(json.dumps(dict(status="baseline_only_complete",progress={v:progress(v) for v in selected},
+                training_started=False,release_admitted=False)),flush=True);return
         # One bounded child per arm in each round; never choose by scores.
         tic=time.perf_counter();initial=sum(progress(arm) for arm in selected)
         for _ in range(a.chunks):
@@ -553,6 +606,7 @@ def main():
     for k in ("spec","old-checkout","parent-run","output"):z.add_argument("--"+k,type=Path,required=True)
     z.add_argument("--parent-step",type=int,required=True);z.add_argument("--source-head",required=True)
     z.add_argument("--steps",type=int,required=True);z.add_argument("--chunk-steps",type=int,default=2)
+    z=sub.add_parser("audit-inputs");z.add_argument("--spec",type=Path,required=True)
     z=sub.add_parser("advance")
     for k in ("spec","output"):z.add_argument("--"+k,type=Path,required=True)
     z.add_argument("--arm",action="append",choices=ARMS+OPTIONAL_ARMS)
@@ -562,8 +616,9 @@ def main():
     z.add_argument("--chunks",type=int,default=1);z.add_argument("--every",type=int,default=5)
     z.add_argument("--timeout",type=float,default=90)
     z.add_argument("--language-quality",action="store_true",help="new AR-only cadence with separate CE/top1 receipts")
+    z.add_argument("--baseline-only",action="store_true",help="native preflight and baseline receipts only; no persistent updates")
     z.add_argument("--preflight",action="store_true",help="bounded disposable source checks at initial warm step")
     z=sub.add_parser("report")
     for k in ("spec","output"):z.add_argument("--"+k,type=Path,required=True)
-    a=p.parse_args();{"prepare":prepare,"extend":extend,"advance":advance,"report":report}[a.action](a)
+    a=p.parse_args();{"prepare":prepare,"extend":extend,"audit-inputs":audit_inputs,"advance":advance,"report":report}[a.action](a)
 if __name__=="__main__":main()
