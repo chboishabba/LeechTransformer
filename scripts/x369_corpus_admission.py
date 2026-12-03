@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import re
 
-FAMILIES = {"agda", "lean", "gpt", "slr", "gwb", "lila", "algebra", "experiment"}
+FAMILIES = {"agda", "lean", "gpt", "slr", "gwb", "lila", "algebra", "experiment", "tinystories"}
 SPLITS = {"train", "development", "heldout"}
 SHA = re.compile(r"[0-9a-f]{64}")
 FIELDS = {"id", "family", "revision", "lineage", "split", "path", "sha256",
