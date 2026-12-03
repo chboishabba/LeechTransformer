@@ -34,6 +34,28 @@ def model_inputs(base,s):
     return m,graph,pop,order,mode
 
 @torch.no_grad()
+def episode_features(base,s,m,mode,pop,spec,e,device):
+    r=e["records"];dt=m["lif"]["dt"]
+    if (e.get("physical_chart_sha")!=s["physical_chart_sha"] or not 3<=len(r)<=256
+            or r[0]["tick"]!=0 or any(v["step"]!=i or v["episode_id"]!=e["id"]
+               or v["split"]!=e["split"] or v["phase"]!="post_observation_pre_action"
+               or v["tick_seconds"]!=dt or type(v["tick"])is not int
+               or v["next_tick"]!=v["tick"]+s["substeps"]
+               or (i and (r[i-1]["terminal"] or r[i-1]["next_tick"]!=v["tick"]
+                      or r[i-1]["next_observation"]!=v["observation"])) for i,v in enumerate(r))):
+        raise ValueError("same causal physical word")
+    q=torch.load(pinned(base,spec["neural"]),map_location="cpu",weights_only=True,mmap=True)
+    if (q["schema"]!="x369.timed-cns-spikes.v1" or q["signal_kind"]!="simulated_spikes"
+            or q["episode_id"]!=e["id"] or q["word_sha"]!=spec["word"]["sha256"]
+            or q["cns_revision"]!=s["model"]["sha256"] or q["population_sha"]!=s["population"]["sha256"]
+            or q["neuron_order_sha"]!=s["neuron_order"]["sha256"] or q.get("physical_model","current")!=mode
+            or q["port_revision"]!=m["port_revision"] or q["clock_revision"]!=m["clock_revision"]
+            or q["tick_seconds"]!=dt or q["start"]!=0):raise ValueError("same attributed neural word")
+    x=spike_features(q["ticks"].to(device),q["neurons"].to(device),
+        torch.tensor([v["tick"] for v in r],device=device),pop,start=0,tick_seconds=dt,taus=s["taus"])
+    return x
+
+@torch.no_grad()
 def calibrate(base,s,device):
     m,graph,pop,order,mode=model_inputs(base,s);dt=m["lif"]["dt"]
     if s["schema"]!="x369.spike-motor.v1" or not 0<s["ridge"]<float("inf"):
@@ -58,15 +80,7 @@ def calibrate(base,s,device):
                       or r[i-1]["next_observation"]!=v["observation"]))
                or not v.get("expert_revision") for i,v in enumerate(r)) or r[0]["tick"]!=0:
             raise ValueError("causal expert physical word")
-        q=torch.load(pinned(base,spec["neural"]),map_location="cpu",weights_only=True,mmap=True)
-        if (q["schema"]!="x369.timed-cns-spikes.v1" or q["signal_kind"]!="simulated_spikes"
-                or q["episode_id"]!=e["id"] or q["word_sha"]!=spec["word"]["sha256"]
-                or q["cns_revision"]!=s["model"]["sha256"] or q["population_sha"]!=s["population"]["sha256"]
-                or q["neuron_order_sha"]!=s["neuron_order"]["sha256"] or q.get("physical_model","current")!=mode
-                or q["port_revision"]!=m["port_revision"] or q["clock_revision"]!=m["clock_revision"]
-                or q["tick_seconds"]!=dt or q["start"]!=0):raise ValueError("same attributed neural word")
-        x=spike_features(q["ticks"].to(device),q["neurons"].to(device),
-            torch.tensor([v["tick"] for v in r],device=device),pop,start=0,tick_seconds=dt,taus=s["taus"])
+        x=episode_features(base,s,m,mode,pop,spec,e,device)
         y=x.new_tensor([v["command"] for v in r]);obs=x.new_tensor([v["observation"] for v in r])
         if y.shape!=(len(r),2) or obs.shape!=(len(r),m["sensor_dim"]) or not all(bool(torch.isfinite(v).all() and (v.abs()<=1).all()) for v in (y,obs)):
             raise ValueError("bounded local data")
