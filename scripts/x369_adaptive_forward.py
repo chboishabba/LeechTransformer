@@ -155,7 +155,7 @@ def capture_baseline(model,problem,layer,core=None):
     return base,(boundaries[0] if boundaries else None),(torch.cat(rows) if rows else None)
 
 @torch.no_grad()
-def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_local=False):
+def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_local=False,proposal_rows=None):
     """Earlier router or general parameter family. Recompute complete
     affected suffix for every trial. Full source verifies baseline and
     winning objective; no route-cell or derivative assumption.
@@ -163,6 +163,8 @@ def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_loca
     if model.training or type(visit) is not int or visit<0 or not math.isfinite(sigma) or sigma<=0:
         raise ValueError("adaptive scope")
     if objective is not None and layer is not None:raise ValueError("joint objective uses full source trials")
+    if proposal_rows is not None and (objective is None or layer is not None):
+        raise ValueError("external signed rows require full joint objective replay")
     if reuse_local and layer is None:raise ValueError("only explicit route-weight updates may reuse local ports")
     families=None;core=None
     if layer is not None:
@@ -195,6 +197,12 @@ def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_loca
         if retained is None:return suffix(model,problem,layer,boundary)
         with retained.attach():return suffix(model,problem,layer,boundary)
     base=source
+    if proposal_rows is not None:
+        if (proposal_rows.ndim!=2 or proposal_rows.shape[1]!=p.numel()
+                or proposal_rows.device!=p.device or proposal_rows.dtype!=p.dtype
+                or not torch.isfinite(proposal_rows).all()):
+            raise ValueError("selected parameter proposal row layout")
+        design=proposal_rows
     old=p.clone();directions,kinds=signed_basis(p,design,coordinate)
     base_value=float(base[0]);best=None;best_tensor=None;best_label=None
     trials=[];slopes=[];curves=[];accepted=False;replayed=False
