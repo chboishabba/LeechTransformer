@@ -12,6 +12,7 @@ from scripts.x369_plato_local import pinned,open_source,atomic_save,digest
 from scripts.x369_p0_active import mode_contract,initialise
 from scripts.x369_egocentric_maze import Maze,validate_splits
 from models.x369_connectome_recurrent import ConnectomeRecurrent
+from models.x369_reduced_connectome import ReducedConnectome
 from models.x369_embodied_lila import EmbodiedLila,ARMS,collect,train_episode
 
 
@@ -43,37 +44,76 @@ def main():
     model,_,_,encode,_,_,_=open_source(s["lila"],base)
     model,_=initialise(model,dict(initialization="warm",seed=s["seed"],lambda_geo=model.cfg.lambda_geo,
         mode=s["lila"]["mode"],train_scope="all_active"))
-    packet=torch.load(pinned(base,s["connectome"]),map_location="cpu",weights_only=True)
-    if packet["schema"]!="dashi.cns.lila.transport.v1":raise ValueError("source schema")
-    parity=json.loads(pinned(base,s["source_parity"]).read_bytes())
-    if (parity.get("schema")!="dashi.cns.lila.replay.v1" or parity.get("packet_sha")!=s["connectome"]["sha256"]
-            or parity.get("source")!=packet["identity"] or parity.get("group")!=s["group"]
-            or any(parity.get(k) is not True for k in ("source_words_exact","state_pass","logit_pass","argmax_pass"))
-            or not 0<=parity.get("atol",1)<=1e-5 or not 0<=parity.get("rtol",1)<=1e-5):
-        raise ValueError("original source replay gate")
-    order=packet["order"];n=order.numel()
-    if order.dtype!=torch.long or not torch.equal(order.sort().values,torch.arange(n)):
-        raise ValueError("source chart")
-    inv=torch.empty_like(order);inv[order]=torch.arange(n)
-    def addresses(ids):
-        if not ids or any(type(i)is not int or not 0<=i<n for i in ids) or len(set(ids))!=len(ids):
-            raise ValueError("source addresses")
-        return inv[torch.tensor(ids)].tolist()
-    device=model.tok_emb.weight.device
-    w=packet["weights"].to(device)
-    ports=w.new_zeros((6,n))
-    if len(s["motors"])!=6:raise ValueError("six motor groups")
-    for i,group in enumerate(s["motors"]):
-        idx=addresses(group);ports[i,idx]=1/len(idx)
-    # Exact source weight dtype must agree with LILA; no silent casting.
-    core=ConnectomeRecurrent(packet["rows"].to(device),packet["cols"].to(device),w,ports,
-          source_identity=dict(packet_sha=s["connectome"]["sha256"],identity=packet["identity"],
-                               motors=s["motors"]),alpha=packet["identity"]["alpha"],group=s["group"])
-    word=torch.int32 if w.dtype==torch.float32 else torch.int64
-    if not torch.equal(core.weights().view(word),w.view(word)):raise ValueError("source reopening")
-    net=EmbodiedLila(model,core,addresses(s["sensors"]),addresses(s["readback"]),encode,
-        mode_kwargs=mode_contract(model,s["lila"]["mode"])["forward_kwargs"])
-    del packet,w
+    if s.get("carrier","full_reference")=="compact":
+        # Only the hot packet and calibration receipts are opened here.
+        # The original graph, full basis and cold tiles remain off-device.
+        h=torch.load(pinned(base,s["hot"]),map_location="cpu",weights_only=True,mmap=True)
+        if (h["schema"]!="cns.compact.hot.v1" or h["source_sha"]!=s["connectome"]["sha256"]
+                or h["ports"]!={k:s[k] for k in ("sensors","motors","readback")}):
+            raise ValueError("compact source and ports")
+        admission=s["compact_admission"]
+        limits=admission["limits"]
+        names=("state_max_error","motor_max_error","readback_max_error")
+        if (any(not math.isfinite(limits[k]) or limits[k]<0 for k in names)
+                or not 0<limits["min_action_agreement"]<=1
+                or type(limits["min_steps"]) is not int or limits["min_steps"]<1):
+            raise ValueError("declared calibration limits")
+        seen=set();steps=0;agree=0
+        for spec in admission["receipts"]:
+            v=json.loads(pinned(base,spec).read_bytes())
+            if (v["schema"]!="cns.compact.replay.v1" or v["source_sha"]!=h["source_sha"]
+                    or v["basis_sha"]!=h["basis_sha"] or v["hot_sha"]!=s["hot"]["sha256"]
+                    or v["split"]!="dev" or v["trace_sha"] in seen or not v["records"]):
+                raise ValueError("independent dev replay binding")
+            seen.add(v["trace_sha"])
+            for r in v["records"]:
+                if any(not math.isfinite(r[k]) or not 0<=r[k]<=limits[k] for k in names):
+                    raise ValueError("compact calibration error gate")
+                steps+=1;agree+=int(r["action_agreement"] is True)
+        if steps<limits["min_steps"] or agree/steps<limits["min_action_agreement"]:
+            raise ValueError("compact calibration coverage")
+        device=model.tok_emb.weight.device
+        tiles={k:{key:v.to(device) if isinstance(v,torch.Tensor) else v for key,v in t.items()}
+               for k,t in h["tiles"].items()}
+        core=ReducedConnectome(tiles["M"],tiles["C"],*(h[k].to(device) for k in ("B","R","H")),
+            alpha=h["source"]["alpha"],source_identity=s["hot"]["sha256"])
+        net=EmbodiedLila(model,core,s["sensors"],s["readback"],encode,
+            mode_kwargs=mode_contract(model,s["lila"]["mode"])["forward_kwargs"])
+        del h,tiles
+    elif s.get("carrier","full_reference")=="full_reference":
+        packet=torch.load(pinned(base,s["connectome"]),map_location="cpu",weights_only=True)
+        if packet["schema"]!="dashi.cns.lila.transport.v1":raise ValueError("source schema")
+        parity=json.loads(pinned(base,s["source_parity"]).read_bytes())
+        if (parity.get("schema")!="dashi.cns.lila.replay.v1" or parity.get("packet_sha")!=s["connectome"]["sha256"]
+                or parity.get("source")!=packet["identity"] or parity.get("group")!=s["group"]
+                or any(parity.get(k) is not True for k in ("source_words_exact","state_pass","logit_pass","argmax_pass"))
+                or not 0<=parity.get("atol",1)<=1e-5 or not 0<=parity.get("rtol",1)<=1e-5):
+            raise ValueError("original source replay gate")
+        order=packet["order"];n=order.numel()
+        if order.dtype!=torch.long or not torch.equal(order.sort().values,torch.arange(n)):
+            raise ValueError("source chart")
+        inv=torch.empty_like(order);inv[order]=torch.arange(n)
+        def addresses(ids):
+            if not ids or any(type(i)is not int or not 0<=i<n for i in ids) or len(set(ids))!=len(ids):
+                raise ValueError("source addresses")
+            return inv[torch.tensor(ids)].tolist()
+        device=model.tok_emb.weight.device
+        w=packet["weights"].to(device)
+        ports=w.new_zeros((6,n))
+        if len(s["motors"])!=6:raise ValueError("six motor groups")
+        for i,group in enumerate(s["motors"]):
+            idx=addresses(group);ports[i,idx]=1/len(idx)
+        # Exact source weight dtype must agree with LILA; no silent casting.
+        core=ConnectomeRecurrent(packet["rows"].to(device),packet["cols"].to(device),w,ports,
+              source_identity=dict(packet_sha=s["connectome"]["sha256"],identity=packet["identity"],
+                                   motors=s["motors"]),alpha=packet["identity"]["alpha"],group=s["group"])
+        word=torch.int32 if w.dtype==torch.float32 else torch.int64
+        if not torch.equal(core.weights().view(word),w.view(word)):raise ValueError("source reopening")
+        net=EmbodiedLila(model,core,addresses(s["sensors"]),addresses(s["readback"]),encode,
+            mode_kwargs=mode_contract(model,s["lila"]["mode"])["forward_kwargs"])
+        del packet,w
+    else:
+        raise ValueError("explicit carrier")
     print(json.dumps(dict(stage="compiled",seconds=time.monotonic()-start)),flush=True)
     optimizer=torch.optim.AdamW([p for p in net.parameters() if p.requires_grad],lr=s["lr"])
     revision=0;history=[]
