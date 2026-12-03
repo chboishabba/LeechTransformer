@@ -129,6 +129,42 @@ def moment_feature(model,feature):
     model.cfg.moment_feature=feature
     for block in model.blocks:block.attn.moment_feature=feature
 
+def causal_moment_scan(Q,K,V,prior_mass=None,prior_mixed=None,prior_total=0,*,chunk=32):
+    """Chronological finite-feature kernel, not exponential softmax.
+
+    All tensors stay on their source device. No query-by-history matrix.
+    Fixed-size blocks cap temporary prefix-moment storage. Cache moments
+    are normalized by their historical count; use a common scale for all
+    prefix numerators and denominators so the exact-real quotient is
+    unchanged. FP reduction order differs from the dense reference.
+    """
+    if type(chunk) is not int or chunk<1 or Q.shape!=K.shape or Q.ndim!=4 or V.ndim!=4 or V.shape[:-1]!=K.shape[:-1] or Q.shape[-2]<1:
+        raise ValueError("causal moment scan layout")
+    if type(prior_total) is not int or prior_total<0 or ((prior_mass is None)!=(prior_mixed is None)) or (prior_total==0)!=(prior_mass is None):
+        raise ValueError("causal moment scan history")
+    T=K.shape[-2]; scale=1./(prior_total+T)
+    mass=K.new_zeros(K.shape[:-2]+(K.shape[-1],))
+    mixed=K.new_zeros(K.shape[:-2]+(K.shape[-1],V.shape[-1]))
+    if prior_total:
+        if prior_mass.shape!=mass.shape or prior_mixed.shape!=mixed.shape:
+            raise ValueError("causal moment scan history shape")
+        mass=prior_mass*(prior_total*scale)
+        mixed=prior_mixed*(prior_total*scale)
+    nums=[];dens=[]
+    for start in range(0,T,chunk):
+        end=min(T,start+chunk)
+        k=K[...,start:end,:]*scale
+        v=V[...,start:end,:]
+        q=Q[...,start:end,:]
+        pm=k.cumsum(-2)+mass.unsqueeze(-2)
+        pv=(k.unsqueeze(-1)*v.unsqueeze(-2)).cumsum(-3)+mixed.unsqueeze(-3)
+        nums.append((q.unsqueeze(-2)@pv).squeeze(-2))
+        dens.append((q*pm).sum(-1,keepdim=True))
+        mass=pm[...,-1,:]
+        mixed=pv[...,-1,:,:]
+    return torch.cat(nums,-2),torch.cat(dens,-2)
+
+
 def moment(module,x,past,use_cache,mask):
     """Fixed-size active recurrent state. Current chunk uses its exact
     finite feature kernel; past uses additive mass and mixed moments.
@@ -142,8 +178,15 @@ def moment(module,x,past,use_cache,mask):
     feature=module.moment_feature
     if past is not None and past.feature!=feature:raise ValueError("moment feature changed")
     n=length(past)
-    allowed=visible_mask(module,T,n,mask,x.device)
-    if n and not bool(allowed[:,:n].all()):raise ValueError("moment state cannot reopen masked historical subset")
+    # Ordinary causal input does not require materializing a query/key mask.
+    # Preserve the old registered segment limit pending checkpoint-compatible
+    # removal of the quadratic static buffer in LeechAttention.
+    if mask is None:
+        if n+T>module.causal_mask.shape[-1]:raise ValueError("moment segment capacity")
+        allowed=None
+    else:
+        allowed=visible_mask(module,T,n,mask,x.device)
+        if n and not bool(allowed[:,:n].all()):raise ValueError("moment state cannot reopen masked historical subset")
     if past is not None and mask is not None and past.total!=n:
         raise ValueError("explicit mask cannot address cross-segment aggregate")
     q,k,v=module.qkv(x).reshape(B,T,3,H,d).permute(2,0,3,1,4).unbind(0)
@@ -151,19 +194,21 @@ def moment(module,x,past,use_cache,mask):
     def rotate(z):return (z.reshape(B,H,T,-1,24)@R).reshape(B,H,T,d)
     phi=phi369 if feature=="369" else phi_signed2
     Q=phi(rotate(q));K=phi(rotate(k));V=v.float()
-    # In the one-token case this is a scalar local contribution,
-    # not a materialized historical attention matrix.
-    weights=(Q@K.transpose(-2,-1)).masked_fill(~allowed[:,n:],0.)
-    num=weights@V;den=weights.sum(-1,keepdim=True)
     total=0 if past is None else past.total
-    if past is not None:
-        if total<n or total<1:raise ValueError("moment clock")
-        # Common normalization cancels in the quotient. Scale by total
-        # plus local chunk length, NOT segment position, to avoid growing
-        # sums. Finite precision can still lose very small increments.
-        w=total/(total+T);local=1./(total+T)
-        num=num*local+w*(Q@past.mixed)
-        den=den*local+w*(Q@past.mass.unsqueeze(-1))
+    if past is not None and (total<n or total<1):raise ValueError("moment clock")
+    if allowed is None:
+        num,den=causal_moment_scan(Q,K,V,
+            None if past is None else past.mass,
+            None if past is None else past.mixed,total)
+    else:
+        # Explicit block/refinement masks retain the old exact kernel
+        # consumer. Arbitrary masks are NOT covered by the linear claim.
+        weights=(Q@K.transpose(-2,-1)).masked_fill(~allowed[:,n:],0.)
+        num=weights@V;den=weights.sum(-1,keepdim=True)
+        if past is not None:
+            w=total/(total+T);local=1./(total+T)
+            num=num*local+w*(Q@past.mixed)
+            den=den*local+w*(Q@past.mass.unsqueeze(-1))
     y=(num/den.clamp_min(torch.finfo(den.dtype).tiny)).to(x.dtype)
     owner=getattr(module,"_moment_fine_owner",None)
     if owner is not None:

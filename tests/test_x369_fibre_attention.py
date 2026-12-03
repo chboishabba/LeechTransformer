@@ -110,3 +110,26 @@ class FibreAttention(unittest.TestCase):
         with torch.no_grad():q=geometric_step(m,pr,2,.001,.001)
         self.assertTrue(q["tied_readout_full_source_proposal"])
         self.assertLessEqual(q["objective_after"],q["objective_before"])
+
+
+class CausalMomentScan(unittest.TestCase):
+    def test_dense_reference_chunks_prefix_and_gradients(self):
+        from models.x369_fibre_attention import causal_moment_scan
+        torch.manual_seed(93)
+        for total in (0,5):
+            for chunk in (1,2,7):
+                q=torch.rand(2,3,7,4,dtype=torch.float64,requires_grad=True)
+                k=torch.rand(2,3,total+7,4,dtype=torch.float64,requires_grad=True)
+                v=torch.randn(2,3,total+7,6,dtype=torch.float64,requires_grad=True)
+                past_k=k[...,:total,:];past_v=v[...,:total,:]
+                pm=past_k.mean(-2) if total else None
+                pv=(past_k.transpose(-2,-1)@past_v)/total if total else None
+                num,den=causal_moment_scan(q,k[...,total:,:],v[...,total:,:],pm,pv,total,chunk=chunk)
+                y=num/den
+                allowed=torch.arange(total+7)[None,:]<=total+torch.arange(7)[:,None]
+                w=(q@k.transpose(-2,-1)).masked_fill(~allowed,0.)
+                ref=(w@v)/w.sum(-1,keepdim=True)
+                torch.testing.assert_close(y,ref,rtol=1e-12,atol=1e-12)
+                a=torch.autograd.grad(y.square().sum(),(q,k,v),retain_graph=True)
+                b=torch.autograd.grad(ref.square().sum(),(q,k,v))
+                for x,z in zip(a,b):torch.testing.assert_close(x,z,rtol=1e-11,atol=1e-11)
