@@ -597,6 +597,8 @@ def main_run(a):
         print(json.dumps(dict(fit_sha256=fit.digest,bytes=len(fit.packet),scope=scope,rows=fit.meta["rows"],
             segments=fit.meta["segments"],fit_seconds=fit.meta["fit_seconds"],release_admitted=False)))
     elif a.action=="generate":
+        torch.cuda.synchronize();torch.cuda.reset_peak_memory_stats()
+        generation_start=time.perf_counter();generation_base=torch.cuda.memory_allocated()
         streaming=a.decode in ("stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe","stream_fibre_tree","stream_fibre_radix","stream_moment_hybrid")
         require(a.prompt is not None and 0<a.max_tokens and (streaming or a.max_tokens<model.cfg.block_size),"generation budget")
         require(not streaming or (a.objective=="ar" and a.max_tokens<=4096),"bounded AR streaming policy")
@@ -698,7 +700,23 @@ def main_run(a):
                     same_revision_trace=full["refinement"]==cached["refinement"],
                     universal_equivalence_certified=False,timing_order_controlled=False)
             else:q=decode(a.decode=="cached")
-        q.update(step=step,model_sha256=model_digest(model),objective=a.objective,
+        torch.cuda.synchronize()
+        generation_elapsed=time.perf_counter()-generation_start
+        def diagnostics(v):
+            ids=v.get("ids")
+            if not isinstance(ids,list):return
+            grams=[tuple(ids[i:i+3]) for i in range(max(0,len(ids)-2))]
+            v.update(generated_tokens=len(ids),distinct_token_fraction=len(set(ids))/len(ids) if ids else None,
+                repeated_trigram_fraction=1-len(set(grams))/len(grams) if grams else None,
+                stopped_at_eos=v.get("stop")=="eos" if "stop" in v else None)
+        diagnostics(q)
+        for k in ("full","cached","retained","reset","selected"):
+            if isinstance(q.get(k),dict):diagnostics(q[k])
+        q.update(generation_measurement=dict(seconds=generation_elapsed,allocated_before_bytes=generation_base,
+            peak_allocated_bytes=torch.cuda.max_memory_allocated(),peak_reserved_bytes=torch.cuda.max_memory_reserved(),
+            peak_incremental_allocated_bytes=max(0,torch.cuda.max_memory_allocated()-generation_base),
+            semantic_quality_measured=False),
+            step=step,model_sha256=model_digest(model),objective=a.objective,
                  registration_sha256=file_sha256(mp),release_admitted=False,
                  generation_policy=dict(decode=a.decode,prompt=a.prompt,max_tokens=a.max_tokens,
                      prompt_token_ids=list(tok.encode(a.prompt)),
