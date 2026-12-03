@@ -1,9 +1,10 @@
 """AR language quality receipts and actual exposure accounting."""
-import unittest
+import unittest,json,tempfile
+from pathlib import Path
 import numpy as np
 import torch
 from scripts.x369_geometric_p0 import evaluate
-from scripts.x369_geometric_campaign import trace_summary,matched_language
+from scripts.x369_geometric_campaign import trace_summary,matched_language,child_summary
 
 class Fixed(torch.nn.Module):
     class Cfg:
@@ -42,5 +43,19 @@ class LanguageQuality(unittest.TestCase):
         self.assertEqual(q["b"]["segment_train_seconds"],4.)
         self.assertFalse(r["release_admitted"])
         self.assertFalse(r["generation_quality_measured"])
+
+    def test_child_attempt_accounting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);d=root/"runtime";d.mkdir()
+            for i,status in enumerate(("complete","timeout",None)):
+                event=dict(schema="x369.campaign.child.v1",campaign_sha256="fixture",
+                    attempt=i,arm="ar_adamw",action="train",args=[],timeout_seconds=90)
+                (d/f"attempt_{i:08d}_start.json").write_text(json.dumps(event))
+                if status is not None:
+                    (d/f"attempt_{i:08d}_finish.json").write_text(json.dumps(dict(event,status=status,elapsed_seconds=2.+i)))
+            r=child_summary(root,"fixture");a=r["by_arm_action"]["ar_adamw"]["train"]
+            self.assertEqual(a["completed"],1);self.assertEqual(a["timeouts"],1)
+            self.assertEqual(r["observed_child_seconds"],5.)
+            self.assertEqual(len(r["unfinished"]),1)
 
 if __name__=="__main__":unittest.main()
