@@ -6,13 +6,14 @@ from pathlib import Path
 
 def quality_metrics(logits,target):
     import torch
-    z=logits.detach().reshape(-1,logits.shape[-1]).float()
+    original=logits.detach().reshape(-1,logits.shape[-1])
+    z=original if original.dtype in (torch.float32,torch.float64) else original.float()
     y=target.reshape(-1)
     if len(y)!=len(z) or len(y)==0 or not bool(torch.isfinite(z).all()):
         raise ValueError("finite aligned token logits")
     logp=z.log_softmax(-1)
     confidence=logp.max(-1).values.exp()
-    correct=z.argmax(-1)==y
+    correct=original.argmax(-1)==y
     top5=(z.topk(min(5,z.shape[-1]),dim=-1).indices==y[:,None]).any(-1)
     bins=(confidence*10).long().clamp(0,9)
     # Fixed ten bins, bounded by the evaluated shard; no atomics or
