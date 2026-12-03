@@ -31,6 +31,9 @@ def open_maze_model(s,base):
                 or "D" not in h or "P" not in h
                 or h["ports"]!={k:s[k] for k in ("sensors","motors","readback")}):
             raise ValueError("compact source and ports")
+        if s.get("require_port_anchor",False) and (not h.get("anchors_sha") or h.get("anchor_rank",0)<1
+                or h.get("nonlinear_field")!="unforced"):
+            raise ValueError("production chart requires anchored unforced snapshot fit")
         admission=s["compact_admission"]
         limits=admission["limits"]
         names=("state_max_error","motor_max_error","readback_max_error")
