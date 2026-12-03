@@ -3,7 +3,7 @@ No new optimizer, planner or proof authority. The caller owns optimizer,
 source manifests and revision checkpoints. Engineering sensor addresses are
 explicit, not claimed biological mappings. Native language default unchanged.
 """
-import math
+import math,time
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -13,6 +13,10 @@ from models.x369_reduced_connectome import ReducedConnectome
 from scripts.x369_egocentric_maze import ACTIONS, FEATURES, Arena
 
 ARMS=("baseline","answer_only","full_ooda","shuffled_feedback")
+
+def deadline_guard(deadline):
+    if deadline is not None and time.monotonic()>=deadline:
+        raise TimeoutError("episode deadline; replay from last durable boundary")
 
 class EmbodiedLila(nn.Module):
     def __init__(self, backbone, core, sensors, readback, encode, *, mode_kwargs=None):
@@ -80,12 +84,13 @@ class EmbodiedLila(nn.Module):
         return self.predictor(torch.cat((key,one),-1))[0]
 
 @torch.no_grad()
-def collect(model,maze,*,max_steps,carry=True,greedy=False,seed=0):
+def collect(model,maze,*,max_steps,carry=True,greedy=False,seed=0,deadline=None):
     if type(max_steps)is not int or max_steps<1:raise ValueError("bounded episode")
     model.eval()  # deterministic dropout policy for replay and inference
     gen=torch.Generator(device=next(model.core.parameters()).device).manual_seed(seed)
     arena=Arena(maze);state=model.reset();records=[]
     for _ in range(max_steps):
+        deadline_guard(deadline)
         obs=arena.observe()
         if not carry:state=model.reset()
         state,logits,key=model.observe(obs,state)
@@ -99,6 +104,7 @@ def collect(model,maze,*,max_steps,carry=True,greedy=False,seed=0):
                             next_obs=next_obs,terminal=done))
         if done:break
     # Evaluator invoked after all action selection; not a policy feature.
+    deadline_guard(deadline)
     return records,arena.score()
 
 def episode_targets(records,arm,seed,gamma):
@@ -119,12 +125,12 @@ def episode_targets(records,arm,seed,gamma):
     return returns,targets
 
 def train_episode(model,optimizer,maze,*,max_steps,arm,seed,carry=True,
-                  gamma=.98,process_weight=.25,truncation=4,grad_clip=1.):
+                  gamma=.98,process_weight=.25,truncation=4,grad_clip=1.,deadline=None):
     if maze.split!="train" or arm not in ARMS:raise ValueError("train-only policy")
     if not (0<gamma<=1 and 0<=process_weight<math.inf and 0<grad_clip<math.inf
             and type(truncation)is int and truncation>=1):
         raise ValueError("learning policy")
-    records,score=collect(model,maze,max_steps=max_steps,carry=carry,seed=seed)
+    records,score=collect(model,maze,max_steps=max_steps,carry=carry,seed=seed,deadline=deadline)
     returns,targets=episode_targets(records,arm,seed,gamma)
     params=[p for p in model.parameters() if p.requires_grad]
     registered=[p for group in optimizer.param_groups for p in group["params"]]
@@ -136,6 +142,7 @@ def train_episode(model,optimizer,maze,*,max_steps,arm,seed,carry=True,
     # This is truncated policy-gradient learning, not full BPTT or existing
     # forward-only eligibility parity. No shortest-path demonstrations.
     for i,(r,g,target) in enumerate(zip(records,returns,targets)):
+        deadline_guard(deadline)
         if not carry:state=model.reset()
         state,logits,key=model.observe(r["obs"],state)
         term=-F.log_softmax(logits,-1)[r["action"]]*g
@@ -147,6 +154,7 @@ def train_episode(model,optimizer,maze,*,max_steps,arm,seed,carry=True,
         if (i+1)%truncation==0 or i+1==len(records):
             loss.backward();loss=None;state=state.detach()
     norm=torch.nn.utils.clip_grad_norm_(params,grad_clip,error_if_nonfinite=True)
+    deadline_guard(deadline)
     optimizer.step()
     if not all(bool(torch.isfinite(p).all()) for p in params):raise ValueError("nonfinite updated parameter")
     return dict(**score,arm=arm,loss=total/len(records),process_loss=process/len(records),
