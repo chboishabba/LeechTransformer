@@ -16,30 +16,7 @@ from models.x369_reduced_connectome import ReducedConnectome
 from models.x369_embodied_lila import EmbodiedLila,ARMS,collect,train_episode
 
 
-def main():
-    p=argparse.ArgumentParser()
-    p.add_argument("action",choices=("init","train","evaluate"))
-    p.add_argument("--manifest",type=Path,required=True)
-    p.add_argument("--manifest-sha",required=True)
-    p.add_argument("--previous",type=Path);p.add_argument("--previous-sha")
-    p.add_argument("--output",type=Path,required=True)
-    p.add_argument("--index",type=int)
-    a=p.parse_args()
-    start=time.monotonic()
-    if digest(a.manifest)!=a.manifest_sha:raise ValueError("manifest bytes")
-    s=json.loads(a.manifest.read_bytes());base=a.manifest.parent
-    if s["schema"]!="x369.connectome-maze.v1" or s["arm"] not in ARMS or s["lila"]["kind"]!="lila":
-        raise ValueError("manifest schema")
-    if not math.isfinite(s["lr"]) or s["lr"]<=0 or type(s["carry"]) is not bool:
-        raise ValueError("learning policy")
-    mazes=[Maze(m["family"],m["split"],tuple(m["grid"]),m.get("heading",0)) for m in s["mazes"]]
-    validate_splits(mazes)
-    if (a.previous is None)!=(a.previous_sha is None) or (a.action=="init")!=(a.previous is None):
-        raise ValueError("checkpoint chain")
-    if a.action!="init":
-        if type(a.index)is not int or not 0<=a.index<len(mazes):raise ValueError("episode index")
-        if a.action=="train" and mazes[a.index].split!="train":raise ValueError("train split")
-        if a.action=="evaluate" and mazes[a.index].split not in ("dev","heldout"):raise ValueError("evaluation split")
+def open_maze_model(s,base):
     torch.manual_seed(s["seed"])
     model,_,_,encode,_,_,_=open_source(s["lila"],base)
     model,_=initialise(model,dict(initialization="warm",seed=s["seed"],lambda_geo=model.cfg.lambda_geo,
@@ -118,6 +95,33 @@ def main():
         del packet,w
     else:
         raise ValueError("explicit carrier")
+    return net
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("action",choices=("init","train","evaluate"))
+    p.add_argument("--manifest",type=Path,required=True)
+    p.add_argument("--manifest-sha",required=True)
+    p.add_argument("--previous",type=Path);p.add_argument("--previous-sha")
+    p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--index",type=int)
+    a=p.parse_args()
+    start=time.monotonic()
+    if digest(a.manifest)!=a.manifest_sha:raise ValueError("manifest bytes")
+    s=json.loads(a.manifest.read_bytes());base=a.manifest.parent
+    if s["schema"]!="x369.connectome-maze.v1" or s["arm"] not in ARMS or s["lila"]["kind"]!="lila":
+        raise ValueError("manifest schema")
+    if not math.isfinite(s["lr"]) or s["lr"]<=0 or type(s["carry"]) is not bool:
+        raise ValueError("learning policy")
+    mazes=[Maze(m["family"],m["split"],tuple(m["grid"]),m.get("heading",0)) for m in s["mazes"]]
+    validate_splits(mazes)
+    if (a.previous is None)!=(a.previous_sha is None) or (a.action=="init")!=(a.previous is None):
+        raise ValueError("checkpoint chain")
+    if a.action!="init":
+        if type(a.index)is not int or not 0<=a.index<len(mazes):raise ValueError("episode index")
+        if a.action=="train" and mazes[a.index].split!="train":raise ValueError("train split")
+        if a.action=="evaluate" and mazes[a.index].split not in ("dev","heldout"):raise ValueError("evaluation split")
+    net=open_maze_model(s,base)
     print(json.dumps(dict(stage="compiled",seconds=time.monotonic()-start)),flush=True)
     optimizer=torch.optim.AdamW([p for p in net.parameters() if p.requires_grad],lr=s["lr"])
     revision=0;history=[]
