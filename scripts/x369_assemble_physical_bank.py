@@ -40,7 +40,7 @@ def main():
                    for k,n in (("observation",len(s["sensor_names"])),("next_observation",len(s["sensor_names"])),("command",2))):
                 raise ValueError("bounded local sensor and command")
         if rows[-1]["terminal"] is not True:raise ValueError("complete physical word")
-        bank.append(e);total+=len(rows)
+        bank.append(dict(e,layout=r["layout"],physical_chart_sha=r["physical_chart_sha"]));total+=len(rows)
         if total>4096:raise ValueError("bounded bank, shard campaigns")
     publish(a.output,bank)
     print(json.dumps(dict(episodes=len(bank),steps=total,sha256=digest(a.output))),flush=True)
