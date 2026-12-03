@@ -49,7 +49,7 @@ def main():
     atomic_save(a.hot,dict(schema="cns.compact.hot.v1",chart_sha=a.chart_sha,
         source_sha=v["source_sha"],source=v["source"],basis_sha=v["basis_sha"],
         ports=v["ports"],ports_sha=v["ports_sha"],cold_sha=digest(a.cold),
-        tiles=hot,**{k:c[k] for k in ("B","R","H")},source_parity=False,
+        tiles=hot,**{k:c[k] for k in ("B","R","H","D","P") if k in c},source_parity=False,
         quantization=quantization,dyadic_archive_sha=digest(a.dyadic_archive) if a.dyadic_archive else None))
     print(dict(hot_sha=digest(a.hot),cold_sha=digest(a.cold),
                hot_bytes=a.hot.stat().st_size,cold_bytes=a.cold.stat().st_size))
