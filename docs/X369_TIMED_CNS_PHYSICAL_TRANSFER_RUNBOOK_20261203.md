@@ -1,0 +1,51 @@
+# Timed CNS / physical transfer P0 local runbook
+
+Use the existing native gfx803 LILA environment, no CI, no model downloads, and a locally installed FlyGym 2.1.0 with its demo controller. FlyGym CPU physics is intentional; neural execution remains on the existing native ROCm path. Upstream experimental FlyBody interface: https://nely-epfl.github.io/flygym/tutorials/5b_using_flybody_model/ . Do not install/change the user's ROCm stack as part of FlyGym setup. These commands are source-written, not a completed hardware or simulator acceptance receipt.
+
+## 0. First independent regression and B0 physical smoke
+
+From LeechTransformer root on PR #5 branch:
+
+```sh
+timeout --signal=TERM --kill-after=5s 85s python -m pytest -q tests/test_x369_cns_temporal_alignment.py tests/test_x369_physical_maze_geometry.py
+mkdir -p .cns-body-p0
+timeout --signal=TERM --kill-after=5s 85s python -m scripts.x369_flybody_b0 --output .cns-body-p0/b0-forward.json --seed 369 --split train --family b0-forward --episode b0-forward-369 --cue 0.6 0.6 --steps 16 --substeps 100
+```
+
+Repeat with new immutable output names for halt (-1,-1) and opposite differential turns (0.6,-1) / (-1,0.6). Commands in [-1,1] map to [0,1.2] descending signals; these are amplitude controls, not signed backward locomotion. Check actual displacement, turn sign, stance/fall and wall contact separately. The explicit cue is also the target command, so B0 is a trivial supervised interface smoke, not evidence of CNS-specific navigation. Physics warmup occurs before tick zero.
+
+## 1. Physical maze expert acquisition
+
+Reuse grid entries from data/x369_maze_smoke_curriculum.json (inspect its top-level structure first); manifest schema x369.physical-maze.v1 requires mazes=[{family,split,grid,heading}], seed, run_id, cell_mm, range_mm, wall_height_mm, goal_radius_mm, steps, substeps, sensor_scale. Example config: cell_mm=8, range_mm=12, wall_height_mm=4, goal_radius_mm=1.5, steps=64, substeps=100, sensor_scale=2. All three splits, disjoint family and dihedral wall layout required. These are engineering initial values, not measured optimum. For initial expert run omit sensor_names and physical_chart_sha; receipt emits actual names, chart and hash. Then pin these for every other run, including policy manifests. Use unique run_id and output name for each seed/index/policy. Example command (M is actual local manifest):
+
+```sh
+timeout --signal=TERM --kill-after=5s 85s python -m scripts.x369_flybody_maze_rollout --manifest "$M" --manifest-sha "$(sha256sum "$M" | cut -d' ' -f1)" --index 0 --policy expert --output .cns-body-p0/maze-expert-0.json
+```
+
+Physical sensor chart: eight horizontal idealized range rays, four gated goal features, and normalized body segment distances. No absolute pose or map in policy. Beacon invisible if outside declared range or behind wall. +x body-axis convention and steering sign must be checked physically; initial reactive expert is a comparator, not a competent maze oracle. Walls are physical MuJoCo geoms; compilation refuses missing explicit contact pairs; contact ticks, wall-center entries and goal distance are evaluator only. No claim of biological vision, odor or touch. Goal success alone is not sufficient: refuse invalid penetration, contact geometry or heading convention. Validate representative wall collision and body motion before longer runs.
+
+Assemble physical words with scripts.x369_assemble_physical_bank (manifest x369.physical-bank.v1, physical_chart_sha, sensor_names, episodes=[{word:{path,sha256},metrics:{path,sha256},policy,rollout_manifest_sha}]); outputs the immutable episode list consumed by prior calibration/transfer runners. Metrics remain separate. Max 4096 steps per bank. Use fresh bank and pinned revision when new student experience is acquired.
+
+## 2. Teacher and student
+
+Use existing x369.fly-calibration.v1 and x369.fly-transfer.v1 manifests/supervisor (canonical reciprocal-learning roadmap section). Add sensor_names, sensor_scale and physical_chart_sha from actual plant receipt, sensor_dim=len(sensor_names). Actual compact source gates remain mandatory. No fabricated source. Fit teacher from train expert words only and independently run --policy teacher using the completed calibration checkpoint. For teacher/student rollout manifest add policy_manifest={path,sha256} pointing to corresponding learning manifest, --checkpoint CP --checkpoint-sha SHA. Match all plant parameters, layouts, seeds and controller across arms. Dev and heldout student require completed schedule. Train student rollouts use current checkpoint and produce new causal experience; reward credit in current maze runner is terminal success only, not an unbiased RL objective. Capture detached teacher labels using existing scripts/x369_capture_body_teacher; no teacher action intervention in student rollout. To learn from new data register a fresh campaign; current supervisor is immutable per schedule and does not yet automate iterative warm-start continuation between banks. Actual closed-loop competence and matched cost/retention still unpaid.
+
+## 3. Align neural activity to the learner
+
+Every actual student decision has integer tick, next_tick, tick_seconds, phase=post_observation_pre_action, learner_state (carried memory), learner_hidden (actual final backbone key), observation, command and next_observation. Physical time = tick * tick_seconds relative to post-warmup reset. Do not match events by wall-clock time or maximize similarity by moving timestamps.
+
+Continuous model: scripts/x369_capture_timed_cns, manifest x369.timed-cns-capture.v1 with compact, calibration, word, episode_id, tick_seconds, port_revision, clock_revision. Produces actual compact teacher state on the same retained local word, not spikes. cns_revision is calibration checkpoint sha256. Spiking model/recording: scripts/x369_import_timed_spikes, manifest x369.spike-import.v1 with signal_kind simulated_spikes or recorded_spikes, cns_revision, port_revision, clock_revision, event_provenance, tick_seconds, start, max_events<=2000000, clock_receipt, neuron_order (JSON unique string IDs), population (torch long vector in exact order, -1 exclusion, contiguous group IDs), word, episode_id, events (CSV tick,neuron_id already on common clock). All file refs {path,sha256}. Actual synchronized spike producer/clock registration still required; no threshold-derived pseudo-spikes.
+
+scripts/x369_audit_timed_cns manifest x369.temporal-alignment.v1: signal_kind, cns_revision, lila_revision (actual student checkpoint), port_revision, clock_revision, tick_seconds, learner_field (learner_state or learner_hidden), episodes=[{episode_id,word,neural}], rank, ridge, lag, common_start, evaluate=dev or heldout. For spikes include population, taus (positive seconds). Use common_start>=max(1,max lag) for comparable lag sweep. Choose rank/lag/taus on dev only; heldout must pin dev_selection receipt, identical configuration and exact training word/neural bytes. One run per configuration, <=4096 rows and <=2048 features; wider population charts require prior reduction. Report raw/conditional CKA, matched and shifted chart error, predictive MSE baseline/CNS/shuffle for learner, next observation, and next observation conditional on executed action. Nuisance = current observation, previous command, previous learner key; predictive association only, not causal proof or brain equivalence. Shift null is a diagnostic, not formal significance test; independent episodes/families and actual intervention remain essential.
+
+## 4. Learn the temporal geometry
+
+scripts/x369_export_timed_geometry_keys reuses temporal manifest with lag=0 and training_bank ref, exact complete train episode coverage, no eval episodes. It exports detached raw causal population features, not residualized features depending on future learner observations, not motor labels. Existing fly-transfer campaign accepts geometry_keys of schema x369.fly-timed-geometry-keys.v1: geometry_signal_kind, geometry_revision, geometry_clock_revision, geometry_port_revision. Independent action teacher_revision only required for teacher-action arms. Match task_ooda + matched vs shuffled vs no geometry at identical training budget. Initial chart fits are train-only; use same initial LILA weights and actual trajectory family split. No positive-lag training yet; lag audits are diagnostic. Compare independent physical performance, memory retention and language P0 after learner update, not merely lower geometry loss.
+
+## 5. Symbolic composition and reverse transfer
+
+scripts/x369_route_symbol_bank generates exhaustive direction words of lengths 1..5 and exact inverse, signed displacement and count targets, whole route lengths separated across splits (252 train, 768 dev, 3072 heldout). Pass actual local LILA tokenizer path/hash, outputs bank/vocabulary. Concatenated-token protocol is a declared symbol interface, not natural language. Actual physical grounding requires matched route execution and causal event semantics; do not identify the two by shared labels alone. Use existing reverse capture/campaign and body-retention eval. Whole source synapse writeback, independent learned physical and mathematical competence, re-transfer, cross-domain invariant discovery and native resource frontier remain unpaid.
+
+## 6. Timing and evidence
+
+Keep each child <=90s using existing supervisor or external timeout above; cooperative budget is not a hard single-operation guarantee. A partial artifact or unmatched word/metrics receipt is an orphan, not accepted. Retain immutable hashes and progress. Native CPU fixture tests run here separately (exact module blobs): timed encoder 9,700 scalar/boundary checks max discrepancy 1.78e-14; synthetic lag diagnostic at common cohort start 3: planted lag1 learner MSE .00731271 vs nuisance .72140282 and shuffled .728512; other lag0/2/3 near baseline. Physical geometry 8,194 ray, translation, heading, range-command and visibility checks, zero ray discrepancy. Copied chart-owner subset and fixture-only maze imports used in local diagnostics; full repository tests, actual FlyGym/MuJoCo, source checkpoint, actual spikes, native RX580, training and Agda kernel not executed here. Do not promote fixture results to actual learned correspondence.
