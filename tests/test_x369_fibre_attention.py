@@ -133,3 +133,45 @@ class CausalMomentScan(unittest.TestCase):
                 a=torch.autograd.grad(y.square().sum(),(q,k,v),retain_graph=True)
                 b=torch.autograd.grad(ref.square().sum(),(q,k,v))
                 for x,z in zip(a,b):torch.testing.assert_close(x,z,rtol=1e-11,atol=1e-11)
+
+
+class RadixAttentionDiscovery(unittest.TestCase):
+    def test_zero_budget_fallback_and_immutable_prefix(self):
+        from models.x369_fibre_tree import RadixFibreTree
+        torch.manual_seed(123)
+        a=LeechAttention(LeechConfig(vocab_size=16,d_model=24,n_heads=1,n_layers=1,block_size=16,dropout=0.,attention_mode="fibre")).double().eval()
+        x=torch.randn(1,9,24,dtype=torch.float64)
+        with torch.no_grad():
+            reference,_=a(x)
+            o=RadixFibreTree(1,0.)
+            y,p=o.forward(a,x[:,:8],None,None)
+            z,q=o.forward(a,x[:,8:],p,None)
+            torch.testing.assert_close(torch.cat((y,z),1),reference,atol=1e-11,rtol=1e-11)
+            self.assertEqual(p.length,8);self.assertEqual(q.length,9)
+            self.assertEqual([r.count for r in q.roots],[9])
+            self.assertGreater(o.receipt()["cap_hits"],0)
+            self.assertLessEqual(o.receipt()["bound_nodes"],o.receipt()["queries"])
+            self.assertGreater(state_bytes(q),0)
+            mask=torch.ones(1,9,dtype=torch.bool)
+            masked,_=o.forward(a,x[:,8:],p,mask)
+            torch.testing.assert_close(masked,z,atol=1e-11,rtol=1e-11)
+    def test_distant_context_bounded_by_cylinder_without_leaf_scan(self):
+        from models.x369_fibre_tree import RadixFibreTree
+        a=LeechAttention(LeechConfig(vocab_size=16,d_model=24,n_heads=1,n_layers=1,block_size=16,bias=False,dropout=0.,attention_mode="fibre")).double().eval()
+        x=torch.zeros(1,10,24,dtype=torch.float64)
+        x[:,:9,0]=-20.;x[:,9,0]=20.;x[0,:,1]=torch.arange(10,dtype=x.dtype)/10
+        with torch.no_grad():
+            a.W_leech.copy_(torch.eye(24,dtype=x.dtype))
+            a.qkv.weight.zero_();a.qkv.weight[0,0]=1.;a.qkv.weight[24,0]=1.;a.qkv.weight[48,1]=1.
+            a.out.weight.copy_(torch.eye(24,dtype=x.dtype))
+            o=RadixFibreTree(4,1e-9)
+            _,p=o.forward(a,x[:,:9],None,None)
+            before=o.receipt()
+            y,q=o.forward(a,x[:,9:],p,None)
+            after=o.receipt()
+            ref,_=a(x)
+            torch.testing.assert_close(y,ref[:,9:],atol=1e-9,rtol=0.)
+            self.assertEqual(after["fallbacks"],before["fallbacks"])
+            self.assertEqual(after["bound_nodes"]-before["bound_nodes"],1)
+            self.assertEqual(after["candidate_sites"]-before["candidate_sites"],1)
+            self.assertEqual(p.length,9);self.assertEqual(q.length,10)

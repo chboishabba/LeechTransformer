@@ -98,3 +98,193 @@ def attach_tree(model,width,tolerance):
         yield owners
     finally:
         for a in installed:delattr(a,"_fibre_tree_owner")
+
+
+# A real ternary carry forest over the SAME retained activation source.
+# The original flat FibreTree remains the comparison control.
+@dataclass(frozen=True)
+class RadixNode:
+    height: int
+    count: int
+    mean: torch.Tensor
+    radius: torch.Tensor
+    children: tuple
+
+@dataclass(frozen=True)
+class RadixState:
+    roots: tuple
+    length: int
+    max_norm: torch.Tensor
+    fibre_tree_state=True
+    radix_fibre_state=True
+
+def _radix_dtype(x):
+    return torch.float64 if x.dtype==torch.float64 else torch.float32
+
+def _radix_norm(x):
+    return torch.linalg.vector_norm(x.to(_radix_dtype(x)),dim=-1)
+
+def _radix_leaf(x):
+    # A new immutable packet, never a view into a mutable candidate prefix.
+    y=x.detach().clone()
+    return RadixNode(0,1,y,_radix_norm(y).new_zeros(y.shape[:2]),())
+
+def _radix_merge(children):
+    a,b,c=children
+    if a.height!=b.height or b.height!=c.height:raise ValueError("radix carry")
+    mean=(a.mean+b.mean+c.mean)/3.
+    # Exact-real enclosing radius; native arithmetic is an estimate.
+    radius=torch.stack([_radix_norm(z.mean-mean)+z.radius for z in children]).amax(0)
+    return RadixNode(a.height+1,a.count+b.count+c.count,mean,radius,children)
+
+def _radix_leaves(node):
+    if not node.children:
+        yield node.mean
+    else:
+        for child in node.children:yield from _radix_leaves(child)
+
+def radix_state_tensors(state):
+    def walk(node):
+        yield node.mean
+        yield node.radius
+        for child in node.children:yield from walk(child)
+    return (state.max_norm,)+tuple(t for r in state.roots for t in walk(r))
+
+class RadixFibreTree:
+    """Query-directed original-softmax cut over an append-only ternary forest.
+
+    Every historical leaf remains available. A capped search pays actual
+    selected logits and bounds all omitted disjoint cylinders. Unpaid caps
+    fall back to the exact original source; never silently truncate history.
+    Root scans are logarithmic, and the worst case including fallback is
+    quadratic prefill. Estimates are NOT directed-rounding certificates.
+    Frozen source only; no gradient, training or full-model error claim.
+    """
+    def __init__(self,max_nodes,tolerance):
+        if type(max_nodes) is not int or max_nodes<1 or not math.isfinite(tolerance) or tolerance<0:
+            raise ValueError("radix fibre policy")
+        self.max_nodes=max_nodes;self.tolerance=tolerance
+        self.queries=self.original_sites=self.bound_nodes=self.merges=0
+        self.candidate_sites=self.accepted_sites=self.fallback_sites=0
+        self.fallbacks=self.mask_fallbacks=self.cap_hits=self.sync_reads=0
+        self.max_frontier=0;self.max_accepted_envelope=0.
+    def append(self,x,past):
+        if past is not None and not isinstance(past,RadixState):raise ValueError("radix state")
+        if x.ndim!=3 or x.shape[1]!=1:raise ValueError("single radix packet")
+        roots=[] if past is None else list(past.roots)
+        z=_radix_leaf(x);roots.append(z)
+        while len(roots)>=3 and roots[-1].height==roots[-2].height==roots[-3].height:
+            roots[-3:]=[_radix_merge(tuple(roots[-3:]))];self.merges+=1
+        m=_radix_norm(z.mean).amax()
+        if past is not None:m=torch.maximum(m,past.max_norm)
+        return RadixState(tuple(roots),1+(0 if past is None else past.length),m)
+    def _full(self,past,x):
+        if past is None:return x
+        return torch.cat([z for r in past.roots for z in _radix_leaves(r)]+[x],1)
+    def _query(self,module,x,past,projection):
+        n=0 if past is None else past.length
+        self.queries+=1;self.original_sites+=n+1
+        p=pull_query(module,x)
+        def score(z):
+            return (p@z[:,None].transpose(-2,-1))*module.scale
+        current=score(x);sites=[x];scores=[current]
+        self.candidate_sites+=1
+        if past is None:
+            self.accepted_sites+=1
+            return read_values(module,current.softmax(-1),x)
+        dtype=_radix_dtype(p);qnorm=_radix_norm(p)
+        magnitude=torch.maximum(_radix_norm(x).amax(),past.max_norm)*projection
+        frontier=[];used=0
+        def fallback(cap=False):
+            self.fallbacks+=1;self.fallback_sites+=n+1
+            self.cap_hits+=int(cap)
+            X=self._full(past,x)
+            return read_values(module,score(X).softmax(-1),X)
+        def offer(node):
+            nonlocal used
+            upper=score(node.mean).to(dtype)+qnorm.unsqueeze(-1)*node.radius[:,None,None,:]*module.scale+math.log(node.count)
+            priority=float(upper.amax());self.sync_reads+=1
+            self.bound_nodes+=1;used+=1
+            if not math.isfinite(priority):return False
+            frontier.append((node,upper,priority))
+            self.max_frontier=max(self.max_frontier,len(frontier))
+            return True
+        # A root scan is explicitly charged. No per-site index or sort.
+        if len(past.roots)>self.max_nodes:return fallback(True)
+        for root in past.roots:
+            if not offer(root):return fallback()
+        while True:
+            if not frontier:
+                envelope=0.
+            else:
+                logA=torch.logsumexp(torch.cat(scores,-1).to(dtype),-1,keepdim=True)
+                logU=torch.logsumexp(torch.stack([e[1] for e in frontier],0),0)
+                eps=torch.sigmoid(logU-logA)
+                envelope=float((2*magnitude*eps).amax());self.sync_reads+=1
+            if math.isfinite(envelope) and envelope<=self.tolerance:
+                X=torch.cat(sites,1);a=torch.cat(scores,-1).softmax(-1)
+                self.accepted_sites+=len(sites)
+                self.max_accepted_envelope=max(self.max_accepted_envelope,envelope)
+                return read_values(module,a,X)
+            if not math.isfinite(envelope):return fallback()
+            # Priorities were computed only on visited cylinder summaries.
+            # Ties preserve insertion order, not an unrecorded random choice.
+            j=max(range(len(frontier)),key=lambda i:frontier[i][2])
+            node,_,_=frontier.pop(j)
+            if node.children:
+                if used+len(node.children)>self.max_nodes:return fallback(True)
+                for child in node.children:
+                    if not offer(child):return fallback()
+            else:
+                sites.append(node.mean);scores.append(score(node.mean))
+                self.candidate_sites+=1
+    def forward(self,module,x,past,mask):
+        if module.training or torch.is_grad_enabled():raise ValueError("frozen radix inference only")
+        if past is not None and not isinstance(past,RadixState):raise ValueError("radix state")
+        n=0 if past is None else past.length;T=x.shape[1]
+        if T<1 or (mask is None and n+T>module.causal_mask.shape[-1]):raise ValueError("radix segment capacity")
+        if mask is not None:
+            # Arbitrary masks have their own full-source consumer.
+            X=self._full(past,x)
+            allowed=visible_mask(module,T,n,mask,x.device)
+            s=(pull_query(module,x)@X[:,None].transpose(-2,-1))*module.scale
+            self.mask_fallbacks+=1;self.queries+=T
+            self.original_sites+=T*(n+T);self.fallback_sites+=T*(n+T)
+            state=past
+            for i in range(T):state=self.append(x[:,i:i+1],state)
+            return read_values(module,s.masked_fill(~allowed,float("-inf")).softmax(-1),X),state
+        D=x.shape[-1]
+        Wv=module.qkv.weight[2*D:].to(_radix_dtype(x))
+        Wo=module.out.weight.to(_radix_dtype(x))
+        projection=Wv.norm()*Wo.norm()
+        outputs=[];state=past
+        for i in range(T):
+            z=x[:,i:i+1]
+            outputs.append(self._query(module,z,state,projection))
+            state=self.append(z,state)
+        return torch.cat(outputs,1),state
+    def receipt(self):
+        return dict(queries=self.queries,original_sites=self.original_sites,
+            bound_nodes=self.bound_nodes,merges=self.merges,candidate_sites=self.candidate_sites,
+            accepted_sites=self.accepted_sites,fallback_sites=self.fallback_sites,
+            fallbacks=self.fallbacks,mask_fallbacks=self.mask_fallbacks,cap_hits=self.cap_hits,
+            host_scalar_reads=self.sync_reads,peak_frontier=self.max_frontier,
+            max_accepted_real_envelope_estimate=self.max_accepted_envelope,
+            max_nodes_per_query=self.max_nodes,output_tolerance=self.tolerance,
+            native_rounding_certified=False,fine_fibres_retained=True,
+            worst_case_quadratic=True)
+
+@contextmanager
+def attach_radix_tree(model,max_nodes,tolerance):
+    if model.training or model.cfg.attention_mode!="fibre":raise ValueError("fibre source required")
+    owners=[];installed=[]
+    try:
+        for b in model.blocks:
+            a=b.attn
+            if hasattr(a,"_fibre_tree_owner") or hasattr(a,"_rank_fibre_owner"):
+                raise ValueError("existing fibre owner")
+            o=RadixFibreTree(max_nodes,tolerance)
+            a._fibre_tree_owner=o;owners.append(o);installed.append(a)
+        yield owners
+    finally:
+        for a in installed:delattr(a,"_fibre_tree_owner")
