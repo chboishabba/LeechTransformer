@@ -9,6 +9,8 @@ import numpy as np
 from scripts.x369_flygym_body_port import FlyGymBody
 
 def build(seed,substeps,cue,scale):
+    from importlib.metadata import version
+    if version("flygym")!="2.1.0":raise ValueError("pin FlyGym 2.1.0 tutorial API")
     from flygym import Simulation
     from flygym.anatomy import BodySegment,JointDOF,RotationAxis
     from flygym.compose import ActuatorType,FlatGroundWorld,KinematicPosePreset
@@ -79,7 +81,7 @@ def main():
     # Positions never enter the training bank; keep separate evaluator receipt.
     publish(a.output,[dict(id=a.episode,family=a.family,split=a.split,records=records)])
     publish(a.output.with_suffix(".metrics.json"),dict(episode=a.episode,sensor_names=names,
-        sensor_scale=a.sensor_scale,seed=a.seed,tick_seconds=body.tick_seconds,
+        sensor_scale=a.sensor_scale,seed=a.seed,tick_seconds=body.tick_seconds,flygym_version="2.1.0",
         path_length_mm=float(np.linalg.norm(np.diff(np.asarray(positions),axis=0),axis=1).sum()),
         displacement_mm=(np.asarray(positions[-1])-initial).tolist(),thorax_path_mm=positions,
         seconds=time.monotonic()-start,scripted_gait=True,teacher_competence_certified=False))
