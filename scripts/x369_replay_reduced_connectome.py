@@ -19,6 +19,24 @@ def load(path,sha):
 
 
 @torch.no_grad()
+def source_step(x,u,sensors,rows,cols,weights,alpha,chunk,*,deadline=None,overlay=None):
+    """One original-carrier transition, bounded source chunks.
+    Optional immutable effective-weight overlay uses exact source edge IDs.
+    """
+    d=torch.zeros_like(x).index_copy(0,sensors,u);v=torch.zeros_like(x)
+    for lo in range(0,rows.numel(),chunk):
+        if deadline is not None and time.monotonic()>=deadline:raise TimeoutError("source transition budget")
+        hi=min(lo+chunk,rows.numel())
+        rr=rows[lo:hi].to(x.device);cc=cols[lo:hi].to(x.device);w=weights[lo:hi].to(x.device)
+        if overlay is not None:
+            ids,after=overlay
+            l=int(torch.searchsorted(ids,lo));h=int(torch.searchsorted(ids,hi))
+            if h>l:
+                w=w.clone();w[ids[l:h].to(x.device)-lo]=after[l:h].to(x.device)
+        v.index_add_(0,rr,w[:,None]*x[cc])
+    return (1-alpha)*x+alpha*torch.tanh(v+d)
+
+@torch.no_grad()
 def main():
     p=argparse.ArgumentParser()
     for k in ("source","basis","hot","trace","output"):p.add_argument("--"+k,type=Path,required=True)
@@ -67,12 +85,7 @@ def main():
         u=q.new_tensor(drive).reshape(-1,1)
         if u.shape[0]!=sensors.numel() or not torch.isfinite(u).all():raise ValueError("finite declared drive")
         projected_before=q.T@x if full is not None else None
-        d=torch.zeros_like(x).index_copy(0,sensors,u);v=torch.zeros_like(x)
-        for lo in range(0,rows.numel(),a.edge_chunk):
-            hi=min(lo+a.edge_chunk,rows.numel())
-            rr=rows[lo:hi].to(a.device);cc=cols[lo:hi].to(a.device);w=weights[lo:hi].to(a.device)
-            v.index_add_(0,rr,w[:,None]*x[cc])
-        x=(1-alpha)*x+alpha*torch.tanh(v+d)
+        x=source_step(x,u,sensors,rows,cols,weights,alpha,a.edge_chunk)
         z,y=core.sensor_step(z,u)
         y0=torch.stack([x[g].mean(0) for g in motors])
         approx=q@from_wave(z.T).T
