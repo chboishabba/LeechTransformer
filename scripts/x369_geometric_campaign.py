@@ -12,7 +12,7 @@ from scripts.gfx803_moe_gpu_gate import file_sha256 as sha
 from scripts.x369_p0_learner import run_lock
 from scripts.x369_source_acceptance import source_identity
 from scripts.run_x369_ordered_campaign import exclusive_json
-from scripts.x369_geometric_p0 import segment_schedule,segment_start,chain
+from scripts.x369_geometric_p0 import segment_schedule,segment_start,chain,same_learning_sources
 ROOT=Path(__file__).resolve().parents[1]
 ARMS=("ar_geometric","ar_adamw","block_geometric","block_adamw")
 OPTIONAL_ARMS=("ar_federated","block_federated","ar_adaptive","block_adaptive","ar_process_federated","block_process_federated","ar_adaptive_paired","block_adaptive_paired","ar_adaptive_cached","block_adaptive_cached","ar_adaptive_stream","ar_adaptive_unified","block_adaptive_unified","ar_adaptive_fibre","block_adaptive_fibre","ar_adaptive_moment","block_adaptive_moment")
@@ -123,8 +123,7 @@ print(json.dumps(dict(end=end,assets={k:str(v) for k,v in admission(s,p.parent).
             capture_output=True,text=True,check=True,timeout=90)
         q=json.loads(out.stdout);require(t<=q["end"],"committed parent")
         src=source_identity(ROOT,a.source_head)
-        allowed={"scripts/x369_geometric_p0.py","scripts/x369_geometric_campaign.py"}
-        require(all(src["files"].get(k)==v for k,v in old["source"]["files"].items() if k not in allowed),
+        require(same_learning_sources(old["source"],src,ROOT),
                 "learning owner changed")
         cp=parent/f"step_{t:06d}.pt";rp=parent/f"receipt_{t:06d}.json"
         receipt=strict_json(rp.read_bytes());h=sha(cp)
