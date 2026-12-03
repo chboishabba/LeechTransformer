@@ -583,11 +583,11 @@ def main_run(a):
         print(json.dumps(dict(fit_sha256=fit.digest,bytes=len(fit.packet),scope=scope,rows=fit.meta["rows"],
             segments=fit.meta["segments"],fit_seconds=fit.meta["fit_seconds"],release_admitted=False)))
     elif a.action=="generate":
-        streaming=a.decode in ("stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe","stream_fibre_tree","stream_moment_hybrid")
+        streaming=a.decode in ("stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe","stream_fibre_tree","stream_fibre_radix","stream_moment_hybrid")
         require(a.prompt is not None and 0<a.max_tokens and (streaming or a.max_tokens<model.cfg.block_size),"generation budget")
         require(not streaming or (a.objective=="ar" and a.max_tokens<=4096),"bounded AR streaming policy")
         if streaming:
-            require(model.cfg.attention_mode=="kv" or a.decode in ("stream","stream_reset","stream_probe","stream_moment","stream_moment_probe","stream_fibre_tree","stream_moment_hybrid"),"KV-specific diagnostic requires original KV mode")
+            require(model.cfg.attention_mode=="kv" or a.decode in ("stream","stream_reset","stream_probe","stream_moment","stream_moment_probe","stream_fibre_tree","stream_fibre_radix","stream_moment_hybrid"),"KV-specific diagnostic requires original KV mode")
             from scripts.x369_p0_cache_probe import stream_generate
             ids=list(tok.encode(a.prompt)) or [tok.bos_id()]
             window=model.cfg.block_size if a.stream_window is None else a.stream_window
@@ -617,6 +617,14 @@ def main_run(a):
                 with attach_hybrid(model,retrieval,a.fine_archive.resolve(),scope) as owners:q=run_stream(True,True,owners)
                 q["fine_archive_disk_bytes"]=sum(p.stat().st_size for p in a.fine_archive.iterdir() if p.is_file())
                 q["retrieval_policy"]=retrieval;q["moment_feature"]=model.cfg.moment_feature
+            elif a.decode=="stream_fibre_radix":
+                from models.x369_fibre_tree import attach_radix_tree
+                require(model.cfg.attention_mode=="fibre" and 1<=a.fibre_max_nodes<=4096,"registered frozen radix source")
+                torch.cuda.reset_peak_memory_stats()
+                with attach_radix_tree(model,a.fibre_max_nodes,a.fibre_tolerance) as owners:
+                    q=run_stream(True);q["radix"]=[o.receipt() for o in owners]
+                q["peak_gpu_bytes"]=torch.cuda.max_memory_allocated()
+                q["experimental_approximation"]=True;q["native_rounding_certified"]=False
             elif a.decode=="stream_fibre_tree":
                 from models.x369_fibre_tree import attach_tree
                 with attach_tree(model,a.fibre_block,a.fibre_tolerance) as owners:
@@ -694,13 +702,14 @@ def main():
     p.add_argument("--eval-rows",type=int,default=4)
     p.add_argument("--eval-objective",choices=("ar","block"))
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=8)
-    p.add_argument("--decode",choices=("full","cached","probe","stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe","stream_fibre_tree","stream_moment_hybrid"),default="full")
+    p.add_argument("--decode",choices=("full","cached","probe","stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe","stream_fibre_tree","stream_fibre_radix","stream_moment_hybrid"),default="full")
     p.add_argument("--stream-window",type=int)
     p.add_argument("--fine-archive",type=Path)
     p.add_argument("--kv-archive",type=Path);p.add_argument("--kv-anchor-every",type=int,default=4)
     p.add_argument("--kv-fit",type=Path);p.add_argument("--kv-fit-sha256");p.add_argument("--kv-fit-rows",type=int,default=2)
     p.add_argument("--preflight-case",choices=("forward","cache","memory","update"),default="forward")
     p.add_argument("--fibre-tokens",type=int,default=17);p.add_argument("--fibre-block",type=int,default=4)
+    p.add_argument("--fibre-max-nodes",type=int,default=64)
     p.add_argument("--fibre-tolerance",type=float,default=.02)
     p.add_argument("--fibre-rank",type=int,default=48)
     p.add_argument("--fibre-reopen-fraction",type=float)
