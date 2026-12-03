@@ -31,10 +31,10 @@ def envelope(full,hot):
                 hotM=float(hM.norm()),deltaM=float((fM-hM).norm()),
                 deltaC=float((fC-hC).norm()))
 
-def advance_error(e,state_norm,alpha,env):
+def advance_error(e,state_norm,alpha,env,correction_lipschitz=0.):
     """One step: full Lipschitz constant times prior error plus local
     truncation defect at hot state. Frobenius bounds induced norms."""
-    return ((1-alpha)+alpha*env["M"]*env["C"])*e+alpha*(
+    return ((1-alpha)+alpha*(env["M"]*env["C"]+correction_lipschitz))*e+alpha*(
         env["deltaM"]*math.sqrt(env["rank"])+env["hotM"]*env["deltaC"]*state_norm)
 
 @torch.no_grad()
@@ -58,8 +58,9 @@ def replay_cut(core,drives,initial,env,*,readback_limit,state_error=0.):
             or not math.isfinite(state_error) or state_error<0 or not drives):
         raise ValueError("declared replay budget")
     z=initial.clone();e=state_error;records=[]
+    correction=0. if core.D is None else 2*float(core.D.double().norm())*float(core.P.double().norm())
     for u in drives:
-        e=advance_error(e,float(z.double().norm()),core.alpha,env)
+        e=advance_error(e,float(z.double().norm()),core.alpha,env,correction)
         z,logits=core.sensor_step(z,u)
         m=consumer_margin(logits,core.ports,e)
         readback=float(core.H.double().norm())*e
@@ -84,7 +85,8 @@ def adaptive_replay(full,chart,drives,initial,budgets,*,alpha,source_identity,re
         hot={name:split_tiles(chart[name],k)[0] for name in ("M","C")}
         env=envelope(full,hot)
         core=ReducedConnectome(hot["M"],hot["C"],*(chart[k] for k in ("B","R","H")),
-                               alpha=alpha,source_identity=source_identity)
+                               alpha=alpha,source_identity=source_identity,
+                               **{k:chart[k] for k in ("D","P") if k in chart})
         z,records=replay_cut(core,drives,initial,env,readback_limit=readback_limit)
         ok=all(r["paid"] for r in records)
         attempts.append(dict(fraction=f,tiles_per_operator=k,bytes=core.resident_bytes(),
