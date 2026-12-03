@@ -60,7 +60,7 @@ class EmbodiedLila(nn.Module):
         return self.backbone(ids,targets=targets,
             connectome_bias=self.state_to_hidden(self.read_state(state)),**self.kw)
 
-    def observe(self,obs,state):
+    def observe_with_drive(self,obs,state):
         if len(obs)!=len(FEATURES) or any(v not in (0,1) for v in obs):
             raise ValueError("local binary observation")
         text=" ".join(name+(" yes" if v else " no") for name,v in zip(FEATURES,obs))
@@ -77,7 +77,11 @@ class EmbodiedLila(nn.Module):
             drive=torch.zeros_like(state).index_copy(0,self.sensors,sensor.T)
             z,logits=self.core.step(state,drive)
         key=torch.cat((h,self.read_state(z)),dim=-1)
-        return z,logits.T[0],key
+        return z,logits.T[0],key,sensor.T
+
+    def observe(self,obs,state):
+        z,logits,key,_=self.observe_with_drive(obs,state)
+        return z,logits,key
 
     def prediction(self,key,action):
         one=F.one_hot(torch.tensor([action],device=key.device),len(ACTIONS)).to(key)
