@@ -73,6 +73,32 @@ def chain(root,reg):
         prev=t;last=q
     return prev,last
 
+def same_learning_sources(old,src,root):
+    """Strict old source bytes; allow only reversible generation clock edits.
+    The training-time stream_language_value owner must remain byte-identical.
+    No blanket exception for the shared cache module.
+    """
+    import hashlib
+    allowed={"scripts/x369_geometric_p0.py","scripts/x369_geometric_campaign.py"}
+    cache="scripts/x369_p0_cache_probe.py"
+    for name,digest in old["files"].items():
+        if name in allowed or src["files"].get(name)==digest:continue
+        if name!=cache:return False
+        raw=(Path(root)/name).read_bytes()
+        if hashlib.sha256(raw).hexdigest()!=src["files"].get(name):return False
+        edits=[
+            (b'    from scripts.x369_runtime_metrics import DecodeClock\n    clock=DecodeClock()\n    min_margin=None\n    with torch.inference_mode():',b'    min_margin=None\n    with torch.inference_mode():'),
+            (b'            v=int(logits.argmax())\n            clock.decision(v!=eos)\n            if v==eos:',b'            v=int(logits.argmax())\n            if v==eos:'),
+            (b'                cache_equivalence_certified=False,latency=clock.receipt())',b'                cache_equivalence_certified=False)'),
+            (b'    from scripts.x369_runtime_metrics import DecodeClock\n    timer=DecodeClock()\n    peak_attention_bytes=0\n    kv=hist=None;position=clock=0;',b'    peak_attention_bytes=0\n    kv=hist=None;position=clock=0;'),
+            (b'            v=int(z.argmax())\n            timer.decision(v!=eos)\n            if v==eos:',b'            v=int(z.argmax())\n            if v==eos:'),
+            (b'    return dict(ids=generated,stop=stop,latency=timer.receipt(),prompt_ids=',b'    return dict(ids=generated,stop=stop,prompt_ids=')]
+        for after,before in edits:
+            if raw.count(after)!=1:return False
+            raw=raw.replace(after,before,1)
+        if hashlib.sha256(raw).hexdigest()!=digest:return False
+    return True
+
 def continuation(s,src,gpu,mode,model,args):
     """Immutable parent handoff; only orchestration files may change.
     Retain absolute cursor, deterministic corruption/coordinate schedule,
@@ -96,8 +122,7 @@ def continuation(s,src,gpu,mode,model,args):
     # Compare all original model and script bytes, except the runner and
     # campaign whose changes implement this segment handoff. New scripts
     # are allowed only as inert additions, not replacing existing owners.
-    allowed={"scripts/x369_geometric_p0.py","scripts/x369_geometric_campaign.py"}
-    require(all(src["files"].get(k)==v for k,v in old["source"]["files"].items() if k not in allowed),
+    require(same_learning_sources(old["source"],src,ROOT),
             "learning source changed; use explicit new warm branch instead")
     os=old["spec"]
     for k in ("tokenizer","train_ids","dev_ids"):
@@ -579,7 +604,7 @@ def main_run(a):
     elif a.action=="competence_eval":
         from scripts.x369_runtime_metrics import evaluation_plan
         from scripts.x369_capture_reverse_keys import tensors
-        from scripts.x369_p0_cache_probe import generate
+        from scripts.x369_runtime_metrics import DecodeClock
         plan=evaluation_plan(s,spec.parent)
         require(a.objective=="ar" and plan is not None and a.cohort in plan["competence"],"registered AR competence cohort")
         cohort=plan["competence"][a.cohort];cases=cohort["rows"]
@@ -597,7 +622,12 @@ def main_run(a):
                     logits=model(x,**kwargs(model))[0];mask=y!=-100
                     ce=float(torch.nn.functional.cross_entropy(logits[mask],y[mask],reduction="sum"))
                     correct=int((logits[mask].argmax(-1)==y[mask]).sum())
-                g=generate(model,row["prefix"],len(row["answer"]),tok.eos_id(),kwargs(model),"cuda:0",False)
+                timer=DecodeClock();word=list(row["prefix"]);pred=[]
+                with torch.no_grad():
+                    for _ in row["answer"]:
+                        z=model(torch.tensor([word],dtype=torch.long,device="cuda:0"),**kwargs(model))[0]
+                        token=int(z[0,-1].argmax());timer.decision(True);pred.append(token);word.append(token)
+                g=dict(ids=pred,latency=timer.receipt())
                 require(math.isfinite(ce) and file_sha256(cohort["path"])==cohort["sha256"] and source_identity(ROOT,s["source_head"])==src,"competence evidence")
                 q=dict(identity=identity,index=i,id=row["id"],domain=row["domain"],family=row["family"],
                     loss_sum=ce,target_tokens=len(row["answer"]),top1_correct=correct,
