@@ -175,3 +175,13 @@ class RadixAttentionDiscovery(unittest.TestCase):
             self.assertEqual(after["bound_nodes"]-before["bound_nodes"],1)
             self.assertEqual(after["candidate_sites"]-before["candidate_sites"],1)
             self.assertEqual(p.length,9);self.assertEqual(q.length,10)
+
+    def test_radix_payload_counter_matches_explicit_forest(self):
+        from models.x369_fibre_tree import RadixFibreTree,radix_state_tensors
+        for dtype in (torch.float32,torch.float64):
+            for batch in (1,3):
+                o=RadixFibreTree(8,.02);p=None
+                for n in range(1,130):
+                    p=o.append(torch.zeros(batch,1,24,dtype=dtype),p)
+                    expected=sum(t.numel()*t.element_size() for t in radix_state_tensors(p))
+                    self.assertEqual(state_bytes(p),expected)
