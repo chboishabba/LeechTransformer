@@ -115,3 +115,28 @@ def transfer_objective(student,records,*,arm,teacher_weight=1.,process_weight=.2
             loss=loss+process_weight*F.mse_loss(student.consequence(state,actual),nxt)
         total=total+loss
     return total/len(records)
+
+
+def teacher_calibration_objective(teacher,records):
+    """Fit only the explicit sensor and motor maps against an attributed
+    expert body-control word. Frozen E8CNS core, no hidden goal input.
+    Heldout competence still requires independently rolled body episodes.
+    """
+    if not records or any(p.requires_grad for p in teacher.core.parameters()):
+        raise ValueError("frozen teacher calibration")
+    state=teacher.reset();loss=teacher.core.B.new_zeros(())
+    episode=records[0]["episode_id"]
+    for i,r in enumerate(records):
+        if (r["split"]!="train" or r["episode_id"]!=episode or r["step"]!=i
+                or not r.get("expert_revision") or r["expert_revision"]!=records[0]["expert_revision"]
+                or (i and (records[i-1]["terminal"] or records[i-1]["next_observation"]!=r["observation"]))):
+            raise ValueError("attributed contiguous train expert word")
+        obs=teacher.core.B.new_tensor(r["observation"])[None,:]
+        target=teacher.core.B.new_tensor(r["command"])[None,:]
+        if (obs.shape!=(1,teacher.input_map.in_features) or target.shape!=(1,2)
+                or not torch.isfinite(obs).all() or not torch.isfinite(target).all()
+                or bool((obs.abs()>1).any()) or bool((target.abs()>1).any())):
+            raise ValueError("normalized expert body word")
+        state,command=teacher.step(obs,state)
+        loss=loss+F.mse_loss(command,target)
+    return loss/len(records)
