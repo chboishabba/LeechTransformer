@@ -416,7 +416,8 @@ def report(a):
             for t in [start]+[v for v in m["schedule"] if v<=step]:
                 expected=m["initial_model_sha256"] if t==start else strict_json((d/f"receipt_{t:06d}.json").read_bytes())["model_sha256"]
                 if t!=start:
-                    cp=d/f"step_{t:06d}.pt";checkpoints.append(dict(step=t,bytes=cp.stat().st_size))
+                    cp=d/f"step_{t:06d}.pt";receipt=strict_json((d/f"receipt_{t:06d}.json").read_bytes())
+                    checkpoints.append(dict(step=t,bytes=cp.stat().st_size,publication=receipt.get("checkpoint_metrics")))
                 plan=reg.get("generation_plan")
                 if plan is not None and t in reg["milestones"]:
                     for j,prompt in enumerate(plan["prompts"]):
