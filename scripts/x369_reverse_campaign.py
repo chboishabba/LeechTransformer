@@ -168,7 +168,8 @@ def main():
             if a.index is None or not 0<=a.index<len(bank) or bank[a.index]["split"]!=a.split:raise ValueError("eval cohort")
             result=evaluate(model,bank[a.index])
         else:
-            words=load_words(base,s["retention_bank"])
+            words=load_words(base,s["body_eval_banks"][a.split])
+            if any(w["split"]!=a.split for w in words):raise ValueError("separate evaluator-only prior body bank")
             if a.index is None or not 0<=a.index<len(words) or words[a.index]["split"]!=a.split:raise ValueError("body evaluation cohort")
             if any(r.get("teacher_revision")!=body_revision for r in words[a.index]["records"]):
                 raise ValueError("prior body revision")
