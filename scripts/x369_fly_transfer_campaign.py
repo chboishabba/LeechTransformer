@@ -91,7 +91,9 @@ def main():
     bank=load_words(base,s["bank"]);schedule=s["schedule"]
     if not schedule or any(type(i)is not int or not 0<=i<len(bank) or bank[i]["split"]!="train" for i in schedule):
         raise ValueError("registered train schedule")
-    assisted=s["arm"] not in ("task_only","task_ooda") or weights["geometry_weight"] or weights["relation_weight"]
+    geometry=bool(weights["geometry_weight"] or weights["relation_weight"])
+    if s.get("geometry_mode","matched") not in ("matched","shuffled"):raise ValueError("geometry ablation")
+    assisted=s["arm"] not in ("task_only","task_ooda") or geometry
     if assisted and not s.get("teacher_revision"):raise ValueError("teacher authority")
     model=open_student(s,base);ref=model.sensory.weight;rev=0;charts=None;prev=None
     if a.previous:
@@ -123,7 +125,14 @@ def main():
             raise ValueError("train teacher revision")
         keys=None;t=c=None
         if charts:
-            keys=read_keys(base,s,bank)[episode["id"]].to(ref)
+            all_keys=read_keys(base,s,bank);keys=all_keys[episode["id"]].to(ref)
+            if s.get("geometry_mode","matched")=="shuffled":
+                cohort=[e for e in bank if e["split"]=="train" and len(e["records"])==len(word)]
+                i=next(i for i,e in enumerate(cohort) if e["id"]==episode["id"])
+                if len(cohort)<2:raise ValueError("shuffled geometry cohort absent")
+                alt=all_keys[cohort[(i+1)%len(cohort)]["id"]].to(ref)
+                if torch.equal(alt,keys):raise ValueError("null geometry shuffle")
+                keys=alt
             t=Chart(**{k:v.to(ref) for k,v in charts["teacher"].items()})
             c=Chart(**{k:v.to(ref) for k,v in charts["student"].items()})
         def objective():
