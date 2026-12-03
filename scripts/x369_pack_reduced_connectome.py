@@ -8,6 +8,7 @@ from scripts.x369_plato_local import digest,atomic_save
 from scripts.train_lila_dense_gpu_smoke import assert_gpu
 from models.x369_reduced_connectome import split_tiles,conjugate
 from models.x369_connectome_directional_cut import demand_scores
+from models.x369_shared_tile_action import share_exact
 from models.x369_dyadic_e8_tiles import encode,decode,reopen,payload,archive_words,restore_archive
 
 
@@ -18,6 +19,7 @@ def main():
     p.add_argument("--hot",type=Path,required=True);p.add_argument("--cold",type=Path,required=True)
     p.add_argument("--keep-m",type=int,required=True);p.add_argument("--keep-c",type=int,required=True)
     p.add_argument("--device",default="cuda")
+    p.add_argument("--share-exact",action="store_true")
     p.add_argument("--demand-bank",type=Path);p.add_argument("--demand-bank-sha")
     p.add_argument("--dyadic-archive",type=Path,
         help="optional separately retained E8 lattice words and exact corrections")
@@ -29,7 +31,7 @@ def main():
     v=torch.load(a.chart,map_location="cpu",weights_only=True,mmap=True)
     if v["schema"]!="cns.compact.embodied.v1":raise ValueError("chart schema")
     c=v["chart"]
-    hot={};cold={};archive={};quantization={};scores=None
+    hot={};cold={};archive={};quantization={};sharing={};scores=None
     if (a.demand_bank is None)!=(a.demand_bank_sha is None):raise ValueError("train demand bank identity")
     if a.demand_bank:
         if digest(a.demand_bank)!=a.demand_bank_sha:raise ValueError("demand bank bytes")
@@ -71,6 +73,7 @@ def main():
                 error_frobenius=float((h["values"].double()-original.double()).norm()))
             archive[k]=dict(ids=h["ids"].cpu(),packed={key:v.cpu() for key,v in packed.items()},
                 exact_archive=exact_archive)
+        if a.share_exact:h,sharing[k]=share_exact(h)
         hot[k]={key:val.cpu() if isinstance(val,torch.Tensor) else val for key,val in h.items()}
         cold[k]={key:val.cpu() if isinstance(val,torch.Tensor) else val for key,val in r.items()}
     if a.dyadic_archive:
@@ -81,7 +84,7 @@ def main():
         ports=v["ports"],ports_sha=v["ports_sha"],cold_sha=digest(a.cold),
         tiles=hot,**{k:c[k] for k in ("B","R","H","D","P") if k in c},source_parity=False,
         anchors_sha=v.get("anchors_sha"),anchor_rank=v.get("anchor_rank",0),nonlinear_field=v.get("nonlinear_field","legacy_forced"),
-        demand_bank_sha=a.demand_bank_sha,selection="directional_train" if scores is not None else "energy",quantization=quantization,dyadic_archive_sha=digest(a.dyadic_archive) if a.dyadic_archive else None))
+        sharing=sharing,demand_bank_sha=a.demand_bank_sha,selection="directional_train" if scores is not None else "energy",quantization=quantization,dyadic_archive_sha=digest(a.dyadic_archive) if a.dyadic_archive else None))
     print(dict(hot_sha=digest(a.hot),cold_sha=digest(a.cold),
                hot_bytes=a.hot.stat().st_size,cold_bytes=a.cold.stat().st_size))
 
