@@ -151,8 +151,17 @@ def invoke(a,arm,action,*extra):
     exclusive_json(Path(str(stem)+"_start.json"),event)
     tic=time.perf_counter();status="complete";code=0
     print(json.dumps(dict(status="child_start",**event)),flush=True)
+    monitor=None;resources=None;proc=None
     try:
-        subprocess.run(cmd,cwd=ROOT,check=True,timeout=a.timeout)
+        from scripts.x369_runtime_metrics import ChildMonitor
+        proc=subprocess.Popen(cmd,cwd=ROOT)
+        try:
+            monitor=ChildMonitor(proc.pid);monitor.start()
+            code=proc.wait(timeout=max(0.,a.timeout-(time.perf_counter()-tic)))
+            if code:raise subprocess.CalledProcessError(code,cmd)
+        finally:
+            if proc.poll() is None:proc.kill();proc.wait()
+            if monitor is not None:resources=monitor.finish()
     except subprocess.TimeoutExpired:
         status="timeout";code=None;raise
     except subprocess.CalledProcessError as e:
@@ -160,7 +169,7 @@ def invoke(a,arm,action,*extra):
     except BaseException:
         status="interrupted";code=None;raise
     finally:
-        done=dict(event,status=status,returncode=code,elapsed_seconds=time.perf_counter()-tic)
+        done=dict(event,status=status,returncode=code,elapsed_seconds=time.perf_counter()-tic,resources=resources)
         exclusive_json(Path(str(stem)+"_finish.json"),done)
         print(json.dumps(dict(done,event="child_finish")),flush=True)
 
@@ -194,6 +203,8 @@ def advance(a):
         comparison="same AR domain and same masked domain separately",
         heldout_selection=False,release_admitted=False)
     if language:reg["language_quality"]=True
+    if language and (prior is None or prior.get("quality_version")==2):reg["quality_version"]=2
+    extended=reg.get("quality_version")==2
     # A new AR campaign gets a small fixed inference assay at each dev milestone.
     # An existing registration is never retrofitted with a changed policy.
     if prior is not None:
@@ -228,11 +239,11 @@ def advance(a):
     def evaluate(arm,step):
         if step not in milestones:return
         for kind in (("ar",) if language else ("ar","block")):
-            label=("quality_" if language else "")+kind
+            label=("quality_v2_" if extended else "quality_" if language else "")+kind
             out=a.output/arm/f"dev_{label}_{step:06d}.json"
             for _ in range(n):
                 if out.exists():break
-                invoke(a,arm,"quality_eval" if language else "eval","--eval-objective",kind)
+                invoke(a,arm,"quality_eval_v2" if extended else "quality_eval" if language else "eval","--eval-objective",kind)
             require(out.exists(),"complete fixed dev coverage before advance")
             q=strict_json(out.read_bytes())
             require(q["complete"] is True and q["identity"]["step"]==step and
@@ -348,14 +359,19 @@ def language_curve(arm,train_rows):
         out.append(dict(step=t,segment_target_tokens=p["tokens"],segment_train_seconds=p["seconds"],
             segment_row_draws=draws,segment_distinct_rows=distinct,
             segment_row_coverage=distinct/train_rows,segment_equivalent_passes=draws/train_rows,
-            dev_target_tokens=n,dev_ce_nats=q["ce_nats"],dev_top1_accuracy=None if correct is None else correct/n,
+            dev_target_tokens=n,dev_ce_nats=q["ce_nats"],dev_perplexity=math.exp(q["ce_nats"]),
+            dev_bits_per_token=q["ce_nats"]/math.log(2),dev_top5_accuracy=q.get("top5_accuracy"),
+            dev_expected_calibration_error=q.get("expected_calibration_error"),
+            dev_mean_top1_confidence=q.get("mean_top1_confidence"),dev_top1_accuracy=None if correct is None else correct/n,
             model_sha256=q["identity"]["model_sha256"]))
     if out and out[0]["step"]==start:
         baseline=out[0]
         for q in out:
             delta=baseline["dev_ce_nats"]-q["dev_ce_nats"]
             n=q["segment_target_tokens"];sec=q["segment_train_seconds"]
-            q.update(ce_reduction_from_baseline=delta,ce_reduction_per_million_targets=delta*1e6/n if n else None,
+            q.update(ce_reduction_from_baseline=delta,perplexity_reduction_fraction=-math.expm1(-delta),
+                top1_change=None if q["dev_top1_accuracy"] is None or baseline["dev_top1_accuracy"] is None else q["dev_top1_accuracy"]-baseline["dev_top1_accuracy"],
+                ce_reduction_per_million_targets=delta*1e6/n if n else None,
                 ce_reduction_per_training_hour=delta*3600/sec if sec else None)
     return out
 
@@ -389,6 +405,13 @@ def child_summary(root,reg_sha):
             and math.isfinite(q["elapsed_seconds"]) and q["elapsed_seconds"]>=0,"child finish identity")
         a=by.setdefault(q["arm"],{}).setdefault(q["action"],dict(attempts=0,seconds=0.,completed=0,failed=0,timeouts=0,interrupted=0))
         a["attempts"]+=1;a["seconds"]+=q["elapsed_seconds"]
+        v=q.get("resources") or {}
+        for key in ("child_rss_peak_sampled_bytes","child_hwm_peak_observed_bytes"):
+            if v.get(key) is not None:a[key]=max(a.get(key,0),v[key])
+        if v.get("device_energy_sampled_estimate_joules") is not None:
+            a["device_energy_sampled_estimate_joules"]=a.get("device_energy_sampled_estimate_joules",0.)+v["device_energy_sampled_estimate_joules"]
+            a["device_power_sampled_span_seconds"]=a.get("device_power_sampled_span_seconds",0.)+v["device_power_sampled_span_seconds"]
+            a["device_energy_observed_attempts"]=a.get("device_energy_observed_attempts",0)+1
         a[dict(complete="completed",failed="failed",timeout="timeouts",interrupted="interrupted")[q["status"]]]+=1
     return dict(by_arm_action=by,unfinished=unfinished,
         observed_child_seconds=sum(v["seconds"] for a in by.values() for v in a.values()),
@@ -429,7 +452,7 @@ def report(a):
                                 and g["prompt"]==prompt and g["decode"]==policy and g["max_tokens"]==plan["max_tokens"],"generation report identity")
                             generations.append(q)
                 for kind in (("ar",) if reg.get("language_quality") else ("ar","block")):
-                    label=("quality_" if reg.get("language_quality") else "")+kind
+                    label=("quality_v2_" if reg.get("quality_version")==2 else "quality_" if reg.get("language_quality") else "")+kind
                     p=d/f"dev_{label}_{t:06d}.json"
                     if not p.exists():continue
                     q=strict_json(p.read_bytes());i=q["identity"]
