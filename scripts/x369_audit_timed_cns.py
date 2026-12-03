@@ -13,6 +13,8 @@ from scripts.x369_flybody_b0 import publish
 
 def join(base,s,device):
     episodes=[]
+    field=s.get("learner_field","learner_state")
+    if field not in ("learner_state","learner_hidden"):raise ValueError("explicit learner boundary")
     if s["signal_kind"] not in ("continuous_model","simulated_spikes","recorded_spikes"):
         raise ValueError("declared source signal")
     for spec in s["episodes"]:
@@ -48,7 +50,7 @@ def join(base,s,device):
                 torch.tensor(ticks,dtype=torch.long,device=device),pop.to(device),
                 start=q["start"],tick_seconds=s["tick_seconds"],taus=s["taus"]).cpu()
         episodes.append(dict(id=e["id"],family=e["family"],split=e["split"],ticks=ticks,cns=c,
-            lila=[v["learner_state"] for v in r],observation=[v["observation"] for v in r],
+            lila=[v[field] for v in r],observation=[v["observation"] for v in r],
             command=[v["command"] for v in r],consequence=[v["next_observation"] for v in r],
             **{k:s[k] for k in ("cns_revision","lila_revision","port_revision","signal_kind","clock_revision")}))
     return episodes
@@ -65,7 +67,7 @@ def main():
     rows=join(a.manifest.parent,s,a.device)
     result=audit(rows,lag=s["lag"],rank=s["rank"],ridge=s["ridge"],device=a.device,evaluate=s["evaluate"])
     result.update(schema="x369.temporal-alignment.receipt.v1",manifest_sha=a.manifest_sha,
-        lag_seconds=s["lag"]*result["decision_ticks"]*s["tick_seconds"],
+        lag_seconds=s["lag"]*result["decision_ticks"]*s["tick_seconds"],learner_field=s.get("learner_field","learner_state"),
         seconds=time.monotonic()-start)
     publish(a.output,result);print(json.dumps(result,allow_nan=False),flush=True)
 if __name__=="__main__":main()
