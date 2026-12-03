@@ -3,9 +3,9 @@ Offline train/dev compiler/referee; no full biological graph or new
 optimizer. FP64 estimates of exact-real inequalities, not certified
 floating-point intervals. The actual hot successor is the box center.
 """
+import math
 import torch
 from models.x369_reduced_connectome import to_wave,conjugate
-from models.x369_connectome_consumer_cut import dense
 
 @torch.no_grad()
 def geometry(chart):
@@ -48,7 +48,7 @@ def box_step(g,z,u,radius,actual_next,alpha):
 
 @torch.no_grad()
 def replay_box(core,chart,drives,initial,*,readback_limit,radius=None):
-    if not drives or initial.shape!=(core.n,1) or readback_limit<0:
+    if not drives or initial.shape!=(core.n,1) or not math.isfinite(readback_limit) or readback_limit<0:
         raise ValueError("one bounded trajectory")
     g=geometry(chart);z=initial.clone()
     r=torch.zeros_like(z,dtype=torch.float64) if radius is None else radius.double().clone()
@@ -64,11 +64,13 @@ def replay_box(core,chart,drives,initial,*,readback_limit,radius=None):
         contrast=g["R"][w]-g["R"]
         slack=(scores[w]-scores).flatten()-(contrast.abs()@r).flatten()
         mask=torch.arange(scores.shape[0],device=z.device)!=w
-        read=(g["H"].abs()@r+(g["H"]@zn.double()-core.read_state(zn).T.double()).abs()).max()
+        native_h=core.read_state(zn).T
+        read=(g["H"].abs()@r+(g["H"]@zn.double()-native_h.double()).abs()).max()
         finite=bool(torch.isfinite(r).all() and torch.isfinite(slack).all() and torch.isfinite(read))
         records.append(dict(winner=w,state_radius_max=float(r.max()),state_radius_l2=float(r.norm()),
             readback_error=float(read),minimum_slack=float(slack[mask].min()),
-            paid=finite and bool((slack[mask]>0).all()) and float(read)<=readback_limit))
+            paid=finite and bool((slack[mask]>0).all()) and float(read)<=readback_limit,
+            motor=logits[:,0].cpu().tolist(),readback=native_h[:,0].cpu().tolist()))
         z=zn
     return z,r,records
 
