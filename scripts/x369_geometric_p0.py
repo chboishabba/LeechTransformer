@@ -699,7 +699,12 @@ def main_run(a):
                     universal_equivalence_certified=False,timing_order_controlled=False)
             else:q=decode(a.decode=="cached")
         q.update(step=step,model_sha256=model_digest(model),objective=a.objective,
-                 registration_sha256=file_sha256(mp),release_admitted=False)
+                 registration_sha256=file_sha256(mp),release_admitted=False,
+                 generation_policy=dict(decode=a.decode,prompt=a.prompt,max_tokens=a.max_tokens,
+                     prompt_token_ids=list(tok.encode(a.prompt)),
+                     stream_window=window if streaming else None,
+                     fibre_max_nodes=a.fibre_max_nodes if a.decode=="stream_fibre_radix" else None,
+                     fibre_tolerance=a.fibre_tolerance if a.decode in ("stream_fibre_radix","stream_fibre_tree") else None))
         if a.generation_receipt is not None:exclusive_json(a.generation_receipt,q)
         print(json.dumps(q,ensure_ascii=False,allow_nan=False))
     else:print(json.dumps(dict(step=step,target=s["steps"],trace=[] if saved is None else saved["trace"])))
