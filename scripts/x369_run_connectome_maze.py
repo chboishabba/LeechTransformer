@@ -16,6 +16,46 @@ from models.x369_reduced_connectome import ReducedConnectome
 from models.x369_embodied_lila import EmbodiedLila,ARMS,collect,train_episode
 
 
+def open_compact_core(s,base,device):
+    # Only the hot packet and calibration receipts are opened here.
+    # The original graph, full basis and cold tiles remain off-device.
+    h=torch.load(pinned(base,s["hot"]),map_location="cpu",weights_only=True,mmap=True)
+    if (h["schema"]!="cns.compact.hot.v1" or h["source_sha"]!=s["connectome"]["sha256"]
+            or "D" not in h or "P" not in h
+            or h["ports"]!={k:s[k] for k in ("sensors","motors","readback")}):
+        raise ValueError("compact source and ports")
+    if s.get("require_port_anchor",False) and (not h.get("anchors_sha") or h.get("anchor_rank",0)<1
+            or h.get("nonlinear_field")!="unforced"):
+        raise ValueError("production chart requires anchored unforced snapshot fit")
+    admission=s["compact_admission"]
+    limits=admission["limits"]
+    names=("state_max_error","motor_max_error","readback_max_error")
+    if (any(not math.isfinite(limits[k]) or limits[k]<0 for k in names)
+            or not 0<limits["min_action_agreement"]<=1
+            or type(limits["min_steps"]) is not int or limits["min_steps"]<1):
+        raise ValueError("declared calibration limits")
+    seen=set();steps=0;agree=0
+    for spec in admission["receipts"]:
+        v=json.loads(pinned(base,spec).read_bytes())
+        if (v["schema"]!="cns.compact.replay.v1" or v["source_sha"]!=h["source_sha"]
+                or v["basis_sha"]!=h["basis_sha"] or v["hot_sha"]!=s["hot"]["sha256"]
+                or v["split"]!="dev" or v["trace_sha"] in seen or not v["records"]):
+            raise ValueError("independent dev replay binding")
+        seen.add(v["trace_sha"])
+        for r in v["records"]:
+            if any(not math.isfinite(r[k]) or not 0<=r[k]<=limits[k] for k in names):
+                raise ValueError("compact calibration error gate")
+            steps+=1;agree+=int(r["action_agreement"] is True)
+    if steps<limits["min_steps"] or agree/steps<limits["min_action_agreement"]:
+        raise ValueError("compact calibration coverage")
+    tiles={k:{key:v.to(device) if isinstance(v,torch.Tensor) else v for key,v in t.items()}
+           for k,t in h["tiles"].items()}
+    core=ReducedConnectome(tiles["M"],tiles["C"],*(h[k].to(device) for k in ("B","R","H")),
+        alpha=h["source"]["alpha"],source_identity=s["hot"]["sha256"],
+        **{k:h[k].to(device) for k in ("D","P") if k in h})
+    return core
+
+
 def open_maze_model(s,base):
     torch.manual_seed(s["seed"])
     model,_,_,encode,_,_,_=open_source(s["lila"],base)
@@ -24,46 +64,9 @@ def open_maze_model(s,base):
     if s.get("backbone_scope")=="frozen":
         model.requires_grad_(False)
     if s.get("carrier","full_reference")=="compact":
-        # Only the hot packet and calibration receipts are opened here.
-        # The original graph, full basis and cold tiles remain off-device.
-        h=torch.load(pinned(base,s["hot"]),map_location="cpu",weights_only=True,mmap=True)
-        if (h["schema"]!="cns.compact.hot.v1" or h["source_sha"]!=s["connectome"]["sha256"]
-                or "D" not in h or "P" not in h
-                or h["ports"]!={k:s[k] for k in ("sensors","motors","readback")}):
-            raise ValueError("compact source and ports")
-        if s.get("require_port_anchor",False) and (not h.get("anchors_sha") or h.get("anchor_rank",0)<1
-                or h.get("nonlinear_field")!="unforced"):
-            raise ValueError("production chart requires anchored unforced snapshot fit")
-        admission=s["compact_admission"]
-        limits=admission["limits"]
-        names=("state_max_error","motor_max_error","readback_max_error")
-        if (any(not math.isfinite(limits[k]) or limits[k]<0 for k in names)
-                or not 0<limits["min_action_agreement"]<=1
-                or type(limits["min_steps"]) is not int or limits["min_steps"]<1):
-            raise ValueError("declared calibration limits")
-        seen=set();steps=0;agree=0
-        for spec in admission["receipts"]:
-            v=json.loads(pinned(base,spec).read_bytes())
-            if (v["schema"]!="cns.compact.replay.v1" or v["source_sha"]!=h["source_sha"]
-                    or v["basis_sha"]!=h["basis_sha"] or v["hot_sha"]!=s["hot"]["sha256"]
-                    or v["split"]!="dev" or v["trace_sha"] in seen or not v["records"]):
-                raise ValueError("independent dev replay binding")
-            seen.add(v["trace_sha"])
-            for r in v["records"]:
-                if any(not math.isfinite(r[k]) or not 0<=r[k]<=limits[k] for k in names):
-                    raise ValueError("compact calibration error gate")
-                steps+=1;agree+=int(r["action_agreement"] is True)
-        if steps<limits["min_steps"] or agree/steps<limits["min_action_agreement"]:
-            raise ValueError("compact calibration coverage")
-        device=model.tok_emb.weight.device
-        tiles={k:{key:v.to(device) if isinstance(v,torch.Tensor) else v for key,v in t.items()}
-               for k,t in h["tiles"].items()}
-        core=ReducedConnectome(tiles["M"],tiles["C"],*(h[k].to(device) for k in ("B","R","H")),
-            alpha=h["source"]["alpha"],source_identity=s["hot"]["sha256"],
-            **{k:h[k].to(device) for k in ("D","P") if k in h})
+        core=open_compact_core(s,base,model.tok_emb.weight.device)
         net=EmbodiedLila(model,core,s["sensors"],s["readback"],encode,
             mode_kwargs=mode_contract(model,s["lila"]["mode"])["forward_kwargs"])
-        del h,tiles
     elif s.get("carrier","full_reference")=="full_reference":
         packet=torch.load(pinned(base,s["connectome"]),map_location="cpu",weights_only=True)
         if packet["schema"]!="dashi.cns.lila.transport.v1":raise ValueError("source schema")
