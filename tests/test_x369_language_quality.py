@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from scripts.x369_geometric_p0 import evaluate
-from scripts.x369_geometric_campaign import trace_summary,matched_language,child_summary
+from scripts.x369_geometric_campaign import trace_summary,matched_language,child_summary,require_dev_identity
 
 class Fixed(torch.nn.Module):
     class Cfg:
@@ -57,5 +57,18 @@ class LanguageQuality(unittest.TestCase):
             self.assertEqual(a["completed"],1);self.assertEqual(a["timeouts"],1)
             self.assertEqual(r["observed_child_seconds"],5.)
             self.assertEqual(len(r["unfinished"]),1)
+
+    def test_stale_development_cannot_authorize_training(self):
+        import copy
+        q=dict(complete=True,target_tokens=9,ce_nats=1.0,
+            identity=dict(step=0,objective="ar",ids_sha256="data",model_sha256="model",registration_sha256="reg"))
+        args=dict(step=0,objective="ar",ids_sha="data",model_sha="model",registration_sha="reg",targets=9)
+        require_dev_identity(q,**args)
+        for key in q["identity"]:
+            stale=copy.deepcopy(q);stale["identity"][key]="wrong"
+            with self.assertRaises(ValueError):require_dev_identity(stale,**args)
+        for key,value in (("complete",False),("target_tokens",8),("target_tokens",True),("ce_nats",float("nan")),("ce_nats",-1.)):
+            stale=dict(q,**{key:value})
+            with self.assertRaises(ValueError):require_dev_identity(stale,**args)
 
 if __name__=="__main__":unittest.main()
