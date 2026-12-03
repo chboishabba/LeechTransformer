@@ -31,7 +31,7 @@ def run(s,base,index,policy,checkpoint,checkpoint_sha,deadline):
             raise ValueError("physical maze chart bytes")
     elif s.get("sensor_names") is not None and s["sensor_names"]!=names:
         raise ValueError("physical maze sensor chart")
-    model=None;state=None;rev=None
+    model=None;state=None;rev=None;spike=None
     if policy!="expert":
         mpath=pinned(base,s["policy_manifest"]);m=json.loads(mpath.read_bytes())
         if m["sensor_names"]!=names or m["sensor_scale"]!=s["sensor_scale"] or m.get("physical_chart_sha")!=chart_sha:
@@ -44,6 +44,18 @@ def run(s,base,index,policy,checkpoint,checkpoint_sha,deadline):
             if cp["schema"]!=SCHEMA or (maze.split!="train" and cp["revision"]!=len(m["schedule"])):
                 raise ValueError("frozen student checkpoint")
             model=open_student(m,mpath.parent);model.load_state_dict(cp["model"],strict=True)
+        elif policy=="spike":
+            from scripts.x369_spike_motor import SpikeMotor
+            from scripts.train_lila_dense_gpu_smoke import assert_gpu
+            if (cp["schema"]!="x369.spike-motor.checkpoint.v1" or m["schema"]!="x369.spike-motor.v1"
+                    or cp["physical_chart_sha"]!=chart_sha or cp["model_sha"]!=m["model"]["sha256"]
+                    or cp["population_sha"]!=m["population"]["sha256"] or cp["taus"]!=m["taus"]
+                    or cp["substeps"]!=body.substeps or cp["tick_seconds"]!=body.tick_seconds):
+                raise ValueError("same admitted spiking motor chart")
+            if (cp["families"].get(maze.family,maze.split)!=maze.split
+                    or cp["layouts"].get(maze.fingerprint(),maze.split)!=maze.split):
+                raise ValueError("spiking motor split leakage")
+            assert_gpu();spike=SpikeMotor(mpath.parent,m,cp,"cuda:0")
         else:
             from scripts.x369_run_connectome_maze import open_compact_core
             from scripts.train_lila_dense_gpu_smoke import assert_gpu
@@ -52,14 +64,17 @@ def run(s,base,index,policy,checkpoint,checkpoint_sha,deadline):
                 raise ValueError("frozen teacher checkpoint")
             assert_gpu();core=open_compact_core(m["compact"],mpath.parent,"cuda:0")
             model=FlyTeacher(core,cp["sensor_dim"]);model.load_state_dict(cp["teacher"],strict=True)
-        model.eval();state=model.reset();rev=checkpoint_sha;del cp
+        if model is not None:model.eval();state=model.reset()
+        rev=checkpoint_sha;del cp
     ep=f"{s['run_id']}:{index}:{policy}";goal=center(maze.find("G"),cell)
     positions=[pose().tolist()];obs=body.observe();records=[];success=False;wall_center_entries=0
     try:
         for i in range(s["steps"]):
             if time.monotonic()>=deadline:raise TimeoutError("unpaid partial physical maze")
-            h=None
-            if model is None:command=local_expert(obs)
+            h=None;spike_key=None
+            if spike is not None:
+                spike_key=spike.enc.key.cpu().tolist();command=spike.command()
+            elif model is None:command=local_expert(obs)
             elif policy=="student":
                 state,a,h=model.step_with_key(model.sensory.weight.new_tensor(obs)[None,:],state)
                 command=a[0].cpu().tolist()
@@ -79,9 +94,11 @@ def run(s,base,index,policy,checkpoint,checkpoint_sha,deadline):
                 learner_state=state[0].cpu().tolist() if policy=="student" else None,
                 learner_hidden=h[0].cpu().tolist() if h is not None else None,
                 teacher_state=state[:,0].cpu().tolist() if policy=="teacher" else None,
-                teacher_revision=rev if policy=="teacher" else None))
+                teacher_revision=rev if policy in ("teacher","spike") else None,
+                spike_population_key=spike_key))
+            if success or i==s["steps"]-1:break
+            if spike is not None:spike.advance(obs,body.tick,deadline)
             obs=nxt
-            if success:break
     finally:body.sim.close()
     xyz=np.asarray(positions)
     return [dict(id=ep,family=maze.family,split=maze.split,records=records)],dict(episode=ep,policy=policy,
@@ -91,13 +108,14 @@ def run(s,base,index,policy,checkpoint,checkpoint_sha,deadline):
         wall_center_entries=wall_center_entries,wall_contact_ticks=body.wall_contact_ticks,
         wall_geometry_count=len(body.wall_ids),thorax_path_mm=positions,sensor_names=names,
         physical_chart=chart,physical_chart_sha=chart_sha,
-        physical_rollout=True,contact_geometry_certified=False,live_donor_in_student=False)
+        physical_rollout=True,contact_geometry_certified=False,live_donor_in_student=False,
+        spike_edge_actions=spike.work if spike is not None else None)
 
 def main():
     p=argparse.ArgumentParser()
     for k in ("manifest","output"):p.add_argument("--"+k,type=Path,required=True)
     p.add_argument("--manifest-sha",required=True);p.add_argument("--index",type=int,required=True)
-    p.add_argument("--policy",choices=("expert","teacher","student"),required=True)
+    p.add_argument("--policy",choices=("expert","teacher","student","spike"),required=True)
     p.add_argument("--checkpoint",type=Path);p.add_argument("--checkpoint-sha")
     p.add_argument("--soft-seconds",type=float,default=75.);a=p.parse_args();start=time.monotonic()
     if digest(a.manifest)!=a.manifest_sha or not 0<a.soft_seconds<=90:raise ValueError("registered run")
