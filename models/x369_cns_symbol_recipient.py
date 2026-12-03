@@ -24,6 +24,26 @@ class CnsSymbolRecipient(nn.Module):
         ref=self.core.B
         self.input_map=nn.Embedding(vocab_size,ref.shape[1]).to(ref)
         self.output_map=nn.Linear(self.core.n,vocab_size).to(ref)
+        self.body_input=None;self.body_output=None
+
+    @classmethod
+    def from_body_teacher(cls,teacher,vocab_size,*,train_core=False):
+        from models.x369_fly_student import FlyTeacher
+        if not isinstance(teacher,FlyTeacher):raise ValueError("calibrated body teacher interface required")
+        # Preserve the exact existing motor interface, not a live teacher.
+        obj=cls(teacher.core,vocab_size,train_core=train_core)
+        obj.body_input=copy.deepcopy(teacher.input_map).requires_grad_(False)
+        obj.body_output=copy.deepcopy(teacher.output_map).requires_grad_(False)
+        return obj
+
+    def body_step(self,obs,state):
+        if self.body_input is None or self.body_output is None:
+            raise ValueError("no retained body port")
+        if obs.ndim!=2 or obs.shape[1]!=self.body_input.in_features or not torch.isfinite(obs).all() or bool((obs.abs()>1).any()):
+            raise ValueError("bounded local body word")
+        z,y=self.core.sensor_step(state,self.body_input(obs).tanh().T)
+        key=torch.cat((self.core.read_state(z),y.T),-1)
+        return z,self.body_output(key).tanh()
 
     def forward(self,ids,state=None):
         if (ids.ndim!=2 or not ids.numel() or ids.dtype!=torch.long
@@ -68,6 +88,7 @@ def reverse_objective(recipient,ids,targets,*,teacher_keys=None,teacher_chart=No
             g=chart_loss(h,t,teacher_chart,cns_chart)
             loss=loss+geometry_weight*g;terms["chart"]=g.detach()
         if relation_weight:
+            if h.shape[0]>256:raise ValueError("bounded local relational anchor batch")
             r=relational_loss(h,t)
             loss=loss+relation_weight*r;terms["relation"]=r.detach()
     if not torch.isfinite(loss):raise FloatingPointError("nonfinite reverse objective")
@@ -83,3 +104,27 @@ def generate(recipient,prefix,steps):
         token=logits[:,-1].argmax(-1,keepdim=True);out.append(token)
         if i+1<steps:logits,_,z=recipient(token,z)
     return torch.cat(out,1)
+
+
+def body_retention_loss(recipient,records,*,retention_revision):
+    """Replay old body commands through the SAME updated compact core.
+    Frozen body input/output bridges are copied into the recipient; the
+    original teacher is not retained. Targets from its previously captured
+    train words constrain interference, not certify future closed-loop gait.
+    """
+    if not records or len(records)>256 or not retention_revision:
+        raise ValueError("bounded attributed retention word")
+    state=recipient.core.reset();ref=recipient.core.B
+    loss=ref.new_zeros(());episode=records[0]["episode_id"]
+    for i,r in enumerate(records):
+        if (r["split"]!="train" or r["episode_id"]!=episode or r["step"]!=i
+                or r.get("teacher_revision")!=retention_revision
+                or (i and (records[i-1]["terminal"] or records[i-1]["next_observation"]!=r["observation"]))):
+            raise ValueError("same revision contiguous train retention word")
+        obs=ref.new_tensor(r["observation"])[None,:]
+        target=ref.new_tensor(r["teacher_command"])[None,:]
+        if target.shape!=(1,2) or not torch.isfinite(target).all() or bool((target.abs()>1).any()):
+            raise ValueError("retained command target")
+        state,command=recipient.body_step(obs,state)
+        loss=loss+F.mse_loss(command,target)
+    return loss/len(records)
