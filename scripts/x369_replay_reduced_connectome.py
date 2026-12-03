@@ -1,0 +1,78 @@
+"""Offline full-source comparator for a compact embodied chart.
+
+Full source is mmap host storage; one bounded edge chunk on device.
+Policy runtime does not import this comparator. Replay explicitly supplied
+train/dev sensory trajectories; no solver, target labels or adaptive fit.
+Numerical diagnostic only; no universal or heldout maze acceptance.
+"""
+import argparse,json,time
+from pathlib import Path
+import torch
+from scripts.x369_plato_local import digest
+from scripts.train_lila_dense_gpu_smoke import assert_gpu
+from models.x369_reduced_connectome import ReducedConnectome,from_wave
+
+
+def load(path,sha):
+    if digest(path)!=sha:raise ValueError("artifact hash")
+    return torch.load(path,map_location="cpu",weights_only=True,mmap=True)
+
+
+@torch.no_grad()
+def main():
+    p=argparse.ArgumentParser()
+    for k in ("source","basis","hot","trace","output"):p.add_argument("--"+k,type=Path,required=True)
+    for k in ("source","basis","hot","trace"):p.add_argument("--"+k+"-sha",required=True)
+    p.add_argument("--device",default="cuda")
+    p.add_argument("--edge-chunk",type=int,default=65536)
+    a=p.parse_args()
+    if a.edge_chunk<1:raise ValueError("edge chunk")
+    if torch.device(a.device).type=="cuda":assert_gpu()
+    s=load(a.source,a.source_sha);b=load(a.basis,a.basis_sha);h=load(a.hot,a.hot_sha)
+    if (s["schema"]!="dashi.cns.lila.transport.v1" or b["schema"]!="cns.compact.basis.v1"
+            or h["schema"]!="cns.compact.hot.v1" or b["source_sha"]!=a.source_sha
+            or h["source_sha"]!=a.source_sha or h["basis_sha"]!=a.basis_sha
+            or h["source"]!=s["identity"]):raise ValueError("source binding")
+    if digest(a.trace)!=a.trace_sha:raise ValueError("trace bytes")
+    trace=json.loads(a.trace.read_bytes())
+    if trace["split"] not in ("train","dev") or not trace["drives"]:raise ValueError("calibration trace")
+    tiles={k:{key:v.to(a.device) if isinstance(v,torch.Tensor) else v for key,v in t.items()} for k,t in h["tiles"].items()}
+    core=ReducedConnectome(tiles["M"],tiles["C"],*(h[k].to(a.device) for k in ("B","R","H")),
+        alpha=s["identity"]["alpha"],source_identity=a.hot_sha)
+    q=b["basis"]["Q"].to(a.device)
+    order=s["order"];inv=torch.empty_like(order);inv[order]=torch.arange(order.numel())
+    def addr(ids):
+        if not ids or any(type(i)is not int or not 0<=i<order.numel() for i in ids):raise ValueError("port address")
+        return inv[torch.tensor(ids)].to(a.device)
+    sensors=addr(h["ports"]["sensors"]);motors=[addr(g) for g in h["ports"]["motors"]];readback=addr(h["ports"]["readback"])
+    x=q.new_zeros((q.shape[0],1));z=core.reset();rows=s["rows"];cols=s["cols"];weights=s["weights"]
+    if q.dtype!=weights.dtype:raise ValueError("source dtype")
+    alpha=core.alpha;records=[];start=time.monotonic()
+    for i,drive in enumerate(trace["drives"]):
+        u=q.new_tensor(drive).reshape(-1,1)
+        if u.shape[0]!=sensors.numel() or not torch.isfinite(u).all():raise ValueError("finite declared drive")
+        d=torch.zeros_like(x).index_copy(0,sensors,u);v=torch.zeros_like(x)
+        for lo in range(0,rows.numel(),a.edge_chunk):
+            hi=min(lo+a.edge_chunk,rows.numel())
+            rr=rows[lo:hi].to(a.device);cc=cols[lo:hi].to(a.device);w=weights[lo:hi].to(a.device)
+            v.index_add_(0,rr,w[:,None]*x[cc])
+        x=(1-alpha)*x+alpha*torch.tanh(v+d)
+        z,y=core.sensor_step(z,u)
+        y0=torch.stack([x[g].mean(0) for g in motors])
+        approx=q@from_wave(z.T).T
+        err=(y-y0).abs().max()
+        sorted_y=y0[:,0].sort(descending=True).values
+        rec=dict(step=i+1,state_max_error=float((approx-x).abs().max()),
+            motor_max_error=float(err),readback_max_error=float((core.read_state(z)-x[readback].T).abs().max()),
+            action_agreement=bool(y.argmax()==y0.argmax()),
+            margin_sufficient=bool(sorted_y[0]-sorted_y[1]>2*err))
+        records.append(rec)
+        elapsed=time.monotonic()-start
+        print(json.dumps(dict(rec,rate=(i+1)/max(elapsed,1e-9),
+            eta=elapsed*(len(trace["drives"])-i-1)/(i+1)),allow_nan=False),flush=True)
+    with a.output.open("x") as f:json.dump(dict(schema="cns.compact.replay.v1",
+        source_sha=a.source_sha,basis_sha=a.basis_sha,hot_sha=a.hot_sha,trace_sha=a.trace_sha,
+        split=trace["split"],records=records,seconds=time.monotonic()-start,
+        universal_parity=False,maze_acceptance=False),f,allow_nan=False,indent=2)
+
+if __name__=="__main__":main()
