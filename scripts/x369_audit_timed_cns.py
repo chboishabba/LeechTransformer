@@ -73,10 +73,14 @@ def main():
         if dev["schema"]!="x369.temporal-alignment.receipt.v1" or dev["split"]!="dev" or dev["configuration"]!=frozen:
             raise ValueError("heldout requires pinned dev-selected configuration")
     rows=join(a.manifest.parent,s,a.device)
+    train_ids={e["id"] for e in rows if e["split"]=="train"}
+    train_binding=sorted([(q["episode_id"],q["word"]["sha256"],q["neural"]["sha256"]) for q in s["episodes"] if q["episode_id"] in train_ids])
+    if s["evaluate"]=="heldout" and dev["train_binding"]!=[list(q) for q in train_binding]:
+        raise ValueError("heldout must reuse exact dev-fit training bytes")
     result=audit(rows,lag=s["lag"],rank=s["rank"],ridge=s["ridge"],device=a.device,evaluate=s["evaluate"],common_start=s["common_start"])
     config={k:s[k] for k in ("signal_kind","cns_revision","lila_revision","port_revision","clock_revision","tick_seconds","rank","lag","ridge","common_start")}
     config.update(learner_field=s.get("learner_field","learner_state"),taus=s.get("taus"),population=s.get("population"))
-    result.update(configuration=config,schema="x369.temporal-alignment.receipt.v1",manifest_sha=a.manifest_sha,
+    result.update(configuration=config,train_binding=train_binding,schema="x369.temporal-alignment.receipt.v1",manifest_sha=a.manifest_sha,
         lag_seconds=s["lag"]*result["decision_ticks"]*s["tick_seconds"],learner_field=s.get("learner_field","learner_state"),
         seconds=time.monotonic()-start)
     publish(a.output,result);print(json.dumps(result,allow_nan=False),flush=True)
