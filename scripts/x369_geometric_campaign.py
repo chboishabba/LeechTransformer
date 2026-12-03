@@ -54,6 +54,17 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
         p=(a.spec.resolve().parent/s["paired_training"]["path"]).resolve(strict=True)
         require(sha(p)==s["paired_training"]["sha256"],"paired corpus bytes")
         new["paired_training"]=dict(s["paired_training"],path=str(p))
+    if "evaluation_plan" in s:
+        p=(a.spec.resolve().parent/s["evaluation_plan"]["path"]).resolve(strict=True)
+        require(sha(p)==s["evaluation_plan"]["sha256"],"previous evaluation plan bytes")
+        new["evaluation_plan"]=dict(s["evaluation_plan"],path=str(p))
+    if getattr(a,"evaluation_plan",None) is not None:
+        p=a.evaluation_plan.resolve(strict=True)
+        require(sha(p)==a.evaluation_plan_sha256,"new evaluation plan bytes")
+        new["evaluation_plan"]=dict(path=str(p),sha256=a.evaluation_plan_sha256)
+    else:require(getattr(a,"evaluation_plan_sha256",None) is None,"plan hash without plan")
+    from scripts.x369_runtime_metrics import evaluation_plan
+    evaluation_plan(new,a.output.resolve())
     corpus=None
     if getattr(a,"corpus",None) is not None:
         require(not any(k in s for k in ("paired_training","plato_keys","moment_retrieval")),"re-register corpus-bound teacher/retrieval assets separately")
@@ -120,6 +131,10 @@ print(json.dumps(dict(end=end,assets={k:str(v) for k,v in admission(s,p.parent).
         require(receipt["checkpoint_sha256"]==h and receipt["registration_sha256"]==sha(mp),"parent bytes")
         new=dict(s,source_head=a.source_head,steps=a.steps,chunk_steps=a.chunk_steps)
         for k,v in q["assets"].items():new[k]=dict(s[k],path=v)
+        if "evaluation_plan" in s:
+            p0=(p.parent/s["evaluation_plan"]["path"]).resolve(strict=True)
+            require(sha(p0)==s["evaluation_plan"]["sha256"],"same evaluation plan")
+            new["evaluation_plan"]=dict(s["evaluation_plan"],path=str(p0))
         new["teacher"]=dict(path=str(cp),sha256=h);new["config"]=None
         new["continuation"]=dict(run=str(parent),step=t,registration_sha256=sha(mp),receipt_sha256=sha(rp))
         d=a.output.resolve()
@@ -213,6 +228,9 @@ def advance(a):
         reg["generation_plan"]=dict(prompts=["Once upon a time, a little girl found","The dog looked at the little bird and"],max_tokens=8,
             ordinary="cached",fibre=["stream","stream_fibre_radix"],fibre_max_nodes=64,fibre_tolerance=.02)
     plan=reg.get("generation_plan")
+    from scripts.x369_runtime_metrics import evaluation_plan
+    assays=evaluation_plan(s,a.spec.parent)
+    require(assays is None or all(v.startswith("ar_") for v in selected),"AR evaluation plan")
     def progress(arm):
         root=a.output/arm
         step=start
@@ -268,6 +286,24 @@ def advance(a):
             q=strict_json(out.read_bytes())
             require(q["complete"] is True and q["identity"]["step"]==step and
                 q["identity"]["window"]==s["stream_training_window"],"stream development identity")
+    def additional_assays(arm,step):
+        if assays is None or step not in milestones:return
+        d=a.output/arm;mp=d/"registration.json"
+        m=strict_json(mp.read_bytes())
+        expected=m["initial_model_sha256"] if step==start else strict_json((d/f"receipt_{step:06d}.json").read_bytes())["model_sha256"]
+        for kind in ("retention","competence"):
+            for name,v in assays[kind].items():
+                count=(v["rows"]+a.eval_rows-1)//a.eval_rows if kind=="retention" else len(v["rows"])
+                prefix="dev_retention" if kind=="retention" else "competence"
+                out=d/f"{prefix}_{name}_{step:06d}.json"
+                for _ in range(count):
+                    if out.exists():break
+                    invoke(a,arm,kind+"_eval","--cohort",name)
+                require(out.exists(),"complete registered "+kind)
+                q=strict_json(out.read_bytes());i=q["identity"]
+                require(q["complete"] is True and i["step"]==step and i["model_sha256"]==expected
+                    and i["registration_sha256"]==sha(mp) and i["plan_sha256"]==assays["sha256"] and i["cohort"]==name
+                    and i["ids_sha256" if kind=="retention" else "bank_sha256"]==v["sha256"],"cohort identity")
     def generation(arm,step):
         if plan is None or step not in milestones:return
         d=a.output/arm;mp=d/"registration.json"
@@ -294,7 +330,7 @@ def advance(a):
             exclusive_json(mp,reg)
         for arm in selected:
             preflight(arm)
-            evaluate(arm,progress(arm));generation(arm,progress(arm))
+            evaluate(arm,progress(arm));generation(arm,progress(arm));additional_assays(arm,progress(arm))
         # One bounded child per arm in each round; never choose by scores.
         tic=time.perf_counter();initial=sum(progress(arm) for arm in selected)
         for _ in range(a.chunks):
@@ -303,7 +339,7 @@ def advance(a):
                 if t==s["steps"]:continue
                 invoke(a,arm,"train");end=progress(arm)
                 require(end==(schedule[0] if t==start else schedule[schedule.index(t)+1]),"unexpected progress")
-                evaluate(arm,end);generation(arm,end)
+                evaluate(arm,end);generation(arm,end);additional_assays(arm,end)
                 current={name:progress(name) for name in selected}
                 elapsed=time.perf_counter()-tic;done=sum(current.values())-initial
                 remaining=sum(s["steps"]-v for v in current.values())
@@ -424,6 +460,8 @@ def report(a):
         reg=strict_json((root/"campaign.json").read_bytes())
         require(reg["spec_sha256"]==sha(a.spec) and reg["source_head"]==s["source_head"],"campaign spec identity")
         source_identity(ROOT,s["source_head"])
+        from scripts.x369_runtime_metrics import evaluation_plan,retention_delta
+        assays=evaluation_plan(s,a.spec.parent)
         result={}
         for arm in reg["arms"]:
             d=root/arm;mp=d/"registration.json"
@@ -436,11 +474,23 @@ def report(a):
                 "arm registration identity")
             step,last=chain(d,m);start=segment_start(m)
             points=[];stream=[];paired=[];generations=[];missing_generation=[];checkpoints=[]
+            extra={"retention":{},"competence":{}};missing_assays=[]
             for t in [start]+[v for v in m["schedule"] if v<=step]:
                 expected=m["initial_model_sha256"] if t==start else strict_json((d/f"receipt_{t:06d}.json").read_bytes())["model_sha256"]
                 if t!=start:
                     cp=d/f"step_{t:06d}.pt";receipt=strict_json((d/f"receipt_{t:06d}.json").read_bytes())
                     checkpoints.append(dict(step=t,bytes=cp.stat().st_size,publication=receipt.get("checkpoint_metrics")))
+                if assays is not None and t in reg["milestones"]:
+                    for kind in extra:
+                        for name,v in assays[kind].items():
+                            prefix="dev_retention" if kind=="retention" else "competence"
+                            p=d/f"{prefix}_{name}_{t:06d}.json"
+                            if not p.exists():missing_assays.append(dict(kind=kind,cohort=name,step=t));continue
+                            q=strict_json(p.read_bytes());i=q["identity"]
+                            require(q["complete"] is True and i["step"]==t and i["model_sha256"]==expected
+                                and i["registration_sha256"]==sha(mp) and i["plan_sha256"]==assays["sha256"]
+                                and i["cohort"]==name and i["ids_sha256" if kind=="retention" else "bank_sha256"]==v["sha256"],"cohort report identity")
+                            extra[kind].setdefault(name,[]).append(q)
                 plan=reg.get("generation_plan")
                 if plan is not None and t in reg["milestones"]:
                     for j,prompt in enumerate(plan["prompts"]):
@@ -472,7 +522,9 @@ def report(a):
             result[arm]=dict(step=step,target=s["steps"],start=start,execution=m["execution"],
                 training=trace_summary([] if last is None else last["trace"][start:]),development=points,
                 stream_development=stream,paired_development=paired,generation=generations,
-                missing_generation=missing_generation,checkpoint_sizes=checkpoints)
+                missing_generation=missing_generation,checkpoint_sizes=checkpoints,
+                retention={k:retention_delta(v) for k,v in extra["retention"].items()},
+                competence=extra["competence"],missing_assays=missing_assays,evaluation_plan_registered=assays is not None)
         summary=dict(schema="x369.geometric-campaign.report.v1",campaign=reg,
             arms=result,heldout_opened=False,release_admitted=False,
             runtime=child_summary(root,sha(root/"campaign.json")))
@@ -491,6 +543,7 @@ def main():
     z.add_argument("--source-head",required=True);z.add_argument("--steps",type=int,default=20)
     z.add_argument("--chunk-steps",type=int,default=1)
     z.add_argument("--corpus",type=Path);z.add_argument("--corpus-sha256")
+    z.add_argument("--evaluation-plan",type=Path);z.add_argument("--evaluation-plan-sha256")
     z.add_argument("--route-metric",choices=("source_euclidean","fisher384","fisher_hyperfabric"))
     z.add_argument("--hyperfabric-residual",choices=("pair","e8"))
     z.add_argument("--stream-training-window",type=int)
