@@ -29,10 +29,23 @@ def open_student(s,base):
 
 def read_keys(base,s,bank):
     keys={};train={e["id"]:e for e in bank if e["split"]=="train"}
+    kind=s.get("geometry_signal_kind","continuous_model")
+    revision=s.get("geometry_revision",s.get("teacher_revision"))
+    if kind not in ("continuous_model","simulated_spikes","recorded_spikes") or not revision:
+        raise ValueError("explicit geometry signal authority")
     for spec in s["geometry_keys"]:
         v=torch.load(pinned(base,spec),map_location="cpu",weights_only=True,mmap=True)
-        if (v["schema"]!="x369.fly-geometry-keys.v1" or v["bank_sha"]!=s["bank"]["sha256"]
-                or v["teacher_revision"]!=s["teacher_revision"]):raise ValueError("body key identity")
+        if v["bank_sha"]!=s["bank"]["sha256"]:raise ValueError("body key bank identity")
+        if v["schema"]=="x369.fly-geometry-keys.v1":
+            if kind!="continuous_model" or v["teacher_revision"]!=revision:
+                raise ValueError("legacy continuous teacher identity")
+        elif v["schema"]=="x369.fly-timed-geometry-keys.v1":
+            if (v["signal_kind"]!=kind or v["cns_revision"]!=revision
+                    or v["clock_revision"]!=s["geometry_clock_revision"]
+                    or v["port_revision"]!=s["geometry_port_revision"]
+                    or v["lag_decisions"]!=0):
+                raise ValueError("timed geometry authority")
+        else:raise ValueError("geometry schema")
         for r in v["rows"]:
             i=r["id"];x=r["keys"]
             if (i not in train or i in keys or x.ndim!=2 or x.shape[0]!=len(train[i]["records"])
@@ -93,8 +106,9 @@ def main():
         raise ValueError("registered train schedule")
     geometry=bool(weights["geometry_weight"] or weights["relation_weight"])
     if s.get("geometry_mode","matched") not in ("matched","shuffled"):raise ValueError("geometry ablation")
-    assisted=s["arm"] not in ("task_only","task_ooda") or geometry
-    if assisted and not s.get("teacher_revision"):raise ValueError("teacher authority")
+    assisted=s["arm"] not in ("task_only","task_ooda")
+    if assisted and not s.get("teacher_revision"):raise ValueError("action teacher authority")
+    if geometry and not s.get("geometry_revision",s.get("teacher_revision")):raise ValueError("geometry authority")
     model=open_student(s,base);ref=model.sensory.weight;rev=0;charts=None;prev=None
     if a.previous:
         if digest(a.previous)!=a.previous_sha:raise ValueError("parent bytes")
