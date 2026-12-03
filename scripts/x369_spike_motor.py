@@ -1,0 +1,160 @@
+"""Strict-past neural motor chart: one feature owner offline and online.
+Fit on attributed expert words, not on learner hidden state. The readout
+receives spike features only; local sensors enter the registered CNS ports.
+No expert at inference. This is an engineered motor inverse, not anatomical
+motor-neuron identification or established teacher competence.
+"""
+import argparse,json,math,time
+from pathlib import Path
+import torch
+from scripts.x369_plato_local import pinned,digest,atomic_save
+from scripts.x369_cns_temporal_alignment import spike_features,population_interval,fit,predict
+from scripts.train_lila_dense_gpu_smoke import assert_gpu
+
+def model_inputs(base,s):
+    mp=pinned(base,s["model"]);m=json.loads(mp.read_bytes())
+    if m["schema"]!="malecns.spike-model.v1" or not all(m.get(k) for k in ("port_revision","clock_revision")):
+        raise ValueError("registered source")
+    if "conductance_shadow" in m and "conductance_reference" in m:raise ValueError("one physical lane")
+    mode="shadow" if "conductance_shadow" in m else "reference" if "conductance_reference" in m else "current"
+    graph=pinned(mp.parent,m["graph"])
+    pop=torch.load(pinned(base,s["population"]),map_location="cpu",weights_only=True)
+    order=json.loads(pinned(base,s["neuron_order"]).read_bytes())
+    receipt=json.loads(pinned(base,s["population_receipt"]).read_bytes())
+    if (receipt["schema"]!="malecns.spike-population.receipt.v1" or receipt["graph_sha"]!=m["graph"]["sha256"]
+            or receipt["order_sha"]!=s["neuron_order"]["sha256"] or receipt["population_sha"]!=s["population"]["sha256"]
+            or pop.dtype!=torch.long or pop.shape!=(len(order),) or not len(order)
+            or bool((pop< -1).any())):raise ValueError("actual population chart")
+    g=int(pop.max())+1;taus=s["taus"]
+    if (not taus or len(taus)>8 or len(set(taus))!=len(taus) or any(not math.isfinite(x) or x<=0 for x in taus)
+            or not 1<=g or g*(1+len(taus))>2048 or torch.unique(pop[pop>=0]).numel()!=g):
+        raise ValueError("bounded declared temporal chart")
+    if m["sensor_dim"]!=len(s["sensor_names"]) or not s["physical_chart_sha"] or not 1<=s["substeps"]<=1000:
+        raise ValueError("registered body chart")
+    return m,graph,pop,order,mode
+
+@torch.no_grad()
+def calibrate(base,s,device):
+    m,graph,pop,order,mode=model_inputs(base,s);dt=m["lif"]["dt"]
+    if s["schema"]!="x369.spike-motor.v1" or not 0<s["ridge"]<float("inf"):
+        raise ValueError("calibration manifest")
+    data={"train":[],"dev":[]};families={};layouts={};ids=set();total=0
+    pop=pop.to(device)
+    for spec in s["episodes"]:
+        bank=json.loads(pinned(base,spec["word"]).read_bytes())
+        e=[x for x in bank if x["id"]==spec["episode_id"]]
+        if len(e)!=1:raise ValueError("unique word")
+        e=e[0];r=e["records"];sp=e["split"]
+        if (sp not in data or e["id"] in ids or not 3<=len(r)<=256
+                or e.get("physical_chart_sha")!=s["physical_chart_sha"] or not e.get("layout")
+                or families.setdefault(e["family"],sp)!=sp or layouts.setdefault(e["layout"],sp)!=sp):
+            raise ValueError("split and actual body identity")
+        ids.add(e["id"]);total+=len(r)
+        if total>4096:raise ValueError("bounded motor bank")
+        if any(v["step"]!=i or v["episode_id"]!=e["id"] or v["split"]!=sp
+               or v["phase"]!="post_observation_pre_action" or v["tick_seconds"]!=dt
+               or type(v["tick"])is not int or v["next_tick"]!=v["tick"]+s["substeps"]
+               or (i and (r[i-1]["terminal"] or r[i-1]["next_tick"]!=v["tick"]
+                      or r[i-1]["next_observation"]!=v["observation"]))
+               or not v.get("expert_revision") for i,v in enumerate(r)) or r[0]["tick"]!=0:
+            raise ValueError("causal expert physical word")
+        q=torch.load(pinned(base,spec["neural"]),map_location="cpu",weights_only=True,mmap=True)
+        if (q["schema"]!="x369.timed-cns-spikes.v1" or q["signal_kind"]!="simulated_spikes"
+                or q["episode_id"]!=e["id"] or q["word_sha"]!=spec["word"]["sha256"]
+                or q["cns_revision"]!=s["model"]["sha256"] or q["population_sha"]!=s["population"]["sha256"]
+                or q["neuron_order_sha"]!=s["neuron_order"]["sha256"] or q.get("physical_model","current")!=mode
+                or q["port_revision"]!=m["port_revision"] or q["clock_revision"]!=m["clock_revision"]
+                or q["tick_seconds"]!=dt or q["start"]!=0):raise ValueError("same attributed neural word")
+        x=spike_features(q["ticks"].to(device),q["neurons"].to(device),
+            torch.tensor([v["tick"] for v in r],device=device),pop,start=0,tick_seconds=dt,taus=s["taus"])
+        y=x.new_tensor([v["command"] for v in r]);obs=x.new_tensor([v["observation"] for v in r])
+        if y.shape!=(len(r),2) or obs.shape!=(len(r),m["sensor_dim"]) or not all(bool(torch.isfinite(v).all() and (v.abs()<=1).all()) for v in (y,obs)):
+            raise ValueError("bounded local data")
+        data[sp].append((x,y,obs))
+    if not all(data.values()):raise ValueError("train and dev required")
+    train,dev=[tuple(torch.cat(z) for z in zip(*data[k])) for k in ("train","dev")]
+    x,y,o=train;a,b,c=dev
+    mu=x.mean(0);scale=x.std(0,unbiased=False).clamp_min(1e-6);z=(x-mu)/scale
+    w=fit(z,y,s["ridge"]);pred=predict(w,(a-mu)/scale).clamp(-1,1)
+    # Nuisance baseline on observation, NOT part of spiking motor output.
+    om=o.mean(0);os=o.std(0,unbiased=False).clamp_min(1e-6)
+    baseline=predict(fit((o-om)/os,y,s["ridge"]),(c-om)/os).clamp(-1,1)
+    null=y.mean(0).expand_as(b)
+    metrics=dict(train_rows=len(x),dev_rows=len(a),dev_mse=float((pred-b).square().mean()),
+        observation_mse=float((baseline-b).square().mean()),constant_mse=float((null-b).square().mean()),
+        nonzero_feature_fraction=float((x!=0).double().mean()),feature_width=x.shape[1])
+    if not all(math.isfinite(v) for v in metrics.values()):raise ValueError("finite calibration")
+    return dict(schema="x369.spike-motor.checkpoint.v1",model_sha=s["model"]["sha256"],
+        physical_model=mode,physical_chart_sha=s["physical_chart_sha"],population_sha=s["population"]["sha256"],
+        taus=s["taus"],substeps=s["substeps"],tick_seconds=dt,mu=mu.cpu(),scale=scale.cpu(),w=w.cpu(),
+        families=families,layouts=layouts,metrics=metrics,physical_competence_certified=False)
+
+class OnlinePopulation:
+    """Causal bounded state. Boundary-equal events are pending, not visible."""
+    def __init__(self,pop,taus,dt):
+        self.pop=pop;self.dt=dt;self.tau=torch.tensor(taus,device=pop.device,dtype=torch.float64)[:,None]
+        self.trace=self.tau.new_zeros((len(taus),int(pop.max())+1))
+        self.tick=0;self.pending=torch.empty(0,device=pop.device,dtype=torch.long)
+        self.key=self.trace.new_zeros((1+len(taus))*self.trace.shape[1])
+    def advance(self,end,ticks,neurons):
+        if (end<=self.tick or ticks.shape!=neurons.shape or ticks.dtype!=torch.long or neurons.dtype!=torch.long
+                or bool(((ticks<=self.tick)|(ticks>end)).any()) or bool((ticks[1:]<ticks[:-1]).any())
+                or bool(((neurons<0)|(neurons>=len(self.pop))).any())):raise ValueError("bounded online event interval")
+        t=torch.cat((torch.full_like(self.pending,self.tick),ticks))
+        j=torch.cat((self.pending,neurons))
+        self.pending=j[t==end].clone()
+        mask=t<end;g=self.pop[j[mask]];age=(end-t[mask]).double()*self.dt;keep=g>=0
+        self.key=population_interval(self.trace,self.tau,g[keep],age[keep],(end-self.tick)*self.dt)
+        self.tick=end
+        return self.key
+
+class SpikeMotor:
+    def __init__(self,base,s,cp,device):
+        from dashi.analysis.malecns_spike_source import registered_engine
+        from dashi.analysis.malecns_conductance_shadow import ConductanceShadow,ConductanceReference
+        m,graph,pop,order,mode=model_inputs(base,s)
+        q=torch.load(graph,map_location="cpu",weights_only=True,mmap=True)
+        if q["ids"]!=order:raise ValueError("same anatomical node order")
+        self.e,self.addr,self.feat,self.gain,_=registered_engine(m,q,device);del q
+        self.shadow=None
+        if mode=="shadow":self.shadow=ConductanceShadow(self.e,**m["conductance_shadow"])
+        elif mode=="reference":self.shadow=ConductanceReference(self.e,**m["conductance_reference"],
+            **{k:m["lif"][k] for k in ("dt","tau_m","tau_s")})
+        self.state=(self.shadow or self.e).reset()
+        self.enc=OnlinePopulation(pop.to(device),s["taus"],m["lif"]["dt"])
+        self.drive=self.e.w.new_zeros(self.e.n);self.work=0
+        self.mu,self.scale,self.w=[cp[k].to(device) for k in ("mu","scale","w")]
+        if self.mu.shape!=self.enc.key.shape or self.scale.shape!=self.mu.shape or self.w.shape!=(len(self.mu)+1,2) or not bool((self.scale>0).all()):
+            raise ValueError("motor chart shape")
+        self.substeps=s["substeps"]
+    @torch.no_grad()
+    def command(self):
+        return predict(self.w,((self.enc.key-self.mu)/self.scale)[None,:])[0].clamp(-1,1).cpu().tolist()
+    @torch.no_grad()
+    def advance(self,obs,end,deadline):
+        if end-self.state["tick"]!=self.substeps:raise ValueError("same body decision clock")
+        x=self.drive.new_tensor(obs);self.drive.zero_();self.drive.index_add_(0,self.addr,self.gain*x[self.feat])
+        ts=[];ns=[];n=0
+        while self.state["tick"]<end:
+            if time.monotonic()>=deadline:raise TimeoutError("unpaid spiking body interval")
+            if self.shadow is None:j,work=self.e.step(self.state,self.drive)
+            else:
+                nxt,j,receipt=self.shadow.step(self.state,self.drive)
+                if nxt is None:raise RuntimeError("unpaid conductance refinement at tick "+str(self.state["tick"]))
+                self.state=nxt;work=receipt["edge_actions"]
+            self.work+=work
+            n+=len(j)
+            if n>2_000_000:raise ValueError("bounded online event interval")
+            if len(j):ts.append(torch.full_like(j,self.state["tick"]));ns.append(j)
+        empty=self.addr.new_empty(0)
+        self.enc.advance(end,torch.cat(ts) if ts else empty,torch.cat(ns) if ns else empty)
+
+def main():
+    p=argparse.ArgumentParser()
+    for k in ("manifest","output"):p.add_argument("--"+k,type=Path,required=True)
+    p.add_argument("--manifest-sha",required=True);a=p.parse_args()
+    if digest(a.manifest)!=a.manifest_sha:raise ValueError("manifest bytes")
+    assert_gpu();s=json.loads(a.manifest.read_bytes())
+    cp=calibrate(a.manifest.parent,s,"cuda:0");cp["manifest_sha"]=a.manifest_sha
+    atomic_save(a.output,cp);print(json.dumps(cp["metrics"],allow_nan=False),flush=True)
+if __name__=="__main__":main()
