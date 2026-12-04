@@ -66,3 +66,27 @@ def tiled_maps(source,l,states,features,previous_ids,current_ids,table,head,norm
         if not bool(torch.isfinite(scores).all()):raise ValueError("nonfinite score")
         rows.append(scores.argmax(-1))
     return torch.cat(rows,1)
+
+
+@torch.no_grad()
+def scan_spv(maps,start,*,core_root,core_head,device_index=0,max_allocation_bytes=64*1024**2):
+    """Actual frozen DSpine table consumer through DASHICORE Vulkan.
+    Explicit staged bridge, not a zero-copy Torch or fused scoring path.
+    """
+    import numpy as np
+    from models.x369_spv_recurrence import core_module
+    check(maps,start)
+    if maps.device.type!="cuda":raise ValueError("actual native table producer required")
+    b,k=maps.shape
+    core=core_module(core_root,core_head)
+    a=maps.detach().cpu().numpy().astype(np.uint32)[None]
+    with core.ResidentStream(device_index=device_index,max_allocation_bytes=max_allocation_bytes,vendor_id=0x1002) as s:
+        owner=core.FiniteMapStream(s,1,b,k)
+        load=owner.load(np.array([start],dtype=np.uint32))
+        out,receipt=owner.push(a)
+        end,read=owner.endpoint()
+        if int(end[0])!=int(out[0,-1]):raise ValueError("finite-map endpoint")
+    result=torch.from_numpy(out[0].astype(np.int64)).to(maps.device)
+    if not torch.equal(result,scan(maps,start)):raise ValueError("native map traversal differs")
+    return result,dict(load=load,execute=receipt,endpoint=read,
+        frozen_map_exact=True,torch_vulkan_staged_bridge=True,parallel_live_recurrence_claimed=False)
