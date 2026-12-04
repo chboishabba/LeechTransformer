@@ -179,7 +179,7 @@ def metric_route_step(model,problem,lr,sigma,solver_chart="fisher384"):
     Refuse a nonconverged metric solve; no fabricated update or fallback.
     """
     from scripts.x369_geometric_learning import (prefix_state,route_boundary,route_reweight,
-        final_route_observe,final_route_credit,RouteCellChanged)
+        final_route_observe,final_route_credit,RouteCellChanged,route_cell_equal)
     j=len(model.blocks)-1;p=model.blocks[j].moe.c3_residual_weight
     if not p.requires_grad or not math.isfinite(lr) or not math.isfinite(sigma) or min(lr,sigma)<=0:
         raise ValueError("route update budget")
@@ -229,8 +229,7 @@ def metric_route_step(model,problem,lr,sigma,solver_chart="fisher384"):
             if best is not None:
                 p.copy_(old);p[0,p.shape[-1]//2:].sub_(chosen*delta)
                 actual=final_route_observe(model,problem,h);full=True
-                cell=len(actual[5])==len(base[5]) and all(all(torch.equal(a,b) for a,b in zip(u[:3],v[:3]))
-                    for u,v in zip(actual[5],base[5]))
+                cell=route_cell_equal(actual[5],base[5])
                 accepted=cell and all(torch.equal(a,b) for a,b in zip(actual[:4],best[:4])) and float(actual[2])<float(base[2])
         finally:
             if not accepted:p.copy_(old)
