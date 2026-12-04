@@ -101,7 +101,7 @@ def prepare(a):
         spv=policy({"spv_forward":dict(kind="resident_ar_consumer_cut_v2",
             core_root=str(a.spv_core_root.resolve(strict=True)),core_head=a.spv_core_head,
             device_index=a.spv_device_index,allocation_bytes=a.spv_allocation_mib*1024**2,
-            combined_budget_bytes=a.gpu_reserved_cap_mib*1024**2,tile_tokens=getattr(a,"spv_tile",16))})
+            combined_budget_bytes=a.gpu_reserved_cap_mib*1024**2,tile_tokens=getattr(a,"spv_tile",16),port_mode=getattr(a,"spv_port_mode","parallel2"))})
         require(a.chunk>=8 and a.chunk%8==0 and a.parity_steps>=8 and a.parity_steps%8==0,
             "consumer cut admission and resume must cover head, final-affine, relative route and family visits")
         from models.x369_spv_recurrence import core_module
@@ -125,13 +125,15 @@ def prepare(a):
             minimum=a.min_training_tok_s,timeout=a.timeout,clock_budget=a.planning_clock,
             gpu_reserved_cap=a.gpu_reserved_cap_mib*1024**2,prefix=a.prefix,rounds=a.rounds,
             sigma=a.sigma,eval_rows=a.eval_rows,resident_forward=resident,spv_forward=spv,
-            spv_tiles=([getattr(a,"spv_tile",16)] if spv is not None else None) if not getattr(a,"candidate_spv_tile",None) else a.candidate_spv_tile)
+            spv_tiles=([getattr(a,"spv_tile",16)] if spv is not None else None) if not getattr(a,"candidate_spv_tile",None) else a.candidate_spv_tile,
+            spv_port_modes=getattr(a,"candidate_spv_port_mode",None))
         choice=evidence["selected"]
         s.update(batch=choice["batch"],recurrent_executor=choice["mode"])
-        if spv is not None:spv["tile_tokens"]=choice["spv_tile_tokens"]
+        if spv is not None:
+            spv["tile_tokens"]=choice["spv_tile_tokens"];spv["port_mode"]=choice["spv_port_mode"]
         selection=dict(path=str(probe_root/"result.json"),sha256=sha(probe_root/"result.json"))
     else:
-        require(a.candidate_batch is None and a.candidate_mode is None and not getattr(a,"candidate_spv_tile",None),"candidate search requires explicit --select-execution")
+        require(a.candidate_batch is None and a.candidate_mode is None and not getattr(a,"candidate_spv_tile",None) and not getattr(a,"candidate_spv_port_mode",None),"candidate search requires explicit --select-execution")
     s["eval_batch"]=a.eval_batch if a.eval_batch is not None else min(s["batch"],a.eval_rows)
     require(type(s["eval_batch"]) is int and 1<=s["eval_batch"]<=a.eval_rows,"dev batch within shard")
     max_bytes=a.checkpoint_mib*1024**2;reserve=a.reserve_gib*1024**3
@@ -181,7 +183,7 @@ def load(root):
             require(s["batch"]==chosen["batch"] and s["recurrent_executor"]==chosen["mode"],
                 "registered execution selection")
             if s.get("spv_forward") is not None and s["spv_forward"]["kind"]=="resident_ar_consumer_cut_v2":
-                require(s["spv_forward"]["tile_tokens"]==chosen["spv_tile_tokens"],"registered recurrent tile selection")
+                require(s["spv_forward"]["tile_tokens"]==chosen["spv_tile_tokens"] and s["spv_forward"].get("port_mode","serial")==chosen.get("spv_port_mode","serial"),"registered recurrent tile and port selection")
     return m
 
 def args_for(root,m,label,v,chunks):
@@ -310,6 +312,8 @@ def main():
     q.add_argument("--spv-core-root",type=Path);q.add_argument("--spv-core-head")
     q.add_argument("--spv-device-index",type=int,default=0);q.add_argument("--spv-allocation-mib",type=int,default=2048)
     q.add_argument("--spv-tile",type=int,default=16);q.add_argument("--candidate-spv-tile",type=int,action="append")
+    q.add_argument("--spv-port-mode",choices=("serial","parallel2"),default="parallel2")
+    q.add_argument("--candidate-spv-port-mode",choices=("serial","parallel2"),action="append")
     q.add_argument("--resident-forward",action="store_true",help="opt-in native HIP graph recurrence for forward-only arms")
     q.add_argument("--resident-tile",type=int,help="optional reusable graph tile; exact live history across tiles")
     q.add_argument("--select-execution",action="store_true",
