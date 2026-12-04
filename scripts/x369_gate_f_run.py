@@ -114,6 +114,13 @@ def prepare(a):
         batches=a.candidate_batch or ([a.batch] if a.batch is not None else ([8,16,32] if spv is not None else [2,4,8]))
         modes=a.candidate_mode or (["factored_bmm"] if spv is not None else ["factored_bmm","packed_bmm"])
         probe_root=root.with_name(root.name+".execution")
+        probe_root.mkdir(parents=True,exist_ok=True)
+        if spv is not None:
+            source_gate(probe_root,{"source_head":s["source_head"]},"spv",("tests.test_x369_spv_model",))
+            audit_spec=probe_root/"input_spec.json"
+            if audit_spec.exists():require(strict_json(audit_spec.read_bytes())==s,"input audit spec identity")
+            else:exclusive_json(audit_spec,s)
+            audit_inputs(SimpleNamespace(spec=audit_spec))
         evidence=select_execution(s,probe_root,batches=batches,modes=modes,chunk=a.chunk,
             minimum=a.min_training_tok_s,timeout=a.timeout,clock_budget=a.planning_clock,
             gpu_reserved_cap=a.gpu_reserved_cap_mib*1024**2,prefix=a.prefix,rounds=a.rounds,
@@ -222,8 +229,11 @@ def run(a):
         failures=[];failed=set();completed=set();progress={}
         independent_forward=any(any(strict_json((root/f"{label}.json").read_bytes()).get(k) is not None
             for k in ("resident_forward","spv_forward")) for label in m["arms"])
+        admission_only=getattr(a,"admission_only",False)
+        primary_only=getattr(a,"primary_only",False) or admission_only
+        order=m["arm_order"][:1] if primary_only else m["arm_order"]
         while True:
-            for label in m["arm_order"]:
+            for label in order:
                 v=m["arms"][label]
                 if label in failed or label in completed:continue
                 try:
@@ -233,32 +243,12 @@ def run(a):
                     if label=="spv_adaptive":
                         import sys
                         source_gate(root,m,"spv",("tests.test_x369_spv_model",))
-                        proof=root/"spv_source_admission"
-                        receipt=proof/"preflight_000000_spv_model.json"
-                        if not receipt.exists():
-                            subprocess.run([sys.executable,"-m","scripts.x369_geometric_p0","preflight",
-                                "--spec",str(sp),"--output",str(proof),"--method","adaptive_unified","--objective","ar",
-                                "--prefix",str(m["prefix"]),"--rounds",str(m["rounds"]),"--sigma",str(m["sigma"]),
-                                "--eval-rows",str(m["eval_rows"]),"--preflight-case","spv_model"],cwd=ROOT,
-                                check=True,timeout=m["timeout"])
-                        q=strict_json(receipt.read_bytes());reg=strict_json((proof/"registration.json").read_bytes())
-                        require(reg["spec"]==strict_json(sp.read_bytes()) and q["registration_sha256"]==sha(proof/"registration.json")
-                            and q["model_before_sha256"]==reg["initial_model_sha256"] and q["result"]["passed"] is True
-                            and q["result"]["route_ids_exact"] is True and q["result"]["signs_exact"] is True
-                            and q["result"]["replay_bitwise"] is True and q["result"]["retained_suffix_bitwise"] is True
-                            and q["result"]["retained_source_guard_bitwise"] is True,"whole resident actual source admission")
-                        if reg["spec"]["spv_forward"]["kind"]=="resident_ar_consumer_cut_v2":
-                            require(q["result"]["native_head_update_verified"] and q["result"]["coordinate_patch_verified"],"resident native update and patch source admission")
-                            local=proof/"preflight_000000_spv_local.json"
-                            if not local.exists():
-                                subprocess.run([sys.executable,"-m","scripts.x369_geometric_p0","preflight",
-                                    "--spec",str(sp),"--output",str(proof),"--method","adaptive_unified","--objective","ar",
-                                    "--prefix",str(m["prefix"]),"--rounds",str(m["rounds"]),"--sigma",str(m["sigma"]),
-                                    "--eval-rows",str(m["eval_rows"]),"--preflight-case","spv_local"],cwd=ROOT,check=True,timeout=m["timeout"])
-                            l=strict_json(local.read_bytes());rr=l["result"]
-                            require(l["registration_sha256"]==sha(proof/"registration.json") and l["model_before_sha256"]==reg["initial_model_sha256"]
-                                and rr["passed"] and rr["restored_bitwise"] and (not rr["route_available"] or rr["route_cut_verified"]),
-                                "local cut source admission")
+                        # Use the actual production registration and its
+                        # immutable preflight receipts, not a second proof
+                        # directory that would repeat the same full shader tests.
+                        if not rp.exists() or admission_only:
+                            args=args_for(root,m,label,v,1);args.preflight_only=True
+                            advance(args)
                     if not rp.exists():
                         parity(SimpleNamespace(spec=sp,output=out,method=v["arm"].split("_",1)[1],objective="ar",
                             steps=v["parity_steps"],split=v["parity_steps"]//2,prefix=m["prefix"],rounds=m["rounds"],
@@ -269,6 +259,10 @@ def run(a):
                     cap=strict_json(sp.read_bytes())["checkpoint_retention"]["max_checkpoint_bytes"]
                     require(all(p.stat().st_size<=cap for p in out.glob("*/step_*.pt")),
                         "actual parity payload exceeds registered checkpoint allowance")
+                    if admission_only:
+                        print(json.dumps(dict(status="primary_admission_complete",arm=label,source_head=m["source_head"],
+                            parity_receipt_sha256=sha(rp),sustained_training_started=False,release_admitted=False)),flush=True)
+                        return
                     advance(args_for(root,m,label,v,a.chunks))
                     d=root/label/v["arm"];reg=strict_json((d/"registration.json").read_bytes())
                     cursor=chain(d,reg)[0];progress[label]=cursor
@@ -284,8 +278,8 @@ def run(a):
 
             print(json.dumps(dict(status="gate_f_round",progress=progress,
                 completed=sorted(completed),failed=sorted(failed)),flush=True))
-            if not getattr(a,"until_complete",False) or len(completed|failed)==len(m["arms"]):break
-        print(json.dumps(dict(status="partial" if failures else "complete" if len(completed)==len(m["arms"]) else "advanced",
+            if not getattr(a,"until_complete",False) or len(completed|failed)==len(order):break
+        print(json.dumps(dict(status="partial" if failures else "complete" if len(completed)==len(order) else "advanced",
             progress=progress,failed_arms=failures,release_admitted=False),allow_nan=False),flush=True)
 
 def compare(a):
@@ -331,6 +325,8 @@ def main():
     q.add_argument("--sigma",type=float,default=.001);q.add_argument("--eval-rows",type=int,default=4)
     q.add_argument("--timeout",type=float,default=90);q.add_argument("--long-tokens",type=int,default=64)
     q=s.add_parser("advance");q.add_argument("--output",type=Path,required=True);q.add_argument("--chunks",type=int,default=32);q.add_argument("--until-complete",action="store_true")
+    q.add_argument("--primary-only",action="store_true",help="run only first registered primary arm")
+    q.add_argument("--admission-only",action="store_true",help="pay primary source and resume admission, no sustained training")
     q=s.add_parser("compare");q.add_argument("--output",type=Path,required=True);q.add_argument("--target-fraction",type=float,default=.1)
     a=p.parse_args();{"prepare":prepare,"advance":run,"compare":compare}[a.action](a)
 if __name__=="__main__":main()
