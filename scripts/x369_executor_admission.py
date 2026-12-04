@@ -29,10 +29,21 @@ def executor_parity(model,problem,mode):
     params=list(model.named_parameters())
     def run(policy):
         set_mode(model,policy);model.zero_grad(set_to_none=True);_restore_rng(rng)
-        records=[];hooks=[]
-        def save(_m,_a,out):
+        records=[];hooks=[];events=[];pending={}
+        def start(m,_a):
+            try:
+                e=torch.cuda.Event(enable_timing=True);e.record();pending[id(m)]=e
+            except (RuntimeError,NotImplementedError):pending[id(m)]=None
+        def save(m,_a,out):
+            first=pending.pop(id(m),None);last=None
+            if first is not None:
+                try:last=torch.cuda.Event(enable_timing=True);last.record()
+                except (RuntimeError,NotImplementedError):last=None
+            events.append((first,last))
             records.append(tuple(v.detach().clone() for v in out))
-        for b in model.blocks:hooks.append(b.moe.register_forward_hook(save))
+        for b in model.blocks:
+            hooks.append(b.moe.register_forward_pre_hook(start))
+            hooks.append(b.moe.register_forward_hook(save))
         try:
             if policy!="source":begin_activity(model)
             torch.cuda.synchronize();torch.cuda.reset_peak_memory_stats();tic=time.perf_counter()
@@ -43,12 +54,16 @@ def executor_parity(model,problem,mode):
             activity=None if policy=="source" else finish_activity(model)
             torch.cuda.synchronize();bwd=time.perf_counter()-tic
             peak=torch.cuda.max_memory_allocated()
+            layer_ms=[]
+            for a,b in events:
+                try:layer_ms.append(a.elapsed_time(b) if a is not None and b is not None else None)
+                except (RuntimeError,NotImplementedError):layer_ms.append(None)
             # Host copies are comparison evidence only, after measured span.
             grads={k:None if p.grad is None else p.grad.detach().cpu().clone() for k,p in params}
             return dict(records=[tuple(t.cpu() for t in r) for r in records],
                 logits=z.detach().cpu(),hidden=h.detach().cpu(),objective=v.detach().cpu(),
                 ce=ce.detach().cpu(),targets=n,grads=grads,forward_seconds=fwd,backward_seconds=bwd,
-                peak_bytes=peak,activity=activity)
+                peak_bytes=peak,activity=activity,layer_ms=layer_ms)
         finally:
             for hook in hooks:hook.remove()
             model.zero_grad(set_to_none=True)
@@ -63,7 +78,10 @@ def executor_parity(model,problem,mode):
             errors={}
             for j,name in enumerate(("output","history","route_ids","signs","weights")):
                 errors[name]=compare_tensor(a[j],b[j],name=f"layer {i} {name}",exact=j in (2,3))
-            layers.append(dict(layer=i,max_abs=errors,ordered_ids_exact=True,signs_exact=True))
+            layers.append(dict(layer=i,max_abs=errors,ordered_ids_exact=True,signs_exact=True,
+                source_moe_device_span_ms=old["layer_ms"][i],fixed_moe_device_span_ms=new["layer_ms"][i],
+                source_dynamic_expert_nonzero_calls=x.shape[1]*model.blocks[i].moe.num_experts,
+                fixed_dynamic_expert_nonzero_calls=0))
         if old["targets"]!=new["targets"]:raise ValueError("target coverage")
         gradient_max=0.;present=0;absent=0
         for key in old["grads"]:
@@ -80,6 +98,7 @@ def executor_parity(model,problem,mode):
             context=x.shape[1],layers=layers,max_abs=maxima,gradient_max_abs=gradient_max,
             gradient_present=present,gradient_absent=absent,source=clock(old),fixed=clock(new),
             activity=new["activity"],optimizer_step_measured=False,legacy_bitwise_claim=False,
+            layer_clock_scope="device event span around each actual recurrent MoE forward, null if unavailable",
             scope="actual warm batch; instrumented forward/backward only; separate registered update measures optimizer")
     finally:
         set_mode(model,mode);model.zero_grad(set_to_none=True);_restore_rng(rng)
