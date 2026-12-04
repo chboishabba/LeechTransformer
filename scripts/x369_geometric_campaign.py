@@ -336,6 +336,8 @@ def advance(a):
     from scripts.x369_p0_active import admission
     admission(s,a.spec.resolve().parent)
     baseline_only=getattr(a,"baseline_only",False)
+    preflight_only=getattr(a,"preflight_only",False)
+    require(not (baseline_only and preflight_only),"distinct admission and baseline evaluation modes")
     require(0<a.timeout<=90 and 1<=a.chunks<=100 and 1<=a.eval_rows<=128 and a.every>=1,"budget")
     selected=tuple(a.arm or ARMS);require(len(set(selected))==len(selected),"duplicate arms")
     existing=a.output/"campaign.json"
@@ -571,12 +573,15 @@ def advance(a):
             if mp.exists():
                 actual,_=chain(d,strict_json(mp.read_bytes()))
                 require(actual==progress(arm),"validated checkpoint chain")
-            if baseline_only:require(progress(arm)==start,"baseline-only requires initial segment cursor")
+            if baseline_only or preflight_only:require(progress(arm)==start,"admission-only requires initial segment cursor")
             preflight(arm)
+            if preflight_only:continue
             evaluate(arm,progress(arm));baseline_missing.extend(generation(arm,progress(arm)));additional_assays(arm,progress(arm))
         # Ordinary AR controls must start from the identical actual model.
         ordinary=[v for v in selected if v in ("ar_adamw","ar_geometric","ar_adaptive_unified")]
         require(len({strict_json((a.output/v/"registration.json").read_bytes())["initial_model_sha256"] for v in ordinary})<=1,"matched warm model identity")
+        if preflight_only:
+            print(json.dumps(dict(status="preflight_only_complete",progress={v:progress(v) for v in selected},training_started=False,release_admitted=False)),flush=True);return
         if baseline_only:
             print(json.dumps(dict(status="baseline_only_incomplete" if baseline_missing else "baseline_only_complete",progress={v:progress(v) for v in selected},
                 missing_generation=baseline_missing,training_started=False,release_admitted=False)),flush=True);return
