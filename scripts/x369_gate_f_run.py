@@ -125,7 +125,8 @@ def run(a):
     with run_lock(root):
         m=load(root)
         source_gate(root,m,"common",("tests.test_x369_gate_f_readiness",
-            "tests.test_x369_gate_f","tests.test_x369_campaign_reporting"))
+            "tests.test_x369_gate_f","tests.test_x369_campaign_reporting",
+            "tests.test_x369_runtime_metrics"))
         # Actual input audit before any native training. Every arm has
         # the same source assets; audit the baseline only.
         audit_path=root/"input_audit.json"
