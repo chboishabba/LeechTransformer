@@ -10,7 +10,7 @@ import os,shutil
 from pathlib import Path
 
 def policy(reg):
-    p=reg["spec"].get("checkpoint_retention")
+    p=reg.get("spec",{}).get("checkpoint_retention")
     if p is None:return None
     if (not isinstance(p,dict) or set(p)!={"kind","anchors","reserve_bytes","max_checkpoint_bytes"}
         or p["kind"]!="milestone_latest_v1" or not isinstance(p["anchors"],list)
@@ -19,7 +19,8 @@ def policy(reg):
         or not set(p["anchors"])<=set(reg["schedule"]) or reg["schedule"][-1] not in p["anchors"]
         or type(p["reserve_bytes"]) is not int or p["reserve_bytes"]<0
         or type(p["max_checkpoint_bytes"]) is not int or p["max_checkpoint_bytes"]<=0
-        or reg.get("continuation") is not None or reg.get("method")=="process_federated"):
+        or reg.get("continuation") is not None or reg.get("spec",{}).get("continuation") is not None
+        or reg.get("method")=="process_federated"):
         raise ValueError("explicit fresh milestone checkpoint retention")
     return p
 
@@ -49,6 +50,21 @@ def validate_marker(root,reg,step,registration_sha,sha,read):
     if m!=marker(root,step,successor,registration_sha,sha,read):
         raise ValueError("retirement identity")
     return True
+
+def planned_payload_budget(anchors,arms,max_checkpoint_bytes,reserve_bytes):
+    """Conservative simultaneous payload allowance, not a disk guarantee.
+    Each arm retains all anchors plus one latest nonanchor, with one
+    publication temporary across serial arms. Receipt/trace bytes and
+    other filesystem work must fit the reserve.
+    """
+    if type(anchors) is not int or anchors<1 or type(arms) is not int or arms<1:
+        raise ValueError("positive anchor and arm count")
+    if type(max_checkpoint_bytes) is not int or max_checkpoint_bytes<=0 or type(reserve_bytes) is not int or reserve_bytes<0:
+        raise ValueError("explicit checkpoint and reserve size")
+    count=arms*(anchors+1)+1
+    return dict(max_simultaneous_payloads=count,payload_allowance_bytes=count*max_checkpoint_bytes,
+        total_allowance_bytes=count*max_checkpoint_bytes+reserve_bytes,
+        receipt_bytes_in_reserve=True,old_payload_recovery_claimed=False)
 
 def admit_space(root,reg):
     p=policy(reg)
