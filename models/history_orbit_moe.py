@@ -414,6 +414,9 @@ class HistoryOrbitMoE(nn.Module):
         mode=getattr(self,"_fixed_executor","source")
         if mode!="source":
             from models.x369_fixed_recurrent_executor import fixed_forward
+            resident=getattr(self,"_resident_recurrence",None)
+            if resident is not None and not torch.is_grad_enabled():
+                return resident.run(tokens,history,train_sign,mode)
             return fixed_forward(self,tokens,history,train_sign,mode)
         outputs,expert_ids,signs,weights = [],[],[],[]
         for time in range(tokens.shape[1]):
