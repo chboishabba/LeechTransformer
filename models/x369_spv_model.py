@@ -146,6 +146,10 @@ class ResidentAR:
         for j,b in enumerate(m.blocks):
             layer_phase=len(self.cuts)
             pre="l"+str(j)+"_";moe=b.moe
+            retain_even=getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2" and b.even_student is not None
+            residual=self.buf(pre+"residual" if retain_even else "residual",(N,D))
+            expert=self.buf(pre+"expert" if retain_even else "expert",(N,D))
+            local_cuts={};
             if moe is None:raise ValueError("actual recurrent source required")
             D0,E,K,W,R,cap=layout(moe)
             if D0!=D:raise ValueError("layer width")
@@ -156,15 +160,14 @@ class ResidentAR:
             self.buf("attention",(N,D))
             self.stage("x369_causal_attention",[("charted","r"),("attention","w")],N*H,struct.pack("<4I",B,T,D,H))
             a=self.affine("attention","attn_out",pre+"attn_out",b.attn.out)
-            self.buf("residual",(N,D));self.op(3,x,None,"residual",a,N,D,D)
-            n2=self.norm("residual","norm2",pre+"ln2",b.ln2)
+            self.op(3,x,None,residual,a,N,D,D)
+            n2=self.norm(residual,"norm2",pre+"ln2",b.ln2)
             # All active original recurrent parameters incl C3, orientation,
             # selected ports and cap. No frozen candidate map replacement.
             p=self.bank(pre+"ports",list(moe.parameters()),lambda moe=moe:packed_weights(moe),
                 packed_layout(moe) if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2" else None)
             h=self.buf(pre+"history",(B,E,D));obs=self.buf(pre+"obs",(B,T,3*K+2),np.uint32)
             self.op(6,None,None,h,None,B*E,D,D)
-            self.buf("expert",(N,D))
             # Input-only expert projections in parallel across rows and
             # expert banks; independent live histories stay on device.
             rows=R or D;pull=self.buf("pullback",(N,E,W+rows))
@@ -173,7 +176,7 @@ class ResidentAR:
             self.cut()
             route_pull=self.buf("route_pullback",(N,D+2))
             self.stage("x369_router_input_pullback",[(n2,"r"),(p,"r"),(route_pull,"w")],N,struct.pack("<3I",N,D,E))
-            self.op(6,None,None,"expert",None,N,D,D)
+            self.op(6,None,None,expert,None,N,D,D)
             self.op(6,None,None,obs,None,N,3*K+2,3*K+2)
             self.cut()
             # Short submissions prevent one long recurrent command from
@@ -185,29 +188,34 @@ class ResidentAR:
             tile=min(T,self.tile_tokens) if self.tile_tokens is not None else min(T,max(1,32//B)*2)
             for lo in range(0,T,tile):
                 self.stage("x369_live_c3_factored",[(n2,"r"),(p,"r"),(h,"rw"),
-                    ("expert","rw"),(obs,"rw"),(pull,"r"),(route_pull,"r")],B,
+                    (expert,"rw"),(obs,"rw"),(pull,"r"),(route_pull,"r")],B,
                     struct.pack("<7If2I",B,T,D,E,K,W,R,cap,lo,min(tile,T-lo)))
                 self.cut()
             self.observations.append((h,obs,K))
-            delta="expert"
+            delta=expert
             if b.even_student is not None:
                 e=b.even_student
                 if len(e)!=3 or not isinstance(e[1],nn.GELU) or e[1].approximate!="none":raise ValueError("original even channel")
-                self.buf("even_input",(N,D));self.op(4,n2,None,"even_input",None,N,D,D)
-                a=self.affine("even_input","even_hidden",pre+"even0",e[0],True)
+                ein=self.buf(pre+"even_input" if retain_even else "even_input",(N,D))
+                self.op(4,n2,None,ein,None,N,D,D)
+                if retain_even:
+                    self.cut();local_cuts[pre+"even0"]=len(self.cuts)
+                a=self.affine(ein,pre+"even_hidden" if retain_even else "even_hidden",pre+"even0",e[0],True)
+                if retain_even:
+                    self.cut();local_cuts[pre+"even1"]=len(self.cuts)
                 a=self.affine(a,"even_output",pre+"even1",e[2])
                 self.buf("student",(N,D));self.op(3,delta,None,"student",a,N,D,D,scale=b.even_output_scale)
                 delta="student"
             # kwargs(model) selects the teacher-erased student when guarded.
             # Unconditional residual is exactly source for ordinary AR.
             target=self.buf("state"+str(j+1),(N,D))
-            self.op(3,"residual",None,target,delta,N,D,D);x=target
+            self.op(3,residual,None,target,delta,N,D,D);x=target
             self.cut()
             # Only complete layer boundaries survive later layers. Local
             # scratch is overwritten; never reopen an interior segment
             # from an earlier layer even for an even/readout-only change.
             for name in self.banks:
-                if name.startswith(pre):self.bank_phase[name]=layer_phase
+                if name.startswith(pre):self.bank_phase[name]=local_cuts.get(name,layer_phase)
         self.norm(x,"hidden","final_norm_bank",m.final_norm);self.cut()
         self.affine("hidden","logits","head_bank",m.head);self.cut()
         basis=self.bank("basis",[m.resonance_loss_fn.basis],lambda:cpu_array(F.normalize(m.resonance_loss_fn.basis,dim=-1)))
