@@ -89,6 +89,8 @@ def prepare(a):
         selection=dict(path=str(probe_root/"result.json"),sha256=sha(probe_root/"result.json"))
     else:
         require(a.candidate_batch is None and a.candidate_mode is None,"candidate search requires explicit --select-execution")
+    s["eval_batch"]=a.eval_batch if a.eval_batch is not None else min(s["batch"],a.eval_rows)
+    require(type(s["eval_batch"]) is int and 1<=s["eval_batch"]<=a.eval_rows,"dev batch within shard")
     max_bytes=a.checkpoint_mib*1024**2;reserve=a.reserve_gib*1024**3
     variants=arm_specs(s,a.chunk,a.baseline_steps,a.repair_steps,max_bytes,reserve,
         euclidean=a.euclidean,muon_lr=a.muon_lr,parity_steps=a.parity_steps)
@@ -230,6 +232,7 @@ def main():
     q.add_argument("--chunk",type=int,required=True);q.add_argument("--checkpoint-mib",type=int,required=True)
     q.add_argument("--executor",choices=("source","packed_bmm","masked_linear","factored_bmm"),default="factored_bmm")
     q.add_argument("--batch",type=int,help="explicit same-batch fresh registration across arms")
+    q.add_argument("--eval-batch",type=int,help="explicit AR dev batch within shard")
     q.add_argument("--min-training-tok-s",type=float,default=100.,
         help="actual first registered training chunk must pay this engineering floor")
     q.add_argument("--select-execution",action="store_true",
