@@ -117,6 +117,22 @@ class HistoryOrbitMoE(nn.Module):
         batch = x.shape[0]
         if history.shape != (batch,self.num_experts,self.d_model):
             raise ValueError("history must have shape [batch,experts,d_model]")
+        prepared=getattr(self,"_fixed_route_site",None)
+        if (prepared is not None and prepared[0] is x
+                and self.route_geometry=="c2_c3_residual"
+                and self.hyperfabric_residual is None
+                and getattr(self,"route_probe_action",None) is None):
+            _,abs_x,phase,unary=prepared
+            base=torch.cat((abs_x[:,None,:].expand_as(history),history.abs()),-1)
+            residual=torch.cat((unary[:,None,:].expand_as(history),
+                directed_trialectic_invariants(phase[:,None,:].expand_as(history),history)),-1)
+            logits=self.router(base).squeeze(-1)+self.expert_bias
+            logits=logits+torch.nn.functional.linear(residual,self.c3_residual_weight).squeeze(-1)
+            if self.router_selection=="topk":values,ids=torch.topk(logits,self.top_k,dim=-1)
+            else:
+                values,ids=torch.sort(logits,dim=-1,descending=True)
+                values,ids=values[...,:self.top_k],ids[...,:self.top_k]
+            return ids,torch.softmax(values,dim=-1)
         features = torch.cat((x[:,None,:].expand(-1,self.num_experts,-1),
                               history), dim=-1)
         # Explicit F3 intervention hook: router-input-only; FFN/expert
