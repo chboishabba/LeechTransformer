@@ -17,11 +17,12 @@ from models.x369_spv_recurrence import core_module,layout,packed_weights,ROOT
 def policy(spec):
     p=spec.get("spv_forward")
     if p is None:return None
-    if (not isinstance(p,dict) or set(p)!={"kind","core_root","core_head","device_index","allocation_bytes"}
+    if (not isinstance(p,dict) or set(p)!={"kind","core_root","core_head","device_index","allocation_bytes","combined_budget_bytes"}
         or p["kind"]!="resident_ar_v1" or not isinstance(p["core_root"],str)
         or not Path(p["core_root"]).is_absolute() or not isinstance(p["core_head"],str)
         or len(p["core_head"])!=40 or type(p["device_index"]) is not int or p["device_index"]<0
-        or type(p["allocation_bytes"]) is not int or p["allocation_bytes"]<=0):
+        or type(p["allocation_bytes"]) is not int or p["allocation_bytes"]<=0
+        or type(p["combined_budget_bytes"]) is not int or p["combined_budget_bytes"]<p["allocation_bytes"]):
         raise ValueError("explicit pinned resident AR policy")
     return p
 
@@ -49,13 +50,23 @@ class ResidentAR:
         self.s=self.core.ResidentStream(device_index=p["device_index"],max_allocation_bytes=p["allocation_bytes"],
             vendor_id=0x1002,shader_dir=ROOT/"spv"/"comp")
         self.banks={};self.stages=[];self.observations=[];self.signatures={};self.weight_hashes={}
+        self.combined_budget=p["combined_budget_bytes"];self.device=model.head.weight.device
+        self.combined_peak=0
         self.calls=0;self.revision_uploads=0;self.revision_bytes=0;self.submissions=0;self.wall_seconds=0.
-        try:self.build()
+        try:
+            self.build();self.check_budget()
         except BaseException:self.s.close();raise
 
     def __enter__(self):return self
     def __exit__(self,*exc):self.close()
     def close(self):self.s.close()
+
+    def check_budget(self):
+        # Conservative: charge all Vulkan allocations incl host-visible
+        # staging plus Torch reserve; driver overhead separately monitored.
+        paid=self.s.allocated+torch.cuda.memory_reserved(self.device)
+        self.combined_peak=max(self.combined_peak,paid)
+        if paid>self.combined_budget:raise ValueError("combined Vulkan/Torch resident allocation budget")
 
     def buf(self,n,shape,dtype=np.float32):
         if n not in self.s.slots:self.s.buffer(n,shape,dtype)
@@ -197,7 +208,7 @@ class ResidentAR:
         if self.model.training:raise ValueError("eval source only")
         a=x.detach().cpu().numpy();b=y.detach().cpu().numpy()
         if np.any(a<0) or np.any(a>=self.V) or np.any(b<0) or np.any(b>=self.V):raise ValueError("source token range")
-        self.bind()
+        self.bind();self.check_budget()
         out,q=self.run_program.run({"tokens":a.astype(np.uint32),"targets":b.astype(np.uint32)})
         self.submissions+=1;self.calls+=1
         stats=out["stats"]
@@ -224,7 +235,7 @@ class ResidentAR:
         if not np.isfinite(g).all():raise ValueError("finite native head credit")
         out=torch.from_numpy(g.T.copy()).to(problem[0].device)
         torch.cuda.synchronize(out.device)
-        self.wall_seconds+=time.perf_counter()-tic
+        self.wall_seconds+=time.perf_counter()-tic;self.check_budget()
         return out,q
 
     def objective(self,problem):
@@ -239,7 +250,8 @@ class ResidentAR:
     def receipt(self):
         return dict(calls=self.calls,revision_uploads=self.revision_uploads,revision_bytes=self.revision_bytes,
             submissions=self.submissions,wall_seconds=self.wall_seconds,allocated_bytes=self.s.allocated,
-            device=self.s.device_info,whole_model_spv=True,intermediate_host_transfers=0,
+            device=self.s.device_info,combined_peak_bytes=self.combined_peak,
+            combined_budget_bytes=self.combined_budget,whole_model_spv=True,intermediate_host_transfers=0,
             backward_calls=0,weight_revision_owner="exclusive source tensor copy/add",kernel_stages=len(self.stages))
 
 
