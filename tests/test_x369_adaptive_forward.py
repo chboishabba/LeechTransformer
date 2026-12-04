@@ -35,14 +35,18 @@ class AdaptiveForward(unittest.TestCase):
                 self.assertEqual(base[2],actual[2])
                 self.assertTrue(all(torch.equal(a,b) for a,b in zip(base[:2],actual[:2])))
                 self.assertGreater(D.shape[0],0)
-            q=adaptive_step(m,pr,0,.001,layer)
+            q=adaptive_step(m,pr,0,.001,layer,coupled=layer is not None)
             self.assertEqual(q["baseline_source_calls"],1)
             self.assertEqual(q["baseline_prefix_recomputations"],0)
             self.assertEqual(q["baseline_suffix_recomputations"],0)
             self.assertLessEqual(q["objective_after"],q["objective_before"])
             self.assertEqual(q["objective_after"],float(forward(m,pr)[0]))
             self.assertEqual(q["backward_calls"],0)
-            self.assertLessEqual(len(q["trials"]),8)
+            if layer is None:self.assertLessEqual(len(q["trials"]),8)
+            else:
+                d=q["subspace_dimension"]
+                self.assertLessEqual(len(q["trials"]),2*d+4+2*d*(d-1)+2)
+                if d>1:self.assertEqual(q["coupled_secant"]["mixed_pairs"],d*(d-1)//2)
             for n,v in m.state_dict().items():
                 if n!=q["parameter"] or not q["accepted"]:self.assertTrue(torch.equal(old[n],v),n)
 
