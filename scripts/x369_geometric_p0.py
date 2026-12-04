@@ -409,7 +409,7 @@ def main_run(a):
     model.to("cuda:0")
     if resident is not None:
         from models.x369_resident_forward import attach
-        attach(model,s["batch"],tr.shape[1]-1,resident["reserved_cap_bytes"])
+        attach(model,s["batch"],tr.shape[1]-1,resident["reserved_cap_bytes"],resident.get("tile_tokens"))
     if a.action=="preflight" and a.preflight_case=="executor_parity":
         require(step==start==0 and recurrent_executor!="source","fresh fixed executor parity")
         from scripts.x369_executor_admission import executor_parity
