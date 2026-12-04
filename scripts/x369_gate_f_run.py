@@ -111,12 +111,22 @@ def prepare(a):
         from scripts.x369_executor_select import select_execution
         require(not root.exists() and (a.batch is None or a.candidate_batch is None),
             "fresh execution-selection root and unambiguous batch candidates")
-        batches=a.candidate_batch or ([a.batch] if a.batch is not None else ([8,16,32] if spv is not None else [2,4,8]))
+        batches=a.candidate_batch or ([a.batch] if a.batch is not None else ([16,32,64] if spv is not None else [2,4,8]))
         modes=a.candidate_mode or (["factored_bmm"] if spv is not None else ["factored_bmm","packed_bmm"])
         probe_root=root.with_name(root.name+".execution")
         probe_root.mkdir(parents=True,exist_ok=True)
         if spv is not None:
+            from scripts.x369_shader_admission import validate
+            shader_receipt=probe_root/"shader_admission.json"
+            # Revalidate toolchain and actual shader bytes even on restart.
+            shader_result=dict(validate(),source_head=s["source_head"],core_head=spv["core_head"])
+            if shader_receipt.exists():require(strict_json(shader_receipt.read_bytes())==shader_result,"shader admission changed")
+            else:exclusive_json(shader_receipt,shader_result)
             source_gate(probe_root,{"source_head":s["source_head"]},"spv",("tests.test_x369_spv_model",))
+            import numpy as np
+            train=np.load(s["train_ids"]["path"],mmap_mode="r",allow_pickle=False)
+            require(all(type(b) is int and 1<=b<=len(train) for b in batches),
+                f"candidate batches {batches} require distinct admitted training rows; available={len(train)}")
             audit_spec=probe_root/"input_spec.json"
             if audit_spec.exists():require(strict_json(audit_spec.read_bytes())==s,"input audit spec identity")
             else:exclusive_json(audit_spec,s)
