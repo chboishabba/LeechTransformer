@@ -420,6 +420,9 @@ def advance(a):
         if s.get("recurrent_executor","source")!="source":
             require(registered_preflight,"fixed executor requires actual registered update preflight")
             cases.insert(0,"executor_parity")
+        if s.get("spv_forward") is not None:
+            require(registered_preflight,"whole SPIR-V requires actual registered update")
+            cases.insert(0,"spv_model")
         root=a.output/arm;mp=root/"registration.json"
         for case in cases:
             out=root/f"preflight_{start:06d}_{case}.json"
@@ -428,6 +431,10 @@ def advance(a):
             require(q["case"]==case and q["step"]==start and q["registration_sha256"]==sha(mp)
                 and q["model_before_sha256"]==reg["initial_model_sha256"] and q["checkpoint_written"] is False,
                 "preflight receipt identity")
+            if case=="spv_model":
+                require(q["result"]["passed"] is True and q["result"]["route_ids_exact"] is True
+                    and q["result"]["signs_exact"] is True and q["result"]["replay_bitwise"] is True,
+                    "whole resident model actual source parity")
             if case=="executor_parity":
                 require(q["result"]["passed"] is True and q["result"]["mode"]==s["recurrent_executor"]
                     and q["result"]["batch"]==s["batch"],"actual fixed executor parity")
@@ -443,6 +450,10 @@ def advance(a):
                     require(all(v["backward_calls"]==0 for v in result["trace"]) and
                         any(o["replays"]>0 for v in result["trace"] for o in v["resident_forward"]),
                         "actual registered update exercised resident forward")
+                if s.get("spv_forward") is not None:
+                    require(all(v["backward_calls"]==0 and v["native_model_calls"]>0
+                        and v["baseline_route_guard"] is True for v in result["trace"]),
+                        "actual whole resident forward update")
                 minimum=s.get("min_training_tok_s")
                 if minimum is not None:
                     require(type(minimum) in (int,float) and math.isfinite(minimum) and minimum>0,
@@ -736,7 +747,7 @@ def report(a,*,emit=True):
                 comparison_policy=dict(method=m["method"],learning_rate=s["learning_rate"],sigma=m["sigma"],
                     route_metric=s.get("route_metric","source_euclidean"),joint_secant=s.get("joint_secant",False),
                     optimizer_control=s.get("optimizer_control"),sparse_credit=s.get("sparse_credit"),
-                    resident_forward=s.get("resident_forward"),
+                    resident_forward=s.get("resident_forward"),spv_forward=s.get("spv_forward"),
                     checkpoint_retention=s.get("checkpoint_retention")))
             points=[];stream=[];paired=[];generations=[];missing_generation=[];checkpoints=[]
             extra={"retention":{},"competence":{}};missing_assays=[]
