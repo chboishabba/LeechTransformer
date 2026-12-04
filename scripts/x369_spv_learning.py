@@ -72,6 +72,7 @@ def matches(source,routes,native):
 def step(backend,model,problem,t,lr,sigma,*,coupled=True):
     if not (type(t) is int and t>=1 and math.isfinite(lr) and lr>0 and math.isfinite(sigma) and sigma>0):
         raise ValueError("explicit native forward update policy")
+    if backend.kind=="resident_ar_consumer_cut_v2":return consumer_cut_step(backend,model,problem,t,lr,sigma)
     before=backend.receipt();tic=time.perf_counter()
     retained={};source,routes=source_observe(model,problem,retained=retained);base,ce,n=source
     r=backend.run(problem)
@@ -133,4 +134,83 @@ def step(backend,model,problem,t,lr,sigma,*,coupled=True):
         train_ce_after=float(end_ce),objective_before=float(base),objective_after=float(end),
         target_tokens=n,backward_calls=0,full_gradient_claimed=False,
         schedule="alternating_head_full_adaptive_v1",parameter_delta_norm=float((p-old).norm()),
+        source_guard_seconds=time.perf_counter()-tic-(after["wall_seconds"]-before["wall_seconds"]))
+
+
+@torch.no_grad()
+def consumer_cut_step(backend,model,problem,t,lr,sigma):
+    """Bounded demand: find one verified improving update, not an optimum
+    over a mixed secant stencil. No skipped trial is certified inferior.
+    Deterministic work cap and cursor, independent of measured clocks.
+    """
+    from scripts.x369_adaptive_forward import native_coordinate
+    from scripts.x369_geometric_learning import direction
+    before=backend.receipt();tic=time.perf_counter()
+    retained={};source,routes=source_observe(model,problem,retained=retained)
+    base,ce,n=source;native=backend.run(problem)
+    if not matches(source,routes,native):raise ValueError("native baseline source route/sign/objective mismatch")
+    calls=1;accepted=False;winning_guard=None;reopened_blocks=0;trials=[];credit=None
+    if t%2:
+        name="head.weight";p=model.head.weight;kind="native_head_credit";count=1
+        if not p.requires_grad:raise ValueError("trainable source head")
+        proposals=(None,)
+    else:
+        visit=t//2-1;name,p,epoch,families=adaptive_parameter(model,visit)
+        # Every two complete family rounds visit the next native axis.
+        # Interleave the existing C3 rank-one chart without dropping the
+        # native complement; other tensor ranks keep their native axis.
+        coordinate=epoch//2
+        kind="geometric" if epoch%2 and p.ndim in (1,2) else "native"
+        u=direction(p,coordinate) if kind=="geometric" else native_coordinate(p,coordinate)
+        u=u/u.norm()
+        if not bool(torch.isfinite(u).all()):raise ValueError("finite signed proposal")
+        count=2;sign=1 if coordinate%2==0 else -1
+        proposals=(sign,-sign)
+    old=p.clone();cut=source_cut(model,p)
+    end, end_ce=base,ce
+    try:
+        for signed in proposals:
+            if signed is None:credit=backend.head_propose(problem,lr)
+            else:p.copy_(old+(signed*sigma)*u)
+            if torch.equal(p,old):
+                trials.append(dict(sign=signed,changed=False,status="rounded_noop"));continue
+            r=backend.run(problem)
+            v=r["objective"]
+            trial=dict(sign=signed,changed=True,native_objective=v,status="native_nonimproving")
+            if math.isfinite(v) and v<native["objective"]:
+                current,ordered=source_observe(model,problem,retained=retained if cut else None,start=cut)
+                calls+=1;reopened_blocks+=len(model.blocks)-cut
+                actual,actual_ce,nn=current
+                if nn!=n:raise ValueError("source target coverage changed")
+                winning_guard=matches(current,ordered,r)
+                trial.update(source_objective=float(actual),source_guard=winning_guard,
+                    status="source_refused")
+                if winning_guard and bool(torch.isfinite(actual) and actual<base):
+                    accepted=True;end,end_ce=actual,actual_ce;trial["status"]="accepted"
+            trials.append(trial)
+            if accepted:break
+    finally:
+        if not accepted:p.copy_(old)
+    after=backend.receipt()
+    return dict(parameter=name,accepted=accepted,source_reopened=calls>1,
+        original_source_objective_acceptance=all(getattr(b.moe,"_fixed_executor","source")=="source" for b in model.blocks),
+        registered_source_objective_acceptance=True,source_guard_executor=getattr(model.blocks[0].moe,"_fixed_executor","source"),
+        baseline_route_guard=True,winning_route_guard=winning_guard,source_forward_calls=calls,
+        source_guard_reopened_blocks=reopened_blocks,source_guard_baseline_blocks=len(model.blocks),
+        native_model_calls=after["calls"]-before["calls"],
+        native_executed_segments=after["executed_segments"]-before["executed_segments"],
+        native_reused_segments=after["reused_segments"]-before["reused_segments"],
+        native_cache_hits=after["cache_hits"]-before["cache_hits"],
+        native_revision_uploads=after["revision_uploads"]-before["revision_uploads"],
+        native_revision_bytes=after["revision_bytes"]-before["revision_bytes"],
+        native_head_updates=after["native_head_updates"]-before["native_head_updates"],
+        native_seconds=after["wall_seconds"]-before["wall_seconds"],
+        native_proposal=dict(kind=kind,trials=trials,proposal_cap=count,
+            skipped=count-len(trials),mixed_secants_evaluated=0,
+            terminal="verified_improvement" if accepted else "unresolved",
+            global_optimum_claimed=False,unvisited_candidates_ruled_out=False,credit=credit),
+        spv_forward=after,train_ce_before=float(ce),train_ce_after=float(end_ce),
+        objective_before=float(base),objective_after=float(end),target_tokens=n,
+        backward_calls=0,full_gradient_claimed=False,schedule="alternating_head_consumer_cut_v2",
+        parameter_delta_norm=float((p-old).norm()),
         source_guard_seconds=time.perf_counter()-tic-(after["wall_seconds"]-before["wall_seconds"]))
