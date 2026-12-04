@@ -36,7 +36,7 @@ def arm_specs(base,chunk,baseline_steps,repair_steps,checkpoint_bytes,reserve_by
                {"route_metric":"fisher384","joint_secant":True})]
     if spv_forward is not None:
         variants.insert(0,("spv_adaptive","ar_adaptive_unified",repair_steps,shared,
-            {"route_metric":"source_euclidean","joint_secant":True,"spv_forward":copy.deepcopy(spv_forward)}))
+            {"route_metric":"source_euclidean","joint_secant":spv_forward["kind"]=="resident_ar_v1","spv_forward":copy.deepcopy(spv_forward)}))
     if euclidean:variants.append(("adaptive_euclidean","ar_adaptive_unified",repair_steps,shared,
                                   {"route_metric":"source_euclidean"}))
     if muon_lr is not None:
@@ -246,6 +246,8 @@ def run(a):
                             and q["result"]["route_ids_exact"] is True and q["result"]["signs_exact"] is True
                             and q["result"]["replay_bitwise"] is True and q["result"]["retained_suffix_bitwise"] is True
                             and q["result"]["retained_source_guard_bitwise"] is True,"whole resident actual source admission")
+                        if reg["spec"]["spv_forward"]["kind"]=="resident_ar_consumer_cut_v2":
+                            require(q["result"]["native_head_update_verified"] and q["result"]["coordinate_patch_verified"],"resident native update and patch source admission")
                     if not rp.exists():
                         parity(SimpleNamespace(spec=sp,output=out,method=v["arm"].split("_",1)[1],objective="ar",
                             steps=v["parity_steps"],split=v["parity_steps"]//2,prefix=m["prefix"],rounds=m["rounds"],
