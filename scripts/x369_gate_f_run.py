@@ -105,11 +105,27 @@ def args_for(root,m,label,v,chunks):
         preflight=False,registered_update_preflight=True,long_generation_tokens=m["long_tokens"],
         long_generation_step=v["long_steps"])
 
+def source_gate(root,m,name,modules):
+    """Small local regression gate; not a GPU performance claim."""
+    import subprocess,sys,time
+    p=root/f"source_gate_{name}.json"
+    expected=dict(source_head=m["source_head"],modules=list(modules),passed=True)
+    if p.exists():
+        q=strict_json(p.read_bytes())
+        require(all(q[k]==v for k,v in expected.items()),"source regression receipt identity")
+        return
+    tic=time.perf_counter()
+    for module in modules:
+        subprocess.run([sys.executable,"-m","unittest",module],cwd=ROOT,check=True,timeout=90)
+    exclusive_json(p,dict(expected,elapsed_seconds=time.perf_counter()-tic))
+
 def run(a):
     from scripts.x369_resume_parity import run as parity
     root=a.output.resolve();require(1<=a.chunks<=100,"bounded supervisor rounds")
     with run_lock(root):
         m=load(root)
+        source_gate(root,m,"common",("tests.test_x369_gate_f_readiness",
+            "tests.test_x369_gate_f","tests.test_x369_campaign_reporting"))
         # Actual input audit before any native training. Every arm has
         # the same source assets; audit the baseline only.
         audit_path=root/"input_audit.json"
@@ -125,6 +141,8 @@ def run(a):
         failures=[]
         for label,v in m["arms"].items():
             try:
+                if label in ("fisher_joint","adaptive_euclidean"):
+                    source_gate(root,m,"adaptive",("tests.test_x369_adaptive_forward","tests.test_x369_route_geometry384"))
                 out=root/f"parity_{label}";sp=root/f"{label}.json";rp=out/"result.json"
                 if not rp.exists():
                     parity(SimpleNamespace(spec=sp,output=out,method=v["arm"].split("_",1)[1],objective="ar",
