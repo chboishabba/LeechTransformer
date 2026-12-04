@@ -159,6 +159,9 @@ class ResidentAR:
             rows=R or D;pull=self.buf("pullback",(N,E,W+rows))
             self.stage("x369_recurrent_input_pullback",[(n2,"r"),(p,"r"),(pull,"w")],
                 ((W+rows+7)//8,(N+7)//8,E),struct.pack("<5I",N,D,E,W,R))
+            self.cut()
+            route_pull=self.buf("route_pullback",(N,D+2))
+            self.stage("x369_router_input_pullback",[(n2,"r"),(p,"r"),(route_pull,"w")],N,struct.pack("<3I",N,D,E))
             self.op(6,None,None,"expert",None,N,D,D)
             self.op(6,None,None,obs,None,N,3*K+2,3*K+2)
             self.cut()
@@ -168,7 +171,7 @@ class ResidentAR:
             tile=min(T,max(1,32//B)*2)
             for lo in range(0,T,tile):
                 self.stage("x369_live_c3_factored",[(n2,"r"),(p,"r"),(h,"rw"),
-                    ("expert","rw"),(obs,"rw"),(pull,"r")],B,
+                    ("expert","rw"),(obs,"rw"),(pull,"r"),(route_pull,"r")],B,
                     struct.pack("<7If2I",B,T,D,E,K,W,R,cap,lo,min(tile,T-lo)))
                 self.cut()
             self.observations.append((h,obs,K))
@@ -368,7 +371,7 @@ def admit(backend,problem):
         p[0,d].add_(.125)
         current,ordered=source_observe(m,problem)
         cut=source_cut(m,p)
-        reopened,reopened_routes=source_observe(m,problem,retained=retained,start=cut)
+        reopened,reopened_routes=source_observe(m,problem,retained=retained if cut else None,start=cut)
         if (current[2]!=reopened[2] or not all(torch.equal(a,b) for a,b in zip(current[:2],reopened[:2]))
                 or any(not np.array_equal(a,b) or not np.array_equal(c,d) for (a,c),(b,d) in zip(ordered,reopened_routes))):
             raise ValueError("retained source head guard differs")
@@ -390,7 +393,7 @@ def admit(backend,problem):
         p[0].add_(.001)
         current,ordered=source_observe(m,problem)
         cut=source_cut(m,p)
-        reopened,reopened_routes=source_observe(m,problem,retained=retained,start=cut)
+        reopened,reopened_routes=source_observe(m,problem,retained=retained if cut else None,start=cut)
         if current[2]!=reopened[2] or not all(torch.equal(a,b) for a,b in zip(current[:2],reopened[:2])) or any(
                 not np.array_equal(a,b) or not np.array_equal(c,d) for (a,c),(b,d) in zip(ordered,reopened_routes)):
             raise ValueError("retained source layer guard differs")
