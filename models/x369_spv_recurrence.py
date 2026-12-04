@@ -45,16 +45,16 @@ def layout(m):
 def packed_weights(m):
     D,E,K,W,R,cap=layout(m)
     tensors=[]
-    def add(p,shape):
+    def add(p,shape,transpose=False):
         if tuple(p.shape)!=shape or p.dtype!=torch.float32 or p.device.type!="cuda":
             raise ValueError("actual native FP32 weight ABI")
-        tensors.append(p.detach().reshape(-1))
-    def linear(p,i,o,bias=True):
+        tensors.append((p.detach().T if transpose else p.detach()).reshape(-1))
+    def linear(p,i,o,bias=True,transpose=True):
         if not isinstance(p,nn.Linear) or (p.bias is not None)!=bias:
             raise ValueError("original affine owner")
-        add(p.weight,(o,i))
+        add(p.weight,(o,i),transpose)
         if bias:add(p.bias,(o,))
-    linear(m.router,2*D,1);add(m.expert_bias,(E,))
+    linear(m.router,2*D,1,transpose=False);add(m.expert_bias,(E,))
     add(m.c3_residual_weight,(1,2*D));add(m.orientation.weight,(1,2*D))
     for e,t in zip(m.experts,m.transitions):
         if len(e)!=3 or not isinstance(e[1],nn.GELU) or e[1].approximate!="none":
@@ -74,9 +74,9 @@ class C3Port:
         self.name=name;self.B=batch;self.T=context;self.tile=tile
         self.layout=layout(owner);D,E,K,W,R,cap=self.layout
         if not 1<=tile<=context:raise ValueError("bounded recurrence tile")
-        p=packed_weights(owner)
+        size=6*D+1+E+E*(W*2*D+W+D*W+D+(D*3*D+D if not R else R*3*D+D*R+D))
         self.p=name+"_p";self.h=name+"_h"
-        stream.buffer(self.p,p.shape,np.float32);stream.buffer(self.h,(batch,E,D),np.float32)
+        stream.buffer(self.p,(size,),np.float32);stream.buffer(self.h,(batch,E,D),np.float32)
         self.load_weights=stream.record((),uploads=(self.p,))
         self.load_history=stream.record((),uploads=(self.h,))
         self.read_history=stream.record((),downloads=(self.h,))
