@@ -95,13 +95,15 @@ class ResidentAR:
 
     def affine(self,a,c,n,m,gelu=False):
         w=self.linear_bank(n,m);self.buf(c,(self.N,m.out_features))
-        self.op(2,a,w,c,None,self.N,m.in_features,m.out_features,
-            flags=int(m.bias is not None)+2*int(gelu))
+        self.stage("x369_affine_tiled",[(a,"r"),(w,"r"),(c,"w")],
+            ((m.out_features+7)//8,(self.N+7)//8,1),
+            struct.pack("<4If",self.N,m.out_features,m.in_features,int(m.bias is not None)+2*int(gelu),1.))
         return c
 
     def norm(self,a,c,n,m):
         w=self.norm_bank(n,m);self.buf(c,(self.N,self.D))
-        self.op(1,a,w,c,None,self.N,self.D,self.D,scale=m.eps);return c
+        self.stage("x369_layernorm",[(a,"r"),(w,"r"),(c,"w")],self.N,
+            struct.pack("<2If",self.N,self.D,m.eps));return c
 
     def build(self):
         m=self.model;B,T,N,D,V,H=self.B,self.T,self.N,self.D,self.V,self.H
@@ -160,11 +162,15 @@ class ResidentAR:
         self.run_program=self.s.record(self.stages,uploads=("tokens","targets"),downloads=base)
         self.full_program=self.s.record((),downloads=("hidden","logits")+tuple(h for h,o,k in self.observations))
         self.buf("head_credit",(D,V))
-        g=(D*V+63)//64;gx=min(g,int(self.s.limits.maxComputeWorkGroupCount[0]))
-        credit=self.core.Stage("x369_head_credit",tuple(self.core.Port(n,a) for n,a in
-            (("logits","r"),("hidden","r"),("targets","r"),("stats","r"),("head_credit","w"))),
-            (gx,(g+gx-1)//gx,1),struct.pack("<3I",N,V,D))
-        self.credit_program=self.s.record((credit,),downloads=("head_credit",))
+        self.buf("ce_residual",(N,V))
+        g=(N*V+63)//64;gx=min(g,int(self.s.limits.maxComputeWorkGroupCount[0]))
+        residual=self.core.Stage("x369_softmax_credit",tuple(self.core.Port(n,a) for n,a in
+            (("logits","r"),("targets","r"),("stats","r"),("ce_residual","w"))),
+            (gx,(g+gx-1)//gx,1),struct.pack("<2I",N,V))
+        credit=self.core.Stage("x369_affine_tiled",tuple(self.core.Port(n,a) for n,a in
+            (("hidden","r"),("ce_residual","r"),("head_credit","w"))),
+            ((V+7)//8,(D+7)//8,1),struct.pack("<4If",D,V,N,4,1./N))
+        self.credit_program=self.s.record((residual,credit),downloads=("head_credit",))
         self.init_program=self.s.record((),uploads=tuple(self.dummies))
         self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies})
         self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
@@ -210,10 +216,14 @@ class ResidentAR:
 
     def head_credit(self,problem):
         r=self.run(problem)
+        tic=time.perf_counter()
         a,q=self.credit_program.run();self.submissions+=1
         g=a["head_credit"]
         if not np.isfinite(g).all():raise ValueError("finite native head credit")
-        return torch.from_numpy(g.T.copy()).to(problem[0].device),q
+        out=torch.from_numpy(g.T.copy()).to(problem[0].device)
+        torch.cuda.synchronize(out.device)
+        self.wall_seconds+=time.perf_counter()-tic
+        return out,q
 
     def objective(self,problem):
         r=self.run(problem)
