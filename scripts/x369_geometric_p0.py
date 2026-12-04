@@ -147,6 +147,11 @@ def continuation(s,src,gpu,mode,model,args):
         require(os[k]["sha256"]==s[k]["sha256"],"continuation asset "+k)
     require(os.get("route_metric","source_euclidean")==s.get("route_metric","source_euclidean"),"continuation metric")
     require(os.get("hyperfabric_residual")==s.get("hyperfabric_residual"),"continuation residual")
+    for k,default in (("optimizer_control",None),("joint_secant",False),
+                      ("adamw_fibre",False),("sparse_credit",None),("moment_feature",None)):
+        require(os.get(k,default)==s.get(k,default),"continuation learning rule "+k)
+    if any(s.get(k) for k in ("optimizer_control","joint_secant","adamw_fibre","sparse_credit")) or args.method in ("adaptive_fibre","adaptive_moment"):
+        require(old["source"]==src,"new optimizer/attention continuation requires identical learning source")
     for k in ("seed","batch","learning_rate","grad_clip","lambda_geo","mode","train_scope","use_resonator"):
         require(os.get(k)==s.get(k),"continuation setting "+k)
     for k in ("objective","method","prefix","rounds","sigma","geometry","eval_rows"):
@@ -209,12 +214,10 @@ def main_run(a):
         and set(optimizer_control)=={"kind","muon_lr"} and optimizer_control["kind"]=="muon"
         and type(optimizer_control["muon_lr"]) in (int,float)
         and math.isfinite(optimizer_control["muon_lr"]) and optimizer_control["muon_lr"]>0
-        and hasattr(torch.optim,"Muon") and "continuation" not in s
-        and s.get("sparse_credit") is None),"registered native Muon control")
+        and hasattr(torch.optim,"Muon") and s.get("sparse_credit") is None),"registered native Muon control")
     joint_secant=s.get("joint_secant",False)
     require(type(joint_secant) is bool and (not joint_secant or
-        (a.method in ("adaptive","adaptive_cached","adaptive_unified","adaptive_fibre","adaptive_moment")
-        and "continuation" not in s)),"fresh coupled-secants registration")
+        a.method in ("adaptive","adaptive_cached","adaptive_unified","adaptive_fibre","adaptive_moment")),"registered coupled-secants rule")
     route_metric=s.get("route_metric","source_euclidean")
     require(route_metric in ("source_euclidean","fisher384","fisher_hyperfabric"),"route metric")
     require(route_metric=="source_euclidean" or a.method!="adamw","metric is a geometric optimizer rule")
@@ -255,7 +258,7 @@ def main_run(a):
     selected_attention={"adaptive_fibre":"fibre","adaptive_moment":"moment369"}.get(a.method,"fibre" if adamw_fibre else "kv")
     require(model.cfg.attention_mode=="kv" or model.cfg.attention_mode==selected_attention,"explicit attention checkpoint/method mismatch")
     if selected_attention!="kv":
-        require("continuation" not in s,"new attention rule requires fresh warm registration")
+        require("continuation" not in s or model.cfg.attention_mode==selected_attention,"continuation cannot change attention rule")
         attention_mode(model,selected_attention)
         if selected_attention=="moment369":moment_feature(model,s.get("moment_feature",model.cfg.moment_feature))
         transfer.update(attention_mode=selected_attention,moment_feature=model.cfg.moment_feature,original_weight_tensors_retained=True,source_function_equivalence_claimed=False)
@@ -541,13 +544,13 @@ def main_run(a):
                 require(f.tell()<=retention["max_checkpoint_bytes"] and
                     shutil.disk_usage(d).free>=retention["reserve_bytes"],"checkpoint byte/reserve limit before publication")
             durable_publish(cp,write_bounded)
+        checkpoint_write_seconds=time.perf_counter()-checkpoint_start
+        reopen_start=time.perf_counter()
         # Verify the actual serialized complete state, not just weights.
         from scripts.x369_resume_parity import exact_tree
         loaded=torch.load(cp,map_location="cpu",weights_only=True)
         require(exact_tree(payload,loaded),"complete checkpoint roundtrip")
         del loaded,payload
-        checkpoint_write_seconds=time.perf_counter()-checkpoint_start
-        reopen_start=time.perf_counter()
         reopened=load_model(cp)
         require(model_digest(reopened)==h,"saved model reopen")
         checkpoint_reopen_seconds=time.perf_counter()-reopen_start
