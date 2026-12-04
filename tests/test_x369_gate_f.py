@@ -1,5 +1,5 @@
 import unittest
-from scripts.x369_gate_f_disk_plan import plan
+from scripts.x369_gate_f_disk_plan import plan,chain_work
 from scripts.x369_geometric_campaign import family_learning_summary
 
 class GateF(unittest.TestCase):
@@ -10,6 +10,18 @@ class GateF(unittest.TestCase):
         self.assertTrue(q["estimated_fits"])
         self.assertFalse(plan([100,40],10,3,924,reserve=100)["estimated_fits"])
         self.assertFalse(q["deleted"])
+    def test_full_prior_chain_work(self):
+        q=chain_work([100,40],4)
+        self.assertEqual(q["training_child_prior_checkpoint_hashes_per_arm"],6)
+        self.assertEqual(q["training_child_nominal_hash_bytes"],[600,240])
+        self.assertEqual(q["last_training_child_nominal_prior_hash_bytes"],[300,120])
+        self.assertEqual(q["full_chain_nominal_hash_bytes"],[400,160])
+        self.assertFalse(q["timeout_fit_certified"])
+        self.assertEqual(chain_work([100],1)["training_child_nominal_hash_bytes"],[0])
+        q=plan([100],1000,2,100000)
+        self.assertEqual(q["observed_size_chain_work"]["training_child_prior_checkpoint_hashes_per_arm"],124750)
+        self.assertEqual(q["planning_size_chain_work"]["training_child_nominal_hash_bytes"],[15593750])
+
     def test_signed_family_yield_and_missing_metrics(self):
         q=family_learning_summary([
             dict(parameter="route",seconds=2.,target_tokens=10,train_ce_before=3.,train_ce_after=2.,metric_solve=dict(converged=True)),
