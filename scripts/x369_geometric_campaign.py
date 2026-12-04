@@ -191,6 +191,22 @@ print(json.dumps(dict(end=end,assets={k:str(v) for k,v in admission(s,p.parent).
         receipt=strict_json(rp.read_bytes());h=sha(cp)
         require(receipt["checkpoint_sha256"]==h and receipt["registration_sha256"]==sha(mp),"parent bytes")
         new=dict(s,source_head=a.source_head,steps=a.steps,chunk_steps=a.chunk_steps)
+        old_retention=new.pop("checkpoint_retention",None)
+        new.pop("campaign_milestones",None)
+        milestones=getattr(a,"milestone",None)
+        if milestones is not None:
+            schedule=segment_schedule(t,a.steps,a.chunk_steps)
+            require(len(set(milestones))==len(milestones) and a.steps in milestones
+                and set(milestones)<=set(schedule),"extension milestone boundaries")
+            new["campaign_milestones"]=sorted(milestones)
+        if getattr(a,"retain_milestones",False):
+            require(milestones is not None and type(a.max_checkpoint_mib) is int and a.max_checkpoint_mib>0
+                and type(a.reserve_gib) is int and a.reserve_gib>=0,"extension retention budget")
+            new["checkpoint_retention"]=dict(kind="milestone_latest_v1",anchors=sorted(milestones),
+                reserve_bytes=a.reserve_gib*1024**3,max_checkpoint_bytes=a.max_checkpoint_mib*1024**2)
+        else:
+            require(old_retention is None and getattr(a,"max_checkpoint_mib",None) is None,
+                "retained parent needs explicitly registered extension anchors and budget")
         for k,v in q["assets"].items():new[k]=dict(s[k],path=v)
         if "evaluation_plan" in s:
             p0=(p.parent/s["evaluation_plan"]["path"]).resolve(strict=True)
@@ -329,7 +345,7 @@ def advance(a):
         milestones=[start]+explicit
     retention=s.get("checkpoint_retention")
     if retention is not None:
-        require(start==0 and set(milestones[1:])<=set(retention["anchors"]),
+        require(set(milestones[1:])<=set(retention["anchors"]),
             "all evaluation checkpoints retained")
     if start:
         parent=Path(s["continuation"]["run"])
@@ -788,6 +804,9 @@ def main():
     for k in ("spec","old-checkout","parent-run","output"):z.add_argument("--"+k,type=Path,required=True)
     z.add_argument("--parent-step",type=int,required=True);z.add_argument("--source-head",required=True)
     z.add_argument("--steps",type=int,required=True);z.add_argument("--chunk-steps",type=int,default=2)
+    z.add_argument("--milestone",action="append",type=int)
+    z.add_argument("--retain-milestones",action="store_true")
+    z.add_argument("--max-checkpoint-mib",type=int);z.add_argument("--reserve-gib",type=int,default=4)
     z=sub.add_parser("audit-inputs");z.add_argument("--spec",type=Path,required=True)
     z=sub.add_parser("advance")
     for k in ("spec","output"):z.add_argument("--"+k,type=Path,required=True)
