@@ -194,12 +194,8 @@ def final_route_observe(model,problem,boundary,retained=None):
         ids,w=m.select_source_experts(x,h)
         if not torch.equal(ids,ids0):raise RouteCellChanged("ordered route IDs")
         # Preserve the actual original expert-ID reduction order.
-        result=x.new_zeros(x.shape)
-        for e in range(m.num_experts):
-            pos=(ids==e).nonzero(as_tuple=False)
-            if pos.numel():
-                rows,slots=pos.unbind(1)
-                result=result.index_add(0,rows,values[rows,slots]*w[rows,slots,None])
+        from models.x369_fixed_recurrent_executor import mix_selected
+        result=mix_selected(m,x,ids,w,values)
         records.append((ids,h,h1,w,values,phi,x,signs))
         return result,h1.clone(),ids,signs,w
     if retained is None:m._selected_credit_observer=observe
@@ -276,12 +272,8 @@ def route_reweight(model,problem,context,score_cache=None):
             try:ids,w=m.select_source_experts(x,h)
             finally:delattr(m,"_retained_hyperfabric_features")
         if not torch.equal(ids,ids0):raise RouteCellChanged("ordered route IDs")
-        result=x.new_zeros(x.shape)
-        for e in range(m.num_experts):
-            pos=(ids==e).nonzero(as_tuple=False)
-            if pos.numel():
-                rows,slots=pos.unbind(1)
-                result=result.index_add(0,rows,values[rows,slots]*w[rows,slots,None])
+        from models.x369_fixed_recurrent_executor import mix_selected
+        result=mix_selected(m,x,ids,w,values)
         outputs.append(result);records.append((ids,h,h1,w,values,phi,x,signs))
     pre=torch.stack(outputs[:p],dim=1) if p else residual[:,:0]
     expert=torch.cat((pre,outputs[-1].reshape(B,T-p,D)),dim=1) if p<T else pre
