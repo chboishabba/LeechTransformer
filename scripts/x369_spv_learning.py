@@ -11,18 +11,25 @@ from scripts.x369_geometric_learning import forward,shared_readout
 from scripts.x369_adaptive_forward import adaptive_step,adaptive_parameter
 
 @torch.no_grad()
-def source_observe(model,problem):
+def source_observe(model,problem,*,literal=False):
     from scripts.x369_geometric_learning import kwargs,loss
     modes=[getattr(b.moe,"_fixed_executor","source") for b in model.blocks]
     hooks=[];rows=[]
     for b in model.blocks:
-        b.moe._fixed_executor="source"
-        hooks.append(b.moe.register_forward_hook(lambda _,a,o:rows.append(
-            (o[2].detach().cpu().numpy(),o[3].detach().cpu().numpy()))))
+        if literal:b.moe._fixed_executor="source"
+        hooks.append(b.moe.register_forward_hook(lambda _,a,o:rows.append((o[2].detach(),o[3].detach()))))
     try:
         x,y,attn,mask,prefix=problem
         z,h,_,_=model(x,**kwargs(model))
-        return loss(model,h,z,y,None),rows
+        obj=loss(model,h,z,y,None)
+        # One packed observation transfer per dtype, not a per-layer sync.
+        ids=torch.cat([a.reshape(-1) for a,b in rows]).cpu().numpy()
+        signs=torch.cat([b.reshape(-1) for a,b in rows]).cpu().numpy()
+        offset=0;out=[]
+        for a,b in rows:
+            n=a.numel();out.append((ids[offset:offset+n].reshape(tuple(a.shape)),signs[offset:offset+n].reshape(tuple(b.shape))))
+            offset+=n
+        return obj,out
     finally:
         for hook in hooks:hook.remove()
         for b,mode in zip(model.blocks,modes):b.moe._fixed_executor=mode
@@ -84,8 +91,12 @@ def step(backend,model,problem,t,lr,sigma,*,coupled=True):
     after=backend.receipt()
     if after["calls"]<=before["calls"]:raise ValueError("native proposal not exercised")
     return dict(parameter=name,accepted=accepted,source_reopened=source_calls>1,
-        original_source_objective_acceptance=True,baseline_route_guard=True,winning_route_guard=winning_guard,source_forward_calls=source_calls,
+        original_source_objective_acceptance=all(getattr(b.moe,"_fixed_executor","source")=="source" for b in model.blocks),
+        registered_source_objective_acceptance=True,source_guard_executor=getattr(model.blocks[0].moe,"_fixed_executor","source"),baseline_route_guard=True,winning_route_guard=winning_guard,source_forward_calls=source_calls,
         native_model_calls=after["calls"]-before["calls"],
+        native_executed_segments=after["executed_segments"]-before["executed_segments"],
+        native_reused_segments=after["reused_segments"]-before["reused_segments"],
+        native_cache_hits=after["cache_hits"]-before["cache_hits"],
         native_revision_uploads=after["revision_uploads"]-before["revision_uploads"],
         native_revision_bytes=after["revision_bytes"]-before["revision_bytes"],
         native_seconds=after["wall_seconds"]-before["wall_seconds"],
