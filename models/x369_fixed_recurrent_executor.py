@@ -1,0 +1,118 @@
+"""Fixed-shape contraction of the original HistoryOrbitMoE selected ports.
+
+Original Leech-LILA: Anatolii Kornienko. DASHI executor extension.
+Same ideal-real recurrence; native floating-point order can differ.
+No time-axis independence or bitwise legacy equivalence claimed.
+"""
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+MODES=("source","packed_bmm","masked_linear")
+
+class PackedPorts:
+    def __init__(self,owner,mode):
+        if mode not in MODES[1:]:raise ValueError("explicit fixed-shape mode")
+        self.owner=owner;self.mode=mode
+        # Keep actual Parameter identities. A live stack is acquired once
+        # per forward, never across optimizer updates or candidate trials.
+        groups=[tuple(e[0] for e in owner.experts),tuple(e[2] for e in owner.experts)]
+        if owner.transition_rank is None:groups.append(tuple(owner.transitions))
+        else:groups.extend(tuple(t[i] for t in owner.transitions) for i in (0,1))
+        if any(not all(isinstance(p,nn.Linear) for p in g) for g in groups):
+            raise ValueError("original homogeneous linear port family required")
+        if any(not isinstance(e[1],nn.GELU) or e[1].approximate!="none" for e in owner.experts):
+            raise ValueError("original exact-form GELU required")
+        self.groups=groups
+        self.banks=[(torch.stack([p.weight for p in g]),
+            None if g[0].bias is None else torch.stack([p.bias for p in g])) for g in groups] if mode=="packed_bmm" else None
+
+    def linear(self,i,z):
+        # z=[B,E,I], each expert owns its own matrix.
+        if self.banks is None:
+            return torch.stack([p(z[:,e]) for e,p in enumerate(self.groups[i])],dim=1)
+        w,b=self.banks[i];x=z.transpose(0,1)
+        if b is None:y=torch.bmm(x,w.transpose(1,2))
+        else:y=torch.baddbmm(b[:,None,:].expand(-1,x.shape[1],-1),x,w.transpose(1,2))
+        return y.transpose(0,1)
+
+    def step(self,x,history,train_sign=False):
+        m=self.owner
+        ids,weights=m.select_source_experts(x,history)
+        # top-k indices are unique by construction. No host read/validation
+        # of device IDs; all selected and inactive slots have fixed shape.
+        active=torch.zeros_like(history[...,0],dtype=torch.bool).scatter(1,ids,True)
+        raw=x[:,None,:].expand_as(history)
+        z=torch.cat((raw,history),-1)
+        if m.route_geometry!="raw":
+            score=2*F.linear(z,m.orientation.weight,None)
+            first=(z!=0).to(torch.int64).argmax(-1,keepdim=True)
+            sign=torch.where(score==0,torch.sign(z.gather(-1,first)),torch.sign(score))
+        else:
+            score=m.orientation(z)-m.orientation(-z)
+            sign=torch.where(score>=0,torch.ones_like(score),-torch.ones_like(score))
+        if train_sign:
+            soft=torch.tanh(score/m.temperature);sign=sign.detach()+(soft-soft.detach())
+        cx,ch=sign*raw,sign*history
+        yc=self.linear(1,F.gelu(self.linear(0,torch.cat((cx,ch),-1))))
+        hc=self.linear(2,torch.cat((ch,cx,yc),-1))
+        if m.transition_rank is not None:hc=self.linear(3,hc)
+        y=sign*yc;updated=m.cap_history(sign*hc)
+        next_h=torch.where(active[...,None],updated,history)
+        # Preserve source expert-ID reduction ordering, including untouched
+        # inactive rows. Static small expert loop, no device-dependent branch.
+        dense_w=torch.zeros_like(history[...,0]).scatter(1,ids,weights)
+        result=torch.zeros_like(x)
+        for e in range(m.num_experts):
+            result=torch.where(active[:,e,None],result+y[:,e]*dense_w[:,e,None],result)
+        gather=ids[...,None].expand(-1,-1,m.d_model)
+        signs=sign.squeeze(-1).gather(1,ids).detach()
+        observer=getattr(m,"_selected_credit_observer",None)
+        if observer is not None:observer(x,history,ids,weights,y.gather(1,gather),next_h)
+        return result,next_h,ids,signs,weights,active
+
+def fixed_forward(owner,tokens,history,train_sign,mode):
+    ports=PackedPorts(owner,mode)
+    outputs=[];ids=[];signs=[];weights=[];active=[]
+    for t in range(tokens.shape[1]):
+        y,history,i,s,w,a=ports.step(tokens[:,t],history,train_sign)
+        outputs.append(y);ids.append(i);signs.append(s);weights.append(w);active.append(a)
+    # Only the ordinary full-AR learner consumes this ledger. Its final
+    # history is discarded: transitions selected solely at the final
+    # token have no objective path in the original source.
+    if getattr(owner,"_track_fixed_activity",False) and torch.is_grad_enabled():
+        if getattr(owner,"_fixed_activity",None) is not None:
+            raise ValueError("multiple grad-enabled calls in ordinary AR activity scope")
+        a=torch.stack(active,0)
+        owner._fixed_activity=(a.any(dim=(0,1)),a[:-1].any(dim=(0,1)))
+    return torch.stack(outputs,1),history,torch.stack(ids,1),torch.stack(signs,1),torch.stack(weights,1)
+
+def set_mode(model,mode):
+    if mode not in MODES:raise ValueError("registered recurrent executor")
+    for b in model.blocks:
+        if b.moe is None:raise ValueError("actual history-bearing MoE required")
+        b.moe._fixed_executor=mode
+
+def begin_activity(model):
+    for b in model.blocks:
+        m=b.moe;m._track_fixed_activity=True;m._fixed_activity=None
+
+def finish_activity(model):
+    """Restore original absent gradient semantics before clip/optimizer.
+    One combined small host transfer per model, not per expert/token.
+    No use for objectives consuming terminal history, shared expert
+    parameters or multiple calls per layer (ordinary AR only).
+    """
+    owners=[b.moe for b in model.blocks]
+    if any(m._fixed_activity is None for m in owners):raise ValueError("missing AR activity")
+    flags=torch.stack([torch.stack(m._fixed_activity) for m in owners]).cpu().tolist()
+    inactive=0
+    for m,(expert,transition) in zip(owners,flags):
+        for group,mask in ((m.experts,expert),(m.transitions,transition)):
+            for e,active in enumerate(mask):
+                if not active:
+                    for p in group[e].parameters():
+                        p.grad=None;inactive+=1
+        m._track_fixed_activity=False;m._fixed_activity=None
+    return dict(inactive_parameter_tensors_restored=inactive,activity_host_transfers=1,
+        terminal_history_consumed=False)
