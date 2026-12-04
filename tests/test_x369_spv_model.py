@@ -49,6 +49,7 @@ class WholeSPV(unittest.TestCase):
             Port=lambda n,v:SimpleNamespace(name=n,access=v),
             Stage=lambda shader,ports,groups,push:SimpleNamespace(shader=shader,ports=ports,groups=groups,push=push))
         a.banks={};a.stages=[];a.observations=[];a.signatures={};a.weight_hashes={}
+        a.cuts=[];a.bank_phase={}
         a.revision_uploads=a.revision_bytes=a.submissions=0
         # Only the planner is under test; no CPU model substitution for
         # shader execution. Recurrent ABI pack has separate native parity.
@@ -57,14 +58,20 @@ class WholeSPV(unittest.TestCase):
             a.build();a.bind()
             first=a.revision_uploads
             self.assertGreater(first,0)
-            a.bind();self.assertEqual(a.revision_uploads,first)
+            self.assertEqual(a.bind(),len(a.segments));self.assertEqual(a.revision_uploads,first)
             with torch.no_grad():m.head.weight.add_(.001)
-            a.bind();self.assertGreater(a.revision_uploads,first)
-        shaders=[s.shader for s in a.run_program.stages]
-        self.assertEqual(shaders.count("x369_live_c3_recurrence"),len(m.blocks))
+            earliest=a.bind();self.assertGreater(a.revision_uploads,first)
+            from scripts.x369_geometric_learning import shared_readout
+            self.assertEqual(earliest,0 if shared_readout(m) else a.bank_phase["head_bank"])
+        a.input_program.run({"tokens":np.zeros((2,3),dtype=np.uint32),"targets":np.zeros((2,3),dtype=np.uint32)})
+        for program in a.segments:program.run()
+        shaders=[s.shader for program in a.segments for s in program.stages]
+        self.assertEqual(shaders.count("x369_live_c3_factored"),len(m.blocks))
+        self.assertEqual(shaders.count("x369_recurrent_input_pullback"),len(m.blocks))
         self.assertEqual(shaders.count("x369_causal_attention"),len(m.blocks))
         self.assertEqual(shaders[-1],"x369_loss_readout")
-        self.assertTrue(a.run_program.required<=a.s.initialized)
+        self.assertTrue(a.read_program.required<=a.s.initialized)
+        self.assertTrue(all(a.bank_phase[f"l{j}_ports"]==a.bank_phase[f"l{j}_ln1"] for j in range(len(m.blocks))))
         self.assertEqual(len(a.observations),len(m.blocks))
 
     def test_source_route_and_objective_guard(self):
