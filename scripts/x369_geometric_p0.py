@@ -49,19 +49,28 @@ def segment_schedule(start,stop,chunk):
     return list(range(start+chunk,stop,chunk))+[stop]
 
 def chain(root,reg,metrics=None):
-    tic=time.perf_counter();hashed=trace_entries=visits=0
+    from scripts.x369_checkpoint_retention import policy,validate_marker
+    retention=policy(reg)
+    tic=time.perf_counter();hashed=trace_entries=visits=retired=0
     registration_sha=file_sha256(root/"registration.json")
     prev=segment_start(reg);last=None;gap=False
     for t in reg["schedule"]:
         cp=root/f"step_{t:06d}.pt";rp=root/f"receipt_{t:06d}.json"
+        marker=root/f"retired_{t:06d}.json"
         if not rp.exists():
-            require(not cp.exists(),"orphan checkpoint: preserve and inspect")
+            require(not cp.exists() and not marker.exists(),"orphan checkpoint: preserve and inspect")
             gap=True;continue
-        require(not gap and cp.exists(),"noncontiguous checkpoint chain")
+        require(not gap,"noncontiguous checkpoint chain")
         q=strict_json(rp.read_bytes())
-        hashed+=cp.stat().st_size;visits+=1;trace_entries+=len(q["trace"])
+        marked=validate_marker(root,reg,t,registration_sha,file_sha256,strict_json)
+        require(cp.is_file() or marked,"missing unretired checkpoint")
+        if cp.is_file():
+            hashed+=cp.stat().st_size;visits+=1
+            require(q["checkpoint_sha256"]==file_sha256(cp),"checkpoint byte identity")
+        else:retired+=1
+        trace_entries+=len(q["trace"])
         require(q["registration_sha256"]==registration_sha and
-            q["start_step"]==prev and q["step"]==t and len(q["trace"])==t and q["checkpoint_sha256"]==file_sha256(cp)
+            q["start_step"]==prev and q["step"]==t and len(q["trace"])==t
             and q["before_model_sha256"]==(reg["initial_model_sha256"] if last is None else last["model_sha256"])
             and (last is None or q["trace"][:prev]==last["trace"]),
             "chain identity")
@@ -74,9 +83,12 @@ def chain(root,reg,metrics=None):
                     proposal["candidate_source_revision"]==q["source_revision"],
                     "owner proposal and checkpoint revision disagree")
         prev=t;last=q
+    if last is not None:
+        require((root/f"step_{prev:06d}.pt").is_file() and not (root/f"retired_{prev:06d}.json").exists(),"latest payload must remain live")
     if metrics is not None:metrics.update(full_chain_seconds=time.perf_counter()-tic,
         checkpoint_hash_visits=visits,logical_checkpoint_hash_bytes=hashed,
-        cumulative_receipt_trace_entries=trace_entries,full_history_byte_audit=True)
+        cumulative_receipt_trace_entries=trace_entries,retired_payloads=retired,
+        full_history_byte_audit=retired==0,retention_policy=None if retention is None else retention["kind"])
     return prev,last
 
 def same_learning_sources(old,src,root):
@@ -276,6 +288,8 @@ def main_run(a):
         schedule=segment_schedule(start,s["steps"],s["chunk_steps"]),
         objective_includes_resonance=s["lambda_geo"]>0,dropout_and_ste_disabled=True,
         original_optimizer_resume=False,release_admitted=False)
+    from scripts.x369_checkpoint_retention import policy as retention_policy
+    retention=retention_policy(reg)
     process_mode=a.method=="process_federated"
     if process_mode:
         from scripts.x369_process_geometric_federation import source_revision
@@ -382,6 +396,10 @@ def main_run(a):
         if step==s["steps"]:print(json.dumps(dict(status="complete",step=step)));return
         opt=None
         if saved:_restore_rng(saved["rng_state"])
+        else:
+            import random
+            torch.manual_seed(s["seed"]);torch.cuda.manual_seed_all(s["seed"])
+            np.random.seed(s["seed"]);random.seed(s["seed"])
         if a.method=="adamw":
             if optimizer_control is None:
                 opt=torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],lr=s["learning_rate"])
@@ -391,6 +409,9 @@ def main_run(a):
             if saved:_optimizer_state_compatible(opt,saved["optimizer_state_dict"])
         elif saved:require(saved["optimizer_state_dict"] is None,"unexpected reverse optimizer state")
         end=next(t for t in reg["schedule"] if t>step);trace=[] if saved is None else list(saved["trace"])
+        if retention is not None and not registered_probe:
+            from scripts.x369_checkpoint_retention import admit_space
+            admit_space(d,reg)
         before=model_digest(model);torch.cuda.reset_peak_memory_stats()
         before_revision=source_revision(model) if process_mode else None
         for t in range(step+1,end+1):
@@ -508,9 +529,23 @@ def main_run(a):
         require(not cp.exists(),"checkpoint exists")
         from scripts.x369_process_owner_learning import durable_checkpoint,durable_receipt
         checkpoint_start=time.perf_counter()
-        durable_checkpoint(cp,dict(model_state_dict=to_cpu_tree(model.state_dict()),config=dataclasses.asdict(model.cfg),
+        payload=dict(model_state_dict=to_cpu_tree(model.state_dict()),config=dataclasses.asdict(model.cfg),
             registration_sha256=file_sha256(mp),step=end,trace=trace,
-            optimizer_state_dict=None if opt is None else to_cpu_tree(opt.state_dict()),rng_state=_capture_rng()))
+            optimizer_state_dict=None if opt is None else to_cpu_tree(opt.state_dict()),rng_state=_capture_rng())
+        if retention is None:durable_checkpoint(cp,payload)
+        else:
+            from scripts.x369_process_owner_learning import durable_publish
+            import shutil
+            def write_bounded(f):
+                torch.save(payload,f);f.flush()
+                require(f.tell()<=retention["max_checkpoint_bytes"] and
+                    shutil.disk_usage(d).free>=retention["reserve_bytes"],"checkpoint byte/reserve limit before publication")
+            durable_publish(cp,write_bounded)
+        # Verify the actual serialized complete state, not just weights.
+        from scripts.x369_resume_parity import exact_tree
+        loaded=torch.load(cp,map_location="cpu",weights_only=True)
+        require(exact_tree(payload,loaded),"complete checkpoint roundtrip")
+        del loaded,payload
         checkpoint_write_seconds=time.perf_counter()-checkpoint_start
         reopen_start=time.perf_counter()
         reopened=load_model(cp)
@@ -529,6 +564,10 @@ def main_run(a):
                     trace[-1]["candidate_source_revision"]==revision,"owner transaction revision")
             receipt.update(source_revision=revision,before_source_revision=before_revision)
         durable_receipt(d/f"receipt_{end:06d}.json",receipt)
+        if retention is not None:
+            from scripts.x369_checkpoint_retention import retire
+            retired=retire(d,reg,end,file_sha256,strict_json,durable_receipt)
+            print(json.dumps(dict(status="retired_nonanchor_payloads",steps=retired,latest=end)),flush=True)
     elif a.action=="stream_eval":
         from scripts.x369_p0_cache_probe import stream_language_value
         require(stream_window is not None,"explicit stream development policy")
