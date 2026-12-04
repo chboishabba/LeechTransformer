@@ -10,6 +10,30 @@ from torch.nn import functional as F
 
 MODES=("source","packed_bmm","masked_linear")
 
+def mix_dense(y,ids,weights):
+    # Source expert-ID accumulation, no selected-port nonzero or host read.
+    dense_w=torch.zeros_like(y[...,0]).scatter(1,ids,weights)
+    active=torch.zeros_like(y[...,0],dtype=torch.bool).scatter(1,ids,True)
+    result=torch.zeros_like(y[:,0])
+    for e in range(y.shape[1]):
+        result=torch.where(active[:,e,None],result+y[:,e]*dense_w[:,e,None],result)
+    return result
+
+def mix_selected(owner,x,ids,weights,values):
+    # Retained local consumers must use the exact SAME reduction as their
+    # corresponding native executor, not a different arithmetic order.
+    if getattr(owner,"_fixed_executor","source")!="source":
+        dense=x.new_zeros(x.shape[0],owner.num_experts,owner.d_model).scatter(
+            1,ids[...,None].expand_as(values),values)
+        return mix_dense(dense,ids,weights)
+    result=x.new_zeros(x.shape)
+    for e in range(owner.num_experts):
+        pos=(ids==e).nonzero(as_tuple=False)
+        if pos.numel():
+            rows,slots=pos.unbind(1)
+            result=result.index_add(0,rows,values[rows,slots]*weights[rows,slots,None])
+    return result
+
 class PackedPorts:
     def __init__(self,owner,mode):
         if mode not in MODES[1:]:raise ValueError("explicit fixed-shape mode")
@@ -61,10 +85,7 @@ class PackedPorts:
         next_h=torch.where(active[...,None],updated,history)
         # Preserve source expert-ID reduction ordering, including untouched
         # inactive rows. Static small expert loop, no device-dependent branch.
-        dense_w=torch.zeros_like(history[...,0]).scatter(1,ids,weights)
-        result=torch.zeros_like(x)
-        for e in range(m.num_experts):
-            result=torch.where(active[:,e,None],result+y[:,e]*dense_w[:,e,None],result)
+        result=mix_dense(y,ids,weights)
         gather=ids[...,None].expand(-1,-1,m.d_model)
         signs=sign.squeeze(-1).gather(1,ids).detach()
         observer=getattr(m,"_selected_credit_observer",None)
@@ -74,9 +95,17 @@ class PackedPorts:
 def fixed_forward(owner,tokens,history,train_sign,mode):
     ports=PackedPorts(owner,mode)
     outputs=[];ids=[];signs=[];weights=[];active=[]
-    for t in range(tokens.shape[1]):
-        y,history,i,s,w,a=ports.step(tokens[:,t],history,train_sign)
-        outputs.append(y);ids.append(i);signs.append(s);weights.append(w);active.append(a)
+    if hasattr(owner,"_active_fixed_ports") or "local_transport" in owner.__dict__:
+        raise ValueError("nested or incompatible fixed expert port")
+    owner._active_fixed_ports=ports
+    try:
+        for t in range(tokens.shape[1]):
+            # Preserve original step observer/replay monkeypatch owners.
+            y,history,i,s,w=owner.step(tokens[:,t],history,train_sign)
+            outputs.append(y);ids.append(i);signs.append(s);weights.append(w)
+            if getattr(owner,"_track_fixed_activity",False) and torch.is_grad_enabled():
+                active.append(torch.zeros_like(history[...,0],dtype=torch.bool).scatter(1,i,True))
+    finally:del owner._active_fixed_ports
     # Only the ordinary full-AR learner consumes this ledger. Its final
     # history is discarded: transitions selected solely at the final
     # token have no objective path in the original source.
@@ -104,6 +133,7 @@ def finish_activity(model):
     parameters or multiple calls per layer (ordinary AR only).
     """
     owners=[b.moe for b in model.blocks]
+    if len({m.num_experts for m in owners})!=1:raise ValueError("homogeneous activity ledger")
     if any(m._fixed_activity is None for m in owners):raise ValueError("missing AR activity")
     flags=torch.stack([torch.stack(m._fixed_activity) for m in owners]).cpu().tolist()
     inactive=0
