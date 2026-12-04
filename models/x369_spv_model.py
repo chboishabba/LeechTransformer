@@ -217,14 +217,23 @@ class ResidentAR:
         credit=self.core.Stage("x369_affine_tiled",tuple(self.core.Port(n,a) for n,a in
             (("hidden","r"),("ce_residual","r"),("head_credit","w"))),
             ((V+7)//8,(D+7)//8,1),struct.pack("<4If",D,V,N,4,1./N))
-        self.credit_program=self.s.record((residual,credit),downloads=("head_credit",))
+        self.residual_program=self.s.record((residual,))
+        self.credit_program=self.s.record((credit,),downloads=("head_credit",))
         self.init_program=self.s.record((),uploads=tuple(self.dummies))
         self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies});self.submissions+=1
         self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
+        self.initial_loader=self.s.record((),uploads=tuple(self.banks))
 
     def bind(self):
         earliest=len(self.segments)
         signatures={n:tuple(fingerprint(t) for t in ts) for n,(ts,_) in self.banks.items()}
+        if not self.weight_hashes:
+            values={n:pack() for n,(_,pack) in self.banks.items()}
+            _,q=self.initial_loader.run(values)
+            self.submissions+=1;self.revision_uploads+=len(values);self.revision_bytes+=q["upload_bytes"]
+            self.weight_hashes={n:hashlib.sha256(a.tobytes()).hexdigest() for n,a in values.items()}
+            self.signatures=signatures
+            return 0
         dirty_storage={t.untyped_storage().data_ptr() for n,(ts,_) in self.banks.items()
             if self.signatures.get(n)!=signatures[n] for t in ts}
         for n,(ts,pack) in self.banks.items():
@@ -254,6 +263,16 @@ class ResidentAR:
         if force or fresh or not was_valid:earliest=0
         self.calls+=1
         receipts=[]
+        if earliest==len(self.segments) and not full:
+            # No mutation or input revision: exact resident readout is
+            # already materialized. Do not submit a redundant readback.
+            self.cache_hits+=1;self.reused_segments+=earliest
+            result={k:v for k,v in self.last.items() if k not in ("readout","full_receipt","receipt")}
+            result["receipt"]=dict(queue_submits=0,dispatches=0,upload_bytes=0,download_bytes=0,
+                submit_to_fence_seconds=0.,max_submit_seconds=0.,reused_segments=earliest,
+                executed_segments=0,segments=[])
+            self.last=result;self.valid=True;self.wall_seconds+=time.perf_counter()-tic
+            return result
         if fresh or not was_valid:
             _,r=self.input_program.run({"tokens":a.astype(np.uint32),"targets":b.astype(np.uint32)})
             receipts.append(r)
@@ -297,8 +316,12 @@ class ResidentAR:
             for n,(ts,_) in self.banks.items())
         if not same:self.run(problem)
         tic=time.perf_counter()
+        _,res=self.residual_program.run();self.submissions+=1
+        if res["submit_to_fence_seconds"]>.5:raise ValueError("resident softmax credit exceeded submission budget")
         a,q=self.credit_program.run();self.submissions+=1
-        self.max_submit_seconds=max(self.max_submit_seconds,q["submit_to_fence_seconds"])
+        self.max_submit_seconds=max(self.max_submit_seconds,q["submit_to_fence_seconds"],res["submit_to_fence_seconds"])
+        if q["submit_to_fence_seconds"]>.5:raise ValueError("resident head credit exceeded submission budget")
+        q=dict(q,residual_receipt=res)
         g=a["head_credit"]
         if not np.isfinite(g).all():raise ValueError("finite native head credit")
         out=torch.from_numpy(g.T.copy()).to(problem[0].device)
