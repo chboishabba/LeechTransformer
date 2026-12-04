@@ -634,3 +634,87 @@ def admit(backend,problem):
     return dict(passed=True,source_model_sha256=before,max_abs=errors,route_ids_exact=True,
         signs_exact=True,replay_bitwise=True,native_head_update_verified=native_head_verified,coordinate_patch_verified=coordinate_patch_verified,retained_suffix_bitwise=True,retained_source_guard_bitwise=True,registered_source_guard_verified=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
         native=backend.receipt(),atol=5e-4,rtol=2e-3)
+
+
+@torch.no_grad()
+def admit_local(backend,problem):
+    """Actual source and native local cut parity, independently bounded.
+    An actual changed-route cell may refuse; it is never called equal.
+    """
+    from scripts.x369_spv_learning import source_observe,source_final_even,matches
+    from scripts.x369_geometric_learning import route_reweight
+    from scripts.x369_source_acceptance import model_digest
+    m=backend.model;b=m.blocks[-1];before=model_digest(m)
+    has_even=b.even_student is not None
+    ctx={"want_final_affine":has_even,"want_final_route":True}
+    source,routes=source_observe(m,problem,retained=ctx)
+    ref=backend.run(problem,full=True)
+    if not matches(source,routes,ref):raise ValueError("local cut source baseline")
+    def exact(a,b):
+        return all(a[n].tobytes()==b[n].tobytes() for n in a)
+    def source_exact(a,b):
+        return a[2]==b[2] and all(torch.equal(u,v) for u,v in zip(a[:2],b[:2]))
+    def route_exact(a,b):
+        return len(a)==len(b) and all(np.array_equal(u,x) and np.array_equal(v,y)
+            for (u,v),(x,y) in zip(a,b))
+    even_verified=False;route_verified=False
+    if has_even:
+        p=b.even_student[-1].weight;old=p[0,0].clone()
+        local=source_final_even(m,problem,ctx,p)
+        if local is not None:
+            if not source_exact(source,local[0]):raise ValueError("source even baseline differs")
+            try:
+                p[0,0].add_(.001)
+                local=source_final_even(m,problem,ctx,p)
+                current,ordered=source_observe(m,problem)
+                if not source_exact(current,local[0]) or not route_exact(ordered,local[1]):
+                    raise ValueError("changed even source cut differs")
+                inc=backend.run(problem,full=True);full=backend.run(problem,full=True,force=True)
+                if not matches(current,ordered,inc) or not exact(inc["readout"],full["readout"]):
+                    raise ValueError("changed even native cut differs")
+                if inc["receipt"]["reused_segments"]!=backend.bank_phase[f"l{len(m.blocks)-1}_even1"]:
+                    raise ValueError("even cut not used")
+                even_verified=True
+            finally:p[0,0].copy_(old)
+            restored=backend.run(problem,full=True)
+            if not exact(ref["readout"],restored["readout"]):raise ValueError("even restoration")
+    p=b.moe.c3_residual_weight
+    names=[n for n,q in m.named_parameters(remove_duplicate=False)
+        if q.untyped_storage().data_ptr()==p.untyped_storage().data_ptr()]
+    route_available=b.moe.top_k==2 and p.requires_grad and names==[f"blocks.{len(m.blocks)-1}.moe.c3_residual_weight"]
+    if route_available:
+        local=route_reweight(m,problem,ctx["route_context"])
+        if not source_exact(source,local[2:5]):raise ValueError("source route baseline differs")
+        inc=backend.run(problem,full=True,route_parameter=p)
+        if inc is None or not exact(ref["readout"],inc["readout"]):raise ValueError("native retained route baseline differs")
+        # Exercise an actual changed relative coefficient, not common gauge.
+        k=p.shape[-1]//2;old=p[0,k].clone()
+        from scripts.x369_geometric_learning import RouteCellChanged
+        refusals=0
+        for delta in (.001,.0001,.00001):
+            try:
+                p[0,k].copy_(old+delta)
+                if torch.equal(p[0,k],old):continue
+                inc=backend.run(problem,full=True,route_parameter=p)
+                if inc is None:refusals+=1;continue
+                try:local=route_reweight(m,problem,ctx["route_context"])
+                except RouteCellChanged:refusals+=1;continue
+                actual,ordered=source_observe(m,problem)
+                full=backend.run(problem,full=True,force=True)
+                if not source_exact(actual,local[2:5]) or not route_exact(ordered,routes) or not matches(actual,ordered,inc) or not exact(inc["readout"],full["readout"]):
+                    raise ValueError("actual changed relative route cut differs")
+                route_verified=True
+                break
+            finally:
+                p[0,k].copy_(old)
+                restored=backend.run(problem,full=True,force=True)
+                if not exact(ref["readout"],restored["readout"]):raise ValueError("route rollback")
+        if not route_verified:raise ValueError("no admitted changed relative route cell")
+    if has_even and b.even_student[-1].weight.requires_grad and not even_verified:
+        # Aliased even parameters are refused by the local optimization,
+        # and would use a full source suffix. Do not admit this as a cut.
+        raise ValueError("trainable final even cut unavailable")
+    if model_digest(m)!=before:raise ValueError("local source changed")
+    return dict(passed=True,even_available=has_even,even_cut_verified=even_verified,
+        route_available=route_available,route_cut_verified=route_verified,
+        source_model_sha256=before,restored_bitwise=True,native=backend.receipt())
