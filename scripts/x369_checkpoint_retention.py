@@ -19,9 +19,8 @@ def policy(reg):
         or not set(p["anchors"])<=set(reg["schedule"]) or reg["schedule"][-1] not in p["anchors"]
         or type(p["reserve_bytes"]) is not int or p["reserve_bytes"]<0
         or type(p["max_checkpoint_bytes"]) is not int or p["max_checkpoint_bytes"]<=0
-        or reg.get("continuation") is not None or reg.get("spec",{}).get("continuation") is not None
         or reg.get("method")=="process_federated"):
-        raise ValueError("explicit fresh milestone checkpoint retention")
+        raise ValueError("explicit segment milestone checkpoint retention")
     return p
 
 def paths(root,step):
