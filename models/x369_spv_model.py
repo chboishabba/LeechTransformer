@@ -363,13 +363,16 @@ class ResidentAR:
             reused_segments=earliest,executed_segments=len(self.segments)-earliest,segments=receipts)
         stats=out["stats"]
         if not np.isfinite(stats).all():raise ValueError("nonfinite native objective")
-        for h,o,k in self.observations:
-            v=out[o]
-            if np.any(v[...,3*k+1]):raise ValueError("native route tie or numerical fault")
+        for j,(h,o,k) in enumerate(self.observations):
+            v=out[o];fault=v[...,3*k+1]
+            if np.any(fault):
+                b,t=map(int,np.argwhere(fault!=0)[0]);gap=float(v[...,3*k].copy().view(np.float32)[b,t])
+                raise ValueError(f"native route fault layer={j} row={b} site={t} flags={int(fault[b,t])} gap={gap!r}")
         ce,obj=stats.mean(axis=0,dtype=np.float64)
         result=dict(objective=float(obj),ce=float(ce),targets=self.N,receipt=q,
             routes=[(out[o][...,:k].copy(),out[o][...,k:2*k].copy().view(np.float32))
-                for h,o,k in self.observations])
+                for h,o,k in self.observations],
+            route_gaps=[out[o][...,3*k].copy().view(np.float32) for h,o,k in self.observations])
         if full:
             extra,r=self.full_program.run();out.update(extra);self.submissions+=1
             result["readout"]=out;result["full_receipt"]=r
