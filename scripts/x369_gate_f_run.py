@@ -1,0 +1,162 @@
+"""Sustained Gate F coordinator over the existing registered learner.
+
+One admitted common warm spec; separate immutable optimizer variants.
+No automatic tuning, no historical deletion, no heldout, no CPU model
+fallback. Every native child retains the existing <=90s deadline.
+"""
+import argparse,copy,json,math,shutil
+from pathlib import Path
+from types import SimpleNamespace
+from scripts.x369_corpus_admission import require,strict_json
+from scripts.gfx803_moe_gpu_gate import file_sha256 as sha
+from scripts.x369_geometric_p0 import segment_schedule,chain
+from scripts.x369_geometric_campaign import advance,report,audit_inputs
+from scripts.x369_checkpoint_retention import planned_payload_budget
+from scripts.x369_p0_learner import run_lock
+from scripts.run_x369_ordered_campaign import exclusive_json
+from scripts.x369_source_acceptance import source_identity
+ROOT=Path(__file__).resolve().parents[1]
+
+def arm_specs(base,chunk,baseline_steps,repair_steps,checkpoint_bytes,reserve_bytes,
+              *,euclidean=False,muon_lr=None,parity_steps=2):
+    require(type(chunk) is int and chunk>0 and 2<=repair_steps<=baseline_steps
+        and repair_steps%chunk==0 and 2<=parity_steps<=32 and parity_steps%2==0,
+        "shared checkpoint cadence and parity horizon")
+    require("continuation" not in base and base["initialization"]=="warm"
+        and not any(k in base for k in ("paired_training","plato_keys","moment_retrieval","stream_training_window")),
+        "ordinary admitted warm AR source")
+    common=copy.deepcopy(base)
+    for k in ("checkpoint_retention","campaign_milestones","joint_secant","optimizer_control",
+              "adamw_fibre","sparse_credit","route_metric"):
+        common.pop(k,None)
+    shared=[t for t in (64,128,256,512) if t<repair_steps and t%chunk==0]+[repair_steps]
+    baseline=sorted(set(shared+[t for t in (512,) if repair_steps<t<baseline_steps and t%chunk==0]+[baseline_steps]))
+    variants=[("adamw","ar_adamw",baseline_steps,baseline,{"route_metric":"source_euclidean"}),
+              ("fisher_joint","ar_adaptive_unified",repair_steps,shared,
+               {"route_metric":"fisher384","joint_secant":True})]
+    if euclidean:variants.append(("adaptive_euclidean","ar_adaptive_unified",repair_steps,shared,
+                                  {"route_metric":"source_euclidean"}))
+    if muon_lr is not None:
+        require(math.isfinite(muon_lr) and muon_lr>0,"explicit Muon LR")
+        variants.append(("muon","ar_adamw",repair_steps,shared,
+                         {"route_metric":"source_euclidean","optimizer_control":{"kind":"muon","muon_lr":muon_lr}}))
+    result={}
+    for label,arm,steps,milestones,settings in variants:
+        spec=copy.deepcopy(common);spec.update(settings)
+        require(set(milestones)<=set(segment_schedule(0,steps,chunk)),"actual milestone boundaries")
+        spec.update(steps=steps,chunk_steps=chunk,campaign_milestones=milestones,
+            checkpoint_retention=dict(kind="milestone_latest_v1",anchors=milestones,
+                reserve_bytes=reserve_bytes,max_checkpoint_bytes=checkpoint_bytes))
+        result[label]=dict(arm=arm,spec=spec,long_steps=sorted(set([0,repair_steps,steps])),
+            parity_steps=parity_steps)
+    return result
+
+def prepare(a):
+    from scripts.x369_p0_active import admission
+    s=strict_json(a.spec.read_bytes());source_identity(ROOT,s["source_head"])
+    # The common spec is prepared by the existing receipt-bound warm corpus
+    # owner. Here we rebind exact bytes for child specs in other directories.
+    paths=admission(s,a.spec.resolve().parent)
+    for k,v in paths.items():s[k]=dict(s[k],path=str(v))
+    if s.get("evaluation_plan") is not None:
+        p=(a.spec.resolve().parent/s["evaluation_plan"]["path"]).resolve(strict=True)
+        require(sha(p)==s["evaluation_plan"]["sha256"],"evaluation plan identity")
+        s["evaluation_plan"]=dict(s["evaluation_plan"],path=str(p))
+    require(8<a.long_tokens<=256 and a.checkpoint_mib>0 and a.reserve_gib>=0
+        and 0<a.timeout<=90 and a.prefix>=0 and a.rounds>0 and a.eval_rows>0
+        and math.isfinite(a.sigma) and a.sigma>0,"registered run policy")
+    max_bytes=a.checkpoint_mib*1024**2;reserve=a.reserve_gib*1024**3
+    variants=arm_specs(s,a.chunk,a.baseline_steps,a.repair_steps,max_bytes,reserve,
+        euclidean=a.euclidean,muon_lr=a.muon_lr,parity_steps=a.parity_steps)
+    # All parity payloads retained (one uninterrupted and two split files).
+    # One active nonanchor and publication allowance per arm; conservative.
+    counts=sum(planned_payload_budget(len(v["spec"]["campaign_milestones"]),1,max_bytes,0)["max_simultaneous_payloads"]+3
+               for v in variants.values())
+    need=counts*max_bytes+reserve
+    root=a.output.resolve();parent=root
+    while not parent.exists():parent=parent.parent
+    require(shutil.disk_usage(parent).free>=need,"combined campaign and parity payload allowance")
+    with run_lock(root):
+        root.mkdir(parents=True,exist_ok=False)
+        entries={}
+        for label,v in variants.items():
+            sp=root/f"{label}.json";exclusive_json(sp,v["spec"])
+            entries[label]=dict(arm=v["arm"],spec_sha256=sha(sp),long_steps=v["long_steps"],
+                parity_steps=v["parity_steps"])
+        exclusive_json(root/"gate_f.json",dict(schema="x369.gate-f-run.v1",source_head=s["source_head"],
+            common_spec_sha256=sha(a.spec),arms=entries,prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,
+            eval_rows=a.eval_rows,timeout=a.timeout,long_tokens=a.long_tokens,
+            payload_allowance_bytes=need,checkpoint_retention_explicit=True,heldout_opened=False))
+    print(json.dumps(dict(output=str(root),variants=list(entries),payload_allowance_bytes=need,
+        training_started=False),allow_nan=False))
+
+def load(root):
+    m=strict_json((root/"gate_f.json").read_bytes())
+    require(m["schema"]=="x369.gate-f-run.v1","Gate F plan")
+    source_identity(ROOT,m["source_head"])
+    for label,v in m["arms"].items():
+        require(sha(root/f"{label}.json")==v["spec_sha256"],"variant spec identity")
+    return m
+
+def args_for(root,m,label,v,chunks):
+    return SimpleNamespace(spec=root/f"{label}.json",output=root/label,arm=[v["arm"]],
+        prefix=m["prefix"],rounds=m["rounds"],sigma=m["sigma"],eval_rows=m["eval_rows"],workers=2,
+        chunks=chunks,every=1,timeout=m["timeout"],language_quality=True,baseline_only=False,
+        preflight=False,registered_update_preflight=True,long_generation_tokens=m["long_tokens"],
+        long_generation_step=v["long_steps"])
+
+def run(a):
+    from scripts.x369_resume_parity import run as parity
+    root=a.output.resolve();require(1<=a.chunks<=100,"bounded supervisor rounds")
+    with run_lock(root):
+        m=load(root)
+        # Actual input audit before any native training. Every arm has
+        # the same source assets; audit the baseline only.
+        audit_path=root/"input_audit.json"
+        if not audit_path.exists():
+            audit_inputs(SimpleNamespace(spec=root/"adamw.json"))
+            exclusive_json(audit_path,dict(spec_sha256=m["arms"]["adamw"]["spec_sha256"],
+                source_head=m["source_head"],passed=True))
+        else:require(strict_json(audit_path.read_bytes())==dict(spec_sha256=m["arms"]["adamw"]["spec_sha256"],
+                source_head=m["source_head"],passed=True),"input audit identity")
+        # Resume checks are admission stages, not independent scientific
+        # runs. Probe directories never overlap production output.
+        for label,v in m["arms"].items():
+            out=root/f"parity_{label}";sp=root/f"{label}.json";rp=out/"result.json"
+            if not rp.exists():
+                parity(SimpleNamespace(spec=sp,output=out,method=v["arm"].split("_",1)[1],objective="ar",
+                    steps=v["parity_steps"],split=v["parity_steps"]//2,prefix=m["prefix"],rounds=m["rounds"],
+                    sigma=m["sigma"],eval_rows=m["eval_rows"],timeout=m["timeout"]))
+            r=strict_json(rp.read_bytes())
+            require(r["passed"] is True and r["plan"]["spec_sha256"]==v["spec_sha256"]
+                and r["plan"]["source_head"]==m["source_head"],"native parity admission")
+        # The existing campaign owns all preflight/eval/train children,
+        # checkpoints and metrics. No tuning or arm selection from scores.
+        for label,v in m["arms"].items():
+            advance(args_for(root,m,label,v,a.chunks))
+
+def compare(a):
+    from scripts.x369_gate_f_compare import compare_reports
+    root=a.output.resolve()
+    with run_lock(root):
+        m=load(root);items=[]
+        for label,v in m["arms"].items():
+            q=report(SimpleNamespace(spec=root/f"{label}.json",output=root/label),emit=False)
+            items.append((label,q,v["arm"]))
+        print(json.dumps(compare_reports(items,a.target_fraction),allow_nan=False))
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest="action",required=True)
+    q=s.add_parser("prepare")
+    q.add_argument("--spec",type=Path,required=True);q.add_argument("--output",type=Path,required=True)
+    q.add_argument("--chunk",type=int,required=True);q.add_argument("--checkpoint-mib",type=int,required=True)
+    q.add_argument("--reserve-gib",type=int,default=4);q.add_argument("--baseline-steps",type=int,default=1000)
+    q.add_argument("--repair-steps",type=int,default=256);q.add_argument("--euclidean",action="store_true")
+    q.add_argument("--muon-lr",type=float);q.add_argument("--parity-steps",type=int,default=2)
+    q.add_argument("--prefix",type=int,default=32);q.add_argument("--rounds",type=int,default=4)
+    q.add_argument("--sigma",type=float,default=.001);q.add_argument("--eval-rows",type=int,default=4)
+    q.add_argument("--timeout",type=float,default=90);q.add_argument("--long-tokens",type=int,default=64)
+    q=s.add_parser("advance");q.add_argument("--output",type=Path,required=True);q.add_argument("--chunks",type=int,default=32)
+    q=s.add_parser("compare");q.add_argument("--output",type=Path,required=True);q.add_argument("--target-fraction",type=float,default=.1)
+    a=p.parse_args();{"prepare":prepare,"advance":run,"compare":compare}[a.action](a)
+if __name__=="__main__":main()
