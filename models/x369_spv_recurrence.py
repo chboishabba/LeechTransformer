@@ -128,7 +128,7 @@ class C3Port:
             device_history_carried=True,torch_vulkan_staged_bridge=True,receipts=records)
 
 @torch.no_grad()
-def actual_model_parity(model,problem,*,core_root,core_head,device_index,cap,tile):
+def actual_model_parity(model,problem,*,core_root,core_head,device_index,cap,tile,layer=None):
     """Actual registered warm-source recurrent consumers, not toy weights.
 
     Run the complete original model once with hooks. For each recurrent
@@ -159,6 +159,8 @@ def actual_model_parity(model,problem,*,core_root,core_head,device_index,cap,til
         for hook in hooks:hook.remove()
         for b,mode in zip(model.blocks,modes):b.moe._fixed_executor=mode
     if len(rows)!=len(model.blocks):raise ValueError("actual layer coverage")
+    if layer is not None and (type(layer) is not int or not 0<=layer<len(rows)):
+        raise ValueError("actual layer shard")
     checks=[]
     with core.ResidentStream(device_index=device_index,max_allocation_bytes=cap,vendor_id=0x1002,
             shader_dir=ROOT/"spv"/"comp") as stream:
@@ -166,6 +168,7 @@ def actual_model_parity(model,problem,*,core_root,core_head,device_index,cap,til
             return {n:compare_tensor(u,v,name=n,exact=i in (2,3))
                 for i,(n,u,v) in enumerate(zip(("output","history","route_ids","signs","weights"),a,b))}
         for i,(m,tokens,h,source) in enumerate(rows):
+            if layer is not None and i!=layer:continue
             port=C3Port(core,stream,m,f"layer{i}",tokens.shape[0],tokens.shape[1],min(tile,tokens.shape[1]))
             bind=port.bind();tic=time.perf_counter();full,r=port.run(tokens,h,tiled=False);torch.cuda.synchronize()
             full_wall=time.perf_counter()-tic;tic=time.perf_counter()
@@ -195,6 +198,6 @@ def actual_model_parity(model,problem,*,core_root,core_head,device_index,cap,til
                 chunk_bitwise=True,source_route_exact=True,source_sign_exact=True,weight_revision_rebound=True))
             print({"spv_layer":i,"full_wall_seconds":full_wall,"tiled_wall_seconds":tile_wall},flush=True)
     if model_digest(model)!=before:raise ValueError("SPIR-V parity mutated source")
-    return dict(passed=True,core_head=core_head,layer_checks=checks,backward_calls=0,
+    return dict(passed=True,core_head=core_head,layer_count=len(rows),layer_shard=layer,layer_checks=checks,backward_calls=0,
         source_restored=True,whole_model_spv=False,zero_copy=False,
         native_throughput_certified=False,source_shader_math="FP32 with erf approximation and FP32 norm")
