@@ -80,8 +80,8 @@ def prepare(a):
         require(type(a.batch) is int and a.batch>0,"explicit batch size")
         s["batch"]=a.batch
     s["recurrent_executor"]=a.executor
-    require(math.isfinite(a.min_training_tok_s) and a.min_training_tok_s>0,
-        "positive throughput admission floor")
+    require(math.isfinite(a.min_training_tok_s) and a.min_training_tok_s>=900.,
+        "P0 sustained learning floor is at least 900 target tok/s")
     s["min_training_tok_s"]=a.min_training_tok_s
     resident=None
     if a.resident_forward:
@@ -142,7 +142,7 @@ def prepare(a):
             entries[label]=dict(arm=v["arm"],spec_sha256=sha(sp),long_steps=v["long_steps"],
                 parity_steps=v["parity_steps"])
         exclusive_json(root/"gate_f.json",dict(schema="x369.gate-f-run.v1",source_head=s["source_head"],
-            common_spec_sha256=sha(a.spec),explicit_fresh_source_rebind=rebind,arms=entries,prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,
+            common_spec_sha256=sha(a.spec),explicit_fresh_source_rebind=rebind,arms=entries,arm_order=list(entries),prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,
             eval_rows=a.eval_rows,timeout=a.timeout,long_tokens=a.long_tokens,
             payload_allowance_bytes=need,checkpoint_retention_explicit=True,
             execution_selection=selection,heldout_opened=False))
@@ -153,6 +153,9 @@ def load(root):
     m=strict_json((root/"gate_f.json").read_bytes())
     require(m["schema"]=="x369.gate-f-run.v1","Gate F plan")
     source_identity(ROOT,m["source_head"])
+    order=m.get("arm_order",sorted(m["arms"],key=lambda k:(k!="spv_adaptive",k)))
+    require(len(order)==len(m["arms"]) and set(order)==set(m["arms"]),"explicit arm order")
+    m["arm_order"]=order
     chosen=None
     if m.get("execution_selection") is not None:
         ref=m["execution_selection"];p=Path(ref["path"])
@@ -214,7 +217,8 @@ def run(a):
         independent_forward=any(any(strict_json((root/f"{label}.json").read_bytes()).get(k) is not None
             for k in ("resident_forward","spv_forward")) for label in m["arms"])
         while True:
-            for label,v in m["arms"].items():
+            for label in m["arm_order"]:
+                v=m["arms"][label]
                 if label in failed or label in completed:continue
                 try:
                     if label in ("fisher_joint","adaptive_euclidean"):
@@ -288,7 +292,7 @@ def main():
     q.add_argument("--executor",choices=("source","packed_bmm","masked_linear","factored_bmm"),default="factored_bmm")
     q.add_argument("--batch",type=int,help="explicit same-batch fresh registration across arms")
     q.add_argument("--eval-batch",type=int,help="explicit AR dev batch within shard")
-    q.add_argument("--min-training-tok-s",type=float,default=100.,
+    q.add_argument("--min-training-tok-s",type=float,default=900.,
         help="actual first registered training chunk must pay this engineering floor")
     q.add_argument("--spv-core-root",type=Path);q.add_argument("--spv-core-head")
     q.add_argument("--spv-device-index",type=int,default=0);q.add_argument("--spv-allocation-mib",type=int,default=2048)
