@@ -126,9 +126,10 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                         reserved=max(reserved,max(v["spv_forward"]["combined_peak_bytes"] for v in trace))
                     actual_update=any(v.get("accepted",False) and v.get("parameter_delta_norm",0)>0 for v in trace)
                     if spv is not None and spv["kind"]=="resident_ar_consumer_cut_v2":
-                        require(chunk>=4 and chunk%4==0 and all(v["schedule"]=="alternating_head_consumer_cut_v2" for v in trace)
+                        require(chunk>=8 and chunk%8==0 and all(v["schedule"]=="alternating_head_consumer_cut_v2" for v in trace)
                             and any(v["native_head_updates"]>0 for v in trace) and any(v["native_proposal"]["kind"] in ("native","geometric") for v in trace)
-                            and (not trace[0]["native_proposal"]["final_affine_available"] or any(v["native_proposal"]["kind"]=="retained_final_affine" for v in trace)),
+                            and (not trace[0]["native_proposal"]["final_affine_available"] or any(v["native_proposal"]["kind"]=="retained_final_affine" for v in trace))
+                            and (not trace[0]["native_proposal"]["final_route_available"] or any(v["native_proposal"]["kind"]=="retained_route_credit" for v in trace)),
                             "all available consumer-cut visits must be timed")
                     rate=tokens/max(secs,1e-12)
                     q.update(target_tokens=tokens,inner_seconds=secs,target_tokens_per_second=rate,
@@ -143,6 +144,11 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
         selected=None
         for q in ranked:
             label=q["label"];sp=root/f"{label}.json";d=root/label
+            if spv is not None and spv["kind"]=="resident_ar_consumer_cut_v2":
+                a=child(label,"spv_local",sp,d);q["local_attempt"]=a
+                if a["status"]!="complete":continue
+                l,_=receipt(sp,d,"spv_local");rr=l["result"]
+                require(rr["passed"] and rr["restored_bitwise"] and (not rr["route_available"] or rr["route_cut_verified"]),"actual local cut parity")
             if q["mode"]!="source" and spv is None:
                 a=child(label,"executor_parity",sp,d);q["parity_attempt"]=a
                 if a["status"]!="complete":continue
