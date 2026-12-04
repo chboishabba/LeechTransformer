@@ -436,6 +436,8 @@ def advance(a):
                     and q["result"]["signs_exact"] is True and q["result"]["replay_bitwise"] is True
                     and q["result"]["retained_suffix_bitwise"] is True and q["result"]["retained_source_guard_bitwise"] is True,
                     "whole resident model actual source parity")
+                if s["spv_forward"]["kind"]=="resident_ar_consumer_cut_v2":
+                    require(q["result"]["native_head_update_verified"] and q["result"]["coordinate_patch_verified"],"resident native update and patch source admission")
             if case=="executor_parity":
                 require(q["result"]["passed"] is True and q["result"]["mode"]==s["recurrent_executor"]
                     and q["result"]["batch"]==s["batch"],"actual fixed executor parity")
@@ -455,6 +457,12 @@ def advance(a):
                     require(all(v["backward_calls"]==0 and v["native_model_calls"]>0
                         and v["baseline_route_guard"] is True for v in result["trace"]),
                         "actual whole resident forward update")
+                    if s["spv_forward"]["kind"]=="resident_ar_consumer_cut_v2":
+                        require(len(result["trace"])>=2 and all(v["schedule"]=="alternating_head_consumer_cut_v2" for v in result["trace"])
+                            and any(v["native_head_updates"]>0 for v in result["trace"])
+                            and any(v["native_proposal"]["kind"]!="native_head_credit" for v in result["trace"])
+                            and any(v["accepted"] and v["parameter_delta_norm"]>0 for v in result["trace"]),
+                            "actual accepted learning and both consumer-cut visits")
                 minimum=s.get("min_training_tok_s")
                 if minimum is not None:
                     require(type(minimum) in (int,float) and math.isfinite(minimum) and minimum>0,
