@@ -48,7 +48,9 @@ def segment_schedule(start,stop,chunk):
             and 0<=start<stop and chunk>0,"segment horizon")
     return list(range(start+chunk,stop,chunk))+[stop]
 
-def chain(root,reg):
+def chain(root,reg,metrics=None):
+    tic=time.perf_counter();hashed=trace_entries=visits=0
+    registration_sha=file_sha256(root/"registration.json")
     prev=segment_start(reg);last=None;gap=False
     for t in reg["schedule"]:
         cp=root/f"step_{t:06d}.pt";rp=root/f"receipt_{t:06d}.json"
@@ -57,7 +59,8 @@ def chain(root,reg):
             gap=True;continue
         require(not gap and cp.exists(),"noncontiguous checkpoint chain")
         q=strict_json(rp.read_bytes())
-        require(q["registration_sha256"]==file_sha256(root/"registration.json") and
+        hashed+=cp.stat().st_size;visits+=1;trace_entries+=len(q["trace"])
+        require(q["registration_sha256"]==registration_sha and
             q["start_step"]==prev and q["step"]==t and len(q["trace"])==t and q["checkpoint_sha256"]==file_sha256(cp)
             and q["before_model_sha256"]==(reg["initial_model_sha256"] if last is None else last["model_sha256"])
             and (last is None or q["trace"][:prev]==last["trace"]),
@@ -71,6 +74,9 @@ def chain(root,reg):
                     proposal["candidate_source_revision"]==q["source_revision"],
                     "owner proposal and checkpoint revision disagree")
         prev=t;last=q
+    if metrics is not None:metrics.update(full_chain_seconds=time.perf_counter()-tic,
+        checkpoint_hash_visits=visits,logical_checkpoint_hash_bytes=hashed,
+        cumulative_receipt_trace_entries=trace_entries,full_history_byte_audit=True)
     return prev,last
 
 def same_learning_sources(old,src,root):
@@ -288,7 +294,7 @@ def main_run(a):
         require(a.action in ("train","eval","quality_eval","quality_eval_v2","preflight") and (not d.exists() or not any(d.iterdir())),
                 "register new run with train/eval")
         d.mkdir(parents=True,exist_ok=True);(durable_receipt if process_mode else exclusive_json)(mp,reg)
-    step,last=chain(d,reg)
+    chain_metrics={};step,last=chain(d,reg,metrics=chain_metrics)
     saved=parent_saved
     if last is not None:
         saved=torch.load(d/f"step_{step:06d}.pt",map_location="cpu",weights_only=True)
@@ -497,7 +503,7 @@ def main_run(a):
             start_step=step,step=end,trace=trace,model_sha256=h,before_model_sha256=before,
             checkpoint_sha256=file_sha256(cp),release_admitted=False,
             checkpoint_metrics=dict(bytes=cp.stat().st_size,write_and_serialize_seconds=checkpoint_write_seconds,
-                reopen_verify_seconds=checkpoint_reopen_seconds))
+                reopen_verify_seconds=checkpoint_reopen_seconds,prior_chain=chain_metrics))
         if process_mode:
             revision=source_revision(model)
             require(source_revision(reopened)==revision,"saved full source revision")
