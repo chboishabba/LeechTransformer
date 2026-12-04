@@ -102,8 +102,8 @@ def prepare(a):
             core_root=str(a.spv_core_root.resolve(strict=True)),core_head=a.spv_core_head,
             device_index=a.spv_device_index,allocation_bytes=a.spv_allocation_mib*1024**2,
             combined_budget_bytes=a.gpu_reserved_cap_mib*1024**2,tile_tokens=getattr(a,"spv_tile",16))})
-        require(a.chunk>=4 and a.chunk%4==0 and a.parity_steps>=4 and a.parity_steps%4==0,
-            "consumer cut admission and resume must cover head, final-affine and family visits")
+        require(a.chunk>=8 and a.chunk%8==0 and a.parity_steps>=8 and a.parity_steps%8==0,
+            "consumer cut admission and resume must cover head, final-affine, relative route and family visits")
         from models.x369_spv_recurrence import core_module
         core_module(spv["core_root"],spv["core_head"])
     root=a.output.resolve();selection=None
@@ -249,6 +249,16 @@ def run(a):
                             and q["result"]["retained_source_guard_bitwise"] is True,"whole resident actual source admission")
                         if reg["spec"]["spv_forward"]["kind"]=="resident_ar_consumer_cut_v2":
                             require(q["result"]["native_head_update_verified"] and q["result"]["coordinate_patch_verified"],"resident native update and patch source admission")
+                            local=proof/"preflight_000000_spv_local.json"
+                            if not local.exists():
+                                subprocess.run([sys.executable,"-m","scripts.x369_geometric_p0","preflight",
+                                    "--spec",str(sp),"--output",str(proof),"--method","adaptive_unified","--objective","ar",
+                                    "--prefix",str(m["prefix"]),"--rounds",str(m["rounds"]),"--sigma",str(m["sigma"]),
+                                    "--eval-rows",str(m["eval_rows"]),"--preflight-case","spv_local"],cwd=ROOT,check=True,timeout=m["timeout"])
+                            l=strict_json(local.read_bytes());rr=l["result"]
+                            require(l["registration_sha256"]==sha(proof/"registration.json") and l["model_before_sha256"]==reg["initial_model_sha256"]
+                                and rr["passed"] and rr["restored_bitwise"] and (not rr["route_available"] or rr["route_cut_verified"]),
+                                "local cut source admission")
                     if not rp.exists():
                         parity(SimpleNamespace(spec=sp,output=out,method=v["arm"].split("_",1)[1],objective="ar",
                             steps=v["parity_steps"],split=v["parity_steps"]//2,prefix=m["prefix"],rounds=m["rounds"],
@@ -316,7 +326,7 @@ def main():
     q.add_argument("--planning-clock",type=float,default=70.)
     q.add_argument("--reserve-gib",type=int,default=4);q.add_argument("--baseline-steps",type=int,default=1000)
     q.add_argument("--repair-steps",type=int,default=256);q.add_argument("--euclidean",action="store_true")
-    q.add_argument("--muon-lr",type=float);q.add_argument("--parity-steps",type=int,default=4)
+    q.add_argument("--muon-lr",type=float);q.add_argument("--parity-steps",type=int,default=8)
     q.add_argument("--prefix",type=int,default=32);q.add_argument("--rounds",type=int,default=4)
     q.add_argument("--sigma",type=float,default=.001);q.add_argument("--eval-rows",type=int,default=4)
     q.add_argument("--timeout",type=float,default=90);q.add_argument("--long-tokens",type=int,default=64)
