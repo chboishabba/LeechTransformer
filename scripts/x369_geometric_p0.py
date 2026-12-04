@@ -417,10 +417,11 @@ def main_run(a):
         ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
         before=model_digest(model)
         pr=problem(ids,reg,s["seed"]+1)
-        result=executor_parity(model,pr,recurrent_executor)
         if resident is not None:
-            from scripts.x369_executor_admission import resident_parity
+            from scripts.x369_executor_admission import resident_parity,forward_only_parity
+            result=forward_only_parity(model,pr,recurrent_executor)
             result["resident_forward"]=resident_parity(model,pr)
+        else:result=executor_parity(model,pr,recurrent_executor)
         require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"parity source changed")
         q=dict(case="executor_parity",objective=a.objective,method=a.method,step=step,
             registration_sha256=file_sha256(mp),model_before_sha256=before,
