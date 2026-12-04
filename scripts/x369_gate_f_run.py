@@ -253,7 +253,10 @@ def run(a):
                 except (ValueError,RuntimeError,subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
                     failure=dict(status="arm_unpaid",arm=label,error_type=type(exc).__name__,error=str(exc)[:2000])
                     print(json.dumps(failure,allow_nan=False),flush=True)
-                    if label=="adamw" and not independent_forward:raise
+                    # A requested whole-resident run is the P0 owner.
+                    # Never silently spend the sustained budget on its
+                    # controls when the resident source is unpaid.
+                    if label=="spv_adaptive" or (label=="adamw" and not independent_forward):raise
                     failures.append(failure);failed.add(label)
 
             print(json.dumps(dict(status="gate_f_round",progress=progress,
