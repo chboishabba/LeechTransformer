@@ -14,7 +14,7 @@ from scripts.x369_p0_learner import run_lock
 ROOT=Path(__file__).resolve().parents[1]
 
 def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budget,
-                     gpu_reserved_cap,prefix,rounds,sigma,eval_rows,resident_forward=None,spv_forward=None):
+                     gpu_reserved_cap,prefix,rounds,sigma,eval_rows,resident_forward=None,spv_forward=None,spv_tiles=None):
     from models.x369_fixed_recurrent_executor import MODES
     require(batches and len(batches)==len(set(batches)) and all(type(b) is int and b>=1 for b in batches)
         and modes and len(modes)==len(set(modes)) and all(m in MODES for m in modes)
@@ -27,6 +27,8 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
     from models.x369_spv_model import policy as spv_policy
     spv=spv_policy({"spv_forward":spv_forward})
     require(spv is None or resident is None,"one resident backend per candidate")
+    tiles=tuple(spv_tiles or ([spv["tile_tokens"]] if spv is not None and "tile_tokens" in spv else [None]))
+    require(len(set(tiles))==len(tiles) and (tiles==(None,) or (spv is not None and spv.get("kind")=="resident_ar_consumer_cut_v2" and all(type(t) is int and 1<=t<=512 for t in tiles))),"explicit resident tile candidates")
     method="adamw" if resident is None and spv is None else "adaptive_unified"
     require(resident is None or "source" not in modes,"resident selection needs fixed executor")
     source_identity(ROOT,base["source_head"])
@@ -36,7 +38,7 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
         plan=dict(schema="x369.execution-selection.v1",base=base,batches=list(batches),modes=list(modes),
             chunk=chunk,minimum=minimum,timeout=timeout,clock_budget=clock_budget,
             gpu_reserved_cap=gpu_reserved_cap,prefix=prefix,rounds=rounds,sigma=sigma,eval_rows=eval_rows,
-            method=method,resident_forward=resident,spv_forward=spv)
+            method=method,resident_forward=resident,spv_forward=spv,spv_tiles=list(tiles))
         pp=root/"plan.json"
         if pp.exists():require(strict_json(pp.read_bytes())==plan,"execution probe plan changed")
         else:exclusive_json(pp,plan)
@@ -76,8 +78,8 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
             return q,reg
         candidates=[];initial=None
         for batch in batches:
-            for mode in modes:
-                label=f"b{batch}_{mode}";sp=root/f"{label}.json";d=root/label
+            for mode,tile in ((mode,tile) for mode in modes for tile in tiles):
+                label=f"b{batch}_{mode}"+(f"_t{tile}" if tile is not None else "");sp=root/f"{label}.json";d=root/label
                 spec=copy.deepcopy(base)
                 for k in ("checkpoint_retention","campaign_milestones","min_training_tok_s","joint_secant",
                           "optimizer_control","adamw_fibre","sparse_credit","resident_forward","spv_forward"):
@@ -86,7 +88,10 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                     route_metric="source_euclidean")
                 if resident is not None:
                     spec.update(resident_forward=resident,route_metric="fisher384",joint_secant=True)
-                if spv is not None:spec.update(spv_forward=spv,joint_secant=True)
+                if spv is not None:
+                    candidate=dict(spv)
+                    if tile is not None:candidate["tile_tokens"]=tile
+                    spec.update(spv_forward=candidate,joint_secant=True)
                 if sp.exists():require(strict_json(sp.read_bytes())==spec,"candidate spec changed")
                 else:exclusive_json(sp,spec)
                 proof=None
@@ -96,9 +101,10 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                         candidates.append(dict(label=label,batch=batch,mode=mode,parity_attempt=proof,eligible=False))
                         continue
                     rr,_=receipt(sp,d,"spv_model")
-                    require(rr["result"]["passed"] and rr["result"]["retained_suffix_bitwise"],"resident suffix admission")
+                    require(rr["result"]["passed"] and rr["result"]["retained_suffix_bitwise"]
+                        and (spv["kind"]!="resident_ar_consumer_cut_v2" or rr["result"]["native_head_update_verified"]),"resident suffix and head ownership admission")
                 a=child(label,"registered_update",sp,d)
-                q=dict(label=label,batch=batch,mode=mode,attempt=a,eligible=False,spv_source_attempt=proof)
+                q=dict(label=label,batch=batch,mode=mode,spv_tile_tokens=tile,attempt=a,eligible=False,spv_source_attempt=proof)
                 if a["status"]=="complete":
                     r,reg=receipt(sp,d,"registered_update")
                     model=reg["initial_model_sha256"]
@@ -118,10 +124,17 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                     if spv is not None:
                         require(all(v["backward_calls"]==0 and v["native_executed_segments"]>0 for v in trace),"actual native updates")
                         reserved=max(reserved,max(v["spv_forward"]["combined_peak_bytes"] for v in trace))
+                    actual_update=any(v.get("accepted",False) and v.get("parameter_delta_norm",0)>0 for v in trace)
+                    if spv is not None and spv["kind"]=="resident_ar_consumer_cut_v2":
+                        require(chunk>=2 and chunk%2==0 and all(v["schedule"]=="alternating_head_consumer_cut_v2" for v in trace)
+                            and any(v["native_head_updates"]>0 for v in trace) and any(v["native_proposal"]["kind"]!="native_head_credit" for v in trace),
+                            "both consumer-cut visits must be timed")
                     rate=tokens/max(secs,1e-12)
                     q.update(target_tokens=tokens,inner_seconds=secs,target_tokens_per_second=rate,
                         peak_reserved_bytes=reserved,initial_model_sha256=model,
-                        eligible=rate>=minimum and reserved<=gpu_reserved_cap and a["elapsed_seconds"]<=clock_budget)
+                        actual_parameter_update=actual_update,
+                        eligible=rate>=minimum and reserved<=gpu_reserved_cap and a["elapsed_seconds"]<=clock_budget
+                            and (spv is None or spv["kind"]!="resident_ar_consumer_cut_v2" or actual_update))
                 candidates.append(q)
                 print(json.dumps(dict(status="execution_candidate",**q),allow_nan=False),flush=True)
         ranked=sorted((q for q in candidates if q["eligible"]),
