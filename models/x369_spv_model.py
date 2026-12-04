@@ -1,0 +1,214 @@
+"""Whole ordinary AR model on one DASHICORE resident SPIR-V program.
+
+Original Leech-LILA Kornienko; DASHI C3 source port. Source tensors
+remain the checkpoint authority. Explicit weight revisions and token
+uploads are the ONLY producer boundaries; no Torch intermediate bridge.
+FP32 numerical implementation, not a bitwise Torch replacement.
+"""
+from __future__ import annotations
+import hashlib,math,struct,time
+from pathlib import Path
+import numpy as np
+import torch
+from torch import nn
+from torch.nn import functional as F
+from models.x369_spv_recurrence import core_module,layout,packed_weights,ROOT
+
+def policy(spec):
+    p=spec.get("spv_forward")
+    if p is None:return None
+    if (not isinstance(p,dict) or set(p)!={"kind","core_root","core_head","device_index","allocation_bytes"}
+        or p["kind"]!="resident_ar_v1" or not isinstance(p["core_root"],str)
+        or not Path(p["core_root"]).is_absolute() or not isinstance(p["core_head"],str)
+        or len(p["core_head"])!=40 or type(p["device_index"]) is not int or p["device_index"]<0
+        or type(p["allocation_bytes"]) is not int or p["allocation_bytes"]<=0):
+        raise ValueError("explicit pinned resident AR policy")
+    return p
+
+def cpu_array(t):
+    if t.dtype!=torch.float32 or t.device.type!="cuda":raise ValueError("native FP32 source tensor")
+    a=t.detach().contiguous().cpu().numpy().reshape(-1)
+    if not np.isfinite(a).all():raise ValueError("finite source tensor")
+    return a
+
+def fingerprint(t):
+    # Valid under exclusive source owner: all admitted updates use copy_
+    # or add_, never .data / foreign alias writes. Full checkpoint digest
+    # is checked by the runner. A fresh child rebuilds all resident banks.
+    return (id(t),t.data_ptr(),t._version,tuple(t.shape),tuple(t.stride()),str(t.dtype),str(t.device))
+
+class ResidentAR:
+    def __init__(self,model,B,T,p):
+        if (model.training or model.cfg.attention_mode!="kv" or model.resonator is not None
+                or not 1<=T<=min(model.cfg.block_size,512) or B<1):
+            raise ValueError("ordinary original KV AR source domain")
+        self.model=model;self.B=B;self.T=T;self.N=B*T
+        self.D=model.cfg.d_model;self.V=model.cfg.vocab_size;self.H=model.cfg.n_heads
+        if self.D%24 or self.D//self.H%24:raise ValueError("source Leech head chart")
+        self.core=core_module(p["core_root"],p["core_head"])
+        self.s=self.core.ResidentStream(device_index=p["device_index"],max_allocation_bytes=p["allocation_bytes"],
+            vendor_id=0x1002,shader_dir=ROOT/"spv"/"comp")
+        self.banks={};self.stages=[];self.observations=[];self.signatures={};self.weight_hashes={}
+        self.calls=0;self.revision_uploads=0;self.revision_bytes=0;self.submissions=0;self.wall_seconds=0.
+        try:self.build()
+        except BaseException:self.s.close();raise
+
+    def __enter__(self):return self
+    def __exit__(self,*exc):self.close()
+    def close(self):self.s.close()
+
+    def buf(self,n,shape,dtype=np.float32):
+        if n not in self.s.slots:self.s.buffer(n,shape,dtype)
+        else:
+            if self.s.slots[n][2]!=tuple(shape):raise ValueError("fixed resident slot shape")
+        return n
+
+    def bank(self,n,tensors,pack):
+        if n in self.banks:raise ValueError("unique resident parameter port")
+        a=pack()
+        self.buf(n,a.shape)
+        self.banks[n]=(tuple(tensors),pack)
+        return n
+
+    def linear_bank(self,n,m):
+        if not isinstance(m,nn.Linear):raise ValueError("source Linear")
+        ts=[m.weight]+([] if m.bias is None else [m.bias])
+        return self.bank(n,ts,lambda:np.concatenate([cpu_array(m.weight.T)]+([] if m.bias is None else [cpu_array(m.bias)])))
+
+    def norm_bank(self,n,m):
+        if not isinstance(m,nn.LayerNorm) or tuple(m.normalized_shape)!=(self.D,) or m.weight is None or m.bias is None:
+            raise ValueError("original affine LayerNorm")
+        return self.bank(n,[m.weight,m.bias],lambda:np.concatenate([cpu_array(m.weight),cpu_array(m.bias)]))
+
+    def stage(self,shader,ports,groups,push):
+        self.stages.append(self.core.Stage(shader,tuple(self.core.Port(n,a) for n,a in ports),(groups,1,1),push))
+
+    def op(self,op,a,w,c,b,N,I,O,*,flags=0,scale=1.,extra=0):
+        # Distinct initialized dummy ports for unused bindings. The shader
+        # never reads them on those branches, but the core ledger is strict.
+        used={n for n in (a,w,c,b) if n is not None}
+        dummy=iter(n for n in self.dummies if n not in used)
+        a,w,b=(next(dummy) if n is None else n for n in (a,w,b))
+        self.stage("x369_model_ops",[(a,"r"),(w,"r"),(c,"w"),(b,"r")],
+            (N*O+63)//64,struct.pack("<6IfI",op,N,I,O,0,flags,scale,extra))
+
+    def affine(self,a,c,n,m,gelu=False):
+        w=self.linear_bank(n,m);self.buf(c,(self.N,m.out_features))
+        self.op(2,a,w,c,None,self.N,m.in_features,m.out_features,
+            flags=int(m.bias is not None)+2*int(gelu))
+        return c
+
+    def norm(self,a,c,n,m):
+        w=self.norm_bank(n,m);self.buf(c,(self.N,self.D))
+        self.op(1,a,w,c,None,self.N,self.D,self.D,scale=m.eps);return c
+
+    def build(self):
+        m=self.model;B,T,N,D,V,H=self.B,self.T,self.N,self.D,self.V,self.H
+        self.dummies=[self.buf("dummy"+str(i),(1,)) for i in range(3)]
+        self.buf("tokens",(B,T),np.uint32);self.buf("targets",(B,T),np.uint32)
+        self.buf("state0",(N,D));self.buf("state1",(N,D))
+        emb=self.bank("embedding",[m.tok_emb.weight,m.pos_emb],
+            lambda:np.concatenate([cpu_array(m.tok_emb.weight),cpu_array(m.pos_emb)]))
+        self.op(0,"tokens",emb,"state0",None,N,V,D,extra=T)
+        x="state0"
+        for j,b in enumerate(m.blocks):
+            pre="l"+str(j)+"_";moe=b.moe
+            if moe is None:raise ValueError("actual recurrent source required")
+            D0,E,K,W,R,cap=layout(moe)
+            if D0!=D:raise ValueError("layer width")
+            n1=self.norm(x,"norm1",pre+"ln1",b.ln1)
+            qkv=self.affine(n1,"qkv",pre+"qkv",b.attn.qkv)
+            chart=self.bank(pre+"chart",[b.attn.W_leech],lambda b=b:cpu_array(b.attn.W_leech[:24,:24]))
+            self.buf("charted",(N,3*D));self.op(5,qkv,chart,"charted",None,N,3*D,3*D)
+            self.buf("attention",(N,D))
+            self.stage("x369_causal_attention",[("charted","r"),("attention","w")],N*H,struct.pack("<4I",B,T,D,H))
+            a=self.affine("attention","attn_out",pre+"attn_out",b.attn.out)
+            self.buf("residual",(N,D));self.op(3,x,None,"residual",a,N,D,D)
+            n2=self.norm("residual","norm2",pre+"ln2",b.ln2)
+            # All active original recurrent parameters incl C3, orientation,
+            # selected ports and cap. No frozen candidate map replacement.
+            p=self.bank(pre+"ports",list(moe.parameters()),lambda moe=moe:packed_weights(moe))
+            h=self.buf(pre+"history",(B,E,D));obs=self.buf(pre+"obs",(B,T,3*K+2),np.uint32)
+            self.op(6,None,None,h,None,B*E,D,D)
+            self.buf("expert",(N,D))
+            self.stage("x369_live_c3_recurrence",[(n2,"r"),(p,"r"),(h,"rw"),("expert","w"),(obs,"w")],
+                B,struct.pack("<7If",B,T,D,E,K,W,R,cap))
+            self.observations.append((h,obs,K))
+            delta="expert"
+            if b.even_student is not None:
+                e=b.even_student
+                if len(e)!=3 or not isinstance(e[1],nn.GELU) or e[1].approximate!="none":raise ValueError("original even channel")
+                self.buf("even_input",(N,D));self.op(4,n2,None,"even_input",None,N,D,D)
+                a=self.affine("even_input",pre+"even_hidden",pre+"even0",e[0],True)
+                a=self.affine(a,"even_output",pre+"even1",e[2])
+                self.buf("student",(N,D));self.op(3,delta,None,"student",a,N,D,D,scale=b.even_output_scale)
+                delta="student"
+            # kwargs(model) selects the teacher-erased student when guarded.
+            # Unconditional residual is exactly source for ordinary AR.
+            target="state1" if x=="state0" else "state0"
+            self.op(3,"residual",None,target,delta,N,D,D);x=target
+        self.norm(x,"hidden","final_norm_bank",m.final_norm)
+        self.affine("hidden","logits","head_bank",m.head)
+        basis=self.bank("basis",[m.resonance_loss_fn.basis],lambda:cpu_array(F.normalize(m.resonance_loss_fn.basis,dim=-1)))
+        self.buf("stats",(N,2))
+        self.stage("x369_loss_readout",[("logits","r"),("hidden","r"),("targets","r"),(basis,"r"),("stats","w")],
+            N,struct.pack("<3If",N,V,D,m.cfg.lambda_geo))
+        # Read compact loss and route evidence only in production. Complete
+        # hidden/logits/history are a separate admission-only boundary.
+        base=("stats",)+tuple(o for h,o,k in self.observations)
+        self.run_program=self.s.record(self.stages,uploads=("tokens","targets"),downloads=base)
+        self.full_program=self.s.record((),downloads=("hidden","logits")+tuple(h for h,o,k in self.observations))
+        self.init_program=self.s.record((),uploads=tuple(self.dummies))
+        self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies})
+        self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
+
+    def bind(self):
+        for n,(ts,pack) in self.banks.items():
+            sig=tuple(fingerprint(t) for t in ts)
+            if self.signatures.get(n)==sig:continue
+            a=pack();digest=hashlib.sha256(a.tobytes()).hexdigest()
+            if self.weight_hashes.get(n)!=digest:
+                _,q=self.loaders[n].run({n:a})
+                self.revision_uploads+=1;self.revision_bytes+=q["upload_bytes"];self.submissions+=1
+                self.weight_hashes[n]=digest
+            self.signatures[n]=sig
+
+    @torch.no_grad()
+    def run(self,problem,*,full=False):
+        tic=time.perf_counter()
+        x,y,attn,mask,prefix=problem
+        if any(v is not None for v in (attn,mask,prefix)) or x.shape!=(self.B,self.T) or y.shape!=x.shape:
+            raise ValueError("registered ordinary causal source rows")
+        if self.model.training:raise ValueError("eval source only")
+        a=x.detach().cpu().numpy();b=y.detach().cpu().numpy()
+        if np.any(a<0) or np.any(a>=self.V) or np.any(b<0) or np.any(b>=self.V):raise ValueError("source token range")
+        self.bind()
+        out,q=self.run_program.run({"tokens":a.astype(np.uint32),"targets":b.astype(np.uint32)})
+        self.submissions+=1;self.calls+=1
+        stats=out["stats"]
+        if not np.isfinite(stats).all():raise ValueError("nonfinite native objective")
+        for h,o,k in self.observations:
+            v=out[o]
+            if np.any(v[...,3*k+1]):raise ValueError("native route tie or numerical fault")
+        ce,obj=stats.mean(axis=0,dtype=np.float64)
+        result=dict(objective=float(obj),ce=float(ce),targets=self.N,receipt=q)
+        if full:
+            extra,r=self.full_program.run();out.update(extra);self.submissions+=1
+            result["readout"]=out;result["full_receipt"]=r
+        self.wall_seconds+=time.perf_counter()-tic
+        return result
+
+    def objective(self,problem):
+        r=self.run(problem)
+        device=problem[0].device
+        # Existing adaptive_step expects scalar native tensor readouts and
+        # stable objective-component identity; no per-token host callbacks.
+        return (torch.tensor(r["objective"],device=device,dtype=torch.float64),
+            torch.tensor(r["ce"],device=device,dtype=torch.float64),r["targets"],
+            {"owner":"resident_ar_v1"})
+
+    def receipt(self):
+        return dict(calls=self.calls,revision_uploads=self.revision_uploads,revision_bytes=self.revision_bytes,
+            submissions=self.submissions,wall_seconds=self.wall_seconds,allocated_bytes=self.s.allocated,
+            device=self.s.device_info,whole_model_spv=True,intermediate_host_transfers=0,
+            backward_calls=0,weight_revision_owner="exclusive source tensor copy/add",kernel_stages=len(self.stages))
