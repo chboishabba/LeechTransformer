@@ -199,7 +199,7 @@ def main():
     q=s.add_parser("prepare")
     q.add_argument("--spec",type=Path,required=True);q.add_argument("--output",type=Path,required=True)
     q.add_argument("--chunk",type=int,required=True);q.add_argument("--checkpoint-mib",type=int,required=True)
-    q.add_argument("--executor",choices=("source","packed_bmm","masked_linear"),default="packed_bmm")
+    q.add_argument("--executor",choices=("source","packed_bmm","masked_linear","factored_bmm"),default="factored_bmm")
     q.add_argument("--batch",type=int,help="explicit same-batch fresh registration across arms")
     q.add_argument("--min-training-tok-s",type=float,default=100.,
         help="actual first registered training chunk must pay this engineering floor")
