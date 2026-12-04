@@ -47,7 +47,7 @@ def probe_source_future(centered,gamma):
     return future
 
 @torch.no_grad()
-def dust_step(model,linear,ids,*,lr,sigma,k,gamma,antithetic,generator):
+def dust_step(model,linear,ids,*,lr,sigma,k,gamma,antithetic,generator,credit_chunk=None):
     if k<2 or sigma<=0 or lr<=0 or (antithetic and k%2):
         raise ValueError("invalid source activation population")
     captured=[]
@@ -81,13 +81,17 @@ def dust_step(model,linear,ids,*,lr,sigma,k,gamma,antithetic,generator):
             calls+=1
         perturb[0]=None
         losses=torch.stack(noisy,dim=0)
-        centered=losses.mean(dim=0,keepdim=True)-losses
-        future=probe_source_future(centered,gamma)
-        # Valid source output times have next-token labels; final time has none.
-        gradient=(-future.unsqueeze(-1)*probes[:,:,:-1,:]).mean(dim=0)/sigma
-        x_valid=x[:,:-1]
-        dweight=torch.einsum("btd,bth->dh",gradient,x_valid)/(b*(t-1))
-        dbias=gradient.mean(dim=(0,1))
+        credit_receipt=dict(credit_reverse_time_pass=True,producer_still_full_probe=True)
+        if credit_chunk is None:
+            centered=losses.mean(dim=0,keepdim=True)-losses
+            future=probe_source_future(centered,gamma)
+            gradient=(-future.unsqueeze(-1)*probes[:,:,:-1,:]).mean(dim=0)/sigma
+            x_valid=x[:,:-1]
+            dweight=torch.einsum("btd,bth->dh",gradient,x_valid)/(b*(t-1))
+            dbias=gradient.mean(dim=(0,1))
+        else:
+            from scripts.x369_temporal_credit import contract
+            dweight,dbias,credit_receipt=contract(x[:,:-1],probes[:,:,:-1],losses,gamma,sigma,credit_chunk)
         if not bool(torch.isfinite(dweight).all() and torch.isfinite(dbias).all()):
             raise ValueError("nonfinite actual forward-only credit")
         linear.weight.add_(dweight,alpha=-lr)
@@ -96,7 +100,7 @@ def dust_step(model,linear,ids,*,lr,sigma,k,gamma,antithetic,generator):
                 "gradient_norm":float(torch.linalg.vector_norm(dweight)),
                 "forward_calls":calls,"backward_calls":0,
                 "probe_scheme":"antithetic" if antithetic else "independent",
-                "credit_scope":"population_centered_immediate_and_discounted_future"}
+                "credit_scope":"population_centered_immediate_and_discounted_future",**credit_receipt}
     finally:
         hook_in.remove();hook_out.remove()
 
@@ -210,7 +214,7 @@ def run(a):
             else:
                 result=dust_step(model,linear,ids,lr=a.lr,
                     sigma=a.sigma,k=a.probes,gamma=a.gamma,
-                    antithetic=(method=="dust_antithetic"),generator=generator)
+                    antithetic=(method=="dust_antithetic"),generator=generator,credit_chunk=getattr(a,"credit_chunk",None))
             calls+=result["forward_calls"];backs+=result["backward_calls"]
             torch.cuda.synchronize(a.device)
             trace.append({"step":step+1,**result,
@@ -238,7 +242,7 @@ def run(a):
             "layer":a.layer,"steps_per_arm":a.steps,
             "source_fit_rows":len(fit),"source_dev_rows":len(dev),
             "probes":a.probes,"sigma":a.sigma,"gamma":a.gamma,
-            "learning_rate":a.lr,"all_arms_same_initial_checkpoint":True,
+            "learning_rate":a.lr,"credit_chunk":getattr(a,"credit_chunk",None),"all_arms_same_initial_checkpoint":True,
             "all_arms_same_fit_batches":True,"heldout_scored":False,
             "trained_parameter_scope":"even_student_final_linear_weight_and_bias_only",
             "source_dust_kind":"restricted_activation_credit_not_full_attention_or_temporal_dust",
@@ -265,6 +269,7 @@ def main():
     p.add_argument("--probes",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.01)
     p.add_argument("--gamma",type=float,default=0.)
+    p.add_argument("--credit-chunk",type=int,help="explicit causal tiled temporal credit; full probe producer unchanged")
     p.add_argument("--lr",type=float,default=1e-4)
     p.add_argument("--seed",type=int,default=41)
     p.add_argument("--device",default="cuda")
