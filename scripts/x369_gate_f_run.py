@@ -72,6 +72,23 @@ def prepare(a):
     require(math.isfinite(a.min_training_tok_s) and a.min_training_tok_s>0,
         "positive throughput admission floor")
     s["min_training_tok_s"]=a.min_training_tok_s
+    root=a.output.resolve();selection=None
+    if a.select_execution:
+        from scripts.x369_executor_select import select_execution
+        require(not root.exists() and (a.batch is None or a.candidate_batch is None),
+            "fresh execution-selection root and unambiguous batch candidates")
+        batches=a.candidate_batch or ([a.batch] if a.batch is not None else [2,4,8])
+        modes=a.candidate_mode or ["factored_bmm","packed_bmm"]
+        probe_root=root.with_name(root.name+".execution")
+        evidence=select_execution(s,probe_root,batches=batches,modes=modes,chunk=a.chunk,
+            minimum=a.min_training_tok_s,timeout=a.timeout,clock_budget=a.planning_clock,
+            gpu_reserved_cap=a.gpu_reserved_cap_mib*1024**2,prefix=a.prefix,rounds=a.rounds,
+            sigma=a.sigma,eval_rows=a.eval_rows)
+        choice=evidence["selected"]
+        s.update(batch=choice["batch"],recurrent_executor=choice["mode"])
+        selection=dict(path=str(probe_root/"result.json"),sha256=sha(probe_root/"result.json"))
+    else:
+        require(a.candidate_batch is None and a.candidate_mode is None,"candidate search requires explicit --select-execution")
     max_bytes=a.checkpoint_mib*1024**2;reserve=a.reserve_gib*1024**3
     variants=arm_specs(s,a.chunk,a.baseline_steps,a.repair_steps,max_bytes,reserve,
         euclidean=a.euclidean,muon_lr=a.muon_lr,parity_steps=a.parity_steps)
@@ -80,7 +97,7 @@ def prepare(a):
     counts=sum(planned_payload_budget(len(v["spec"]["campaign_milestones"]),1,max_bytes,0)["max_simultaneous_payloads"]+3
                for v in variants.values())
     need=counts*max_bytes+reserve
-    root=a.output.resolve();parent=root
+    parent=root
     while not parent.exists():parent=parent.parent
     require(shutil.disk_usage(parent).free>=need,"combined campaign and parity payload allowance")
     with run_lock(root):
@@ -93,7 +110,8 @@ def prepare(a):
         exclusive_json(root/"gate_f.json",dict(schema="x369.gate-f-run.v1",source_head=s["source_head"],
             common_spec_sha256=sha(a.spec),arms=entries,prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,
             eval_rows=a.eval_rows,timeout=a.timeout,long_tokens=a.long_tokens,
-            payload_allowance_bytes=need,checkpoint_retention_explicit=True,heldout_opened=False))
+            payload_allowance_bytes=need,checkpoint_retention_explicit=True,
+            execution_selection=selection,heldout_opened=False))
     print(json.dumps(dict(output=str(root),variants=list(entries),payload_allowance_bytes=need,
         training_started=False),allow_nan=False))
 
@@ -101,8 +119,19 @@ def load(root):
     m=strict_json((root/"gate_f.json").read_bytes())
     require(m["schema"]=="x369.gate-f-run.v1","Gate F plan")
     source_identity(ROOT,m["source_head"])
+    chosen=None
+    if m.get("execution_selection") is not None:
+        ref=m["execution_selection"];p=Path(ref["path"])
+        require(sha(p)==ref["sha256"],"execution-selection evidence")
+        chosen=strict_json(p.read_bytes())["selected"]
+        require(chosen is not None,"execution selection paid")
     for label,v in m["arms"].items():
-        require(sha(root/f"{label}.json")==v["spec_sha256"],"variant spec identity")
+        sp=root/f"{label}.json"
+        require(sha(sp)==v["spec_sha256"],"variant spec identity")
+        if chosen is not None:
+            s=strict_json(sp.read_bytes())
+            require(s["batch"]==chosen["batch"] and s["recurrent_executor"]==chosen["mode"],
+                "registered execution selection")
     return m
 
 def args_for(root,m,label,v,chunks):
@@ -203,6 +232,12 @@ def main():
     q.add_argument("--batch",type=int,help="explicit same-batch fresh registration across arms")
     q.add_argument("--min-training-tok-s",type=float,default=100.,
         help="actual first registered training chunk must pay this engineering floor")
+    q.add_argument("--select-execution",action="store_true",
+        help="actual native disposable batch/backend admission before preparing sustained variants")
+    q.add_argument("--candidate-batch",action="append",type=int)
+    q.add_argument("--candidate-mode",action="append",choices=("source","packed_bmm","masked_linear","factored_bmm"))
+    q.add_argument("--gpu-reserved-cap-mib",type=int,default=7168)
+    q.add_argument("--planning-clock",type=float,default=70.)
     q.add_argument("--reserve-gib",type=int,default=4);q.add_argument("--baseline-steps",type=int,default=1000)
     q.add_argument("--repair-steps",type=int,default=256);q.add_argument("--euclidean",action="store_true")
     q.add_argument("--muon-lr",type=float);q.add_argument("--parity-steps",type=int,default=2)
