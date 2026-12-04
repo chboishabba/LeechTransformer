@@ -239,7 +239,8 @@ def run(a):
                         require(reg["spec"]==strict_json(sp.read_bytes()) and q["registration_sha256"]==sha(proof/"registration.json")
                             and q["model_before_sha256"]==reg["initial_model_sha256"] and q["result"]["passed"] is True
                             and q["result"]["route_ids_exact"] is True and q["result"]["signs_exact"] is True
-                            and q["result"]["replay_bitwise"] is True,"whole resident actual source admission")
+                            and q["result"]["replay_bitwise"] is True and q["result"]["retained_suffix_bitwise"] is True
+                            and q["result"]["retained_source_guard_bitwise"] is True,"whole resident actual source admission")
                     if not rp.exists():
                         parity(SimpleNamespace(spec=sp,output=out,method=v["arm"].split("_",1)[1],objective="ar",
                             steps=v["parity_steps"],split=v["parity_steps"]//2,prefix=m["prefix"],rounds=m["rounds"],
