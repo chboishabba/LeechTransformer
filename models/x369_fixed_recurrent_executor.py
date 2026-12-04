@@ -99,13 +99,27 @@ def fixed_forward(owner,tokens,history,train_sign,mode):
         raise ValueError("nested or incompatible fixed expert port")
     owner._active_fixed_ports=ports
     try:
+        # Input-only C3 features are independent of the recursively
+        # evolving expert histories. Use original pointwise constructors,
+        # retain native shared score projection and native top-k authority.
+        prepared=None
+        if (owner.route_geometry=="c2_c3_residual" and owner.hyperfabric_residual is None
+                and getattr(owner,"route_probe_action",None) is None):
+            from models.trialectic_wave_prior import rotate3,trialectic_router_invariants
+            phase=rotate3(tokens)
+            prepared=(tokens.abs(),phase,trialectic_router_invariants(phase))
         for t in range(tokens.shape[1]):
             # Preserve original step observer/replay monkeypatch owners.
-            y,history,i,s,w=owner.step(tokens[:,t],history,train_sign)
+            x=tokens[:,t]
+            if prepared is not None:
+                owner._fixed_route_site=(x,*(v[:,t] for v in prepared))
+            y,history,i,s,w=owner.step(x,history,train_sign)
             outputs.append(y);ids.append(i);signs.append(s);weights.append(w)
             if getattr(owner,"_track_fixed_activity",False) and torch.is_grad_enabled():
                 active.append(torch.zeros_like(history[...,0],dtype=torch.bool).scatter(1,i,True))
-    finally:del owner._active_fixed_ports
+    finally:
+        del owner._active_fixed_ports
+        if hasattr(owner,"_fixed_route_site"):del owner._fixed_route_site
     # Only the ordinary full-AR learner consumes this ledger. Its final
     # history is discarded: transitions selected solely at the final
     # token have no objective path in the original source.
@@ -118,6 +132,17 @@ def fixed_forward(owner,tokens,history,train_sign,mode):
 
 def set_mode(model,mode):
     if mode not in MODES:raise ValueError("registered recurrent executor")
+    if mode!="source":
+        # The absent-gradient ledger assumes disjoint original expert
+        # Parameter identities and storage. Refuse aliases, not just names.
+        all_params=list(model.named_parameters(remove_duplicate=False))
+        owned=[(n,p) for n,p in all_params if ".moe.experts." in n or ".moe.transitions." in n]
+        counts={}
+        for _,p in all_params:
+            key=p.untyped_storage().data_ptr()
+            counts[key]=counts.get(key,0)+1
+        if any(counts[p.untyped_storage().data_ptr()]!=1 for _,p in owned):
+            raise ValueError("fixed executor requires independent original expert parameter storage")
     for b in model.blocks:
         if b.moe is None:raise ValueError("actual history-bearing MoE required")
         b.moe._fixed_executor=mode
