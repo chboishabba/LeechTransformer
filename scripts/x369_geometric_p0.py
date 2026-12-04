@@ -353,12 +353,15 @@ def main_run(a):
         result.update(step=step,registration_sha256=file_sha256(mp),release_admitted=False)
         exclusive_json(d/f"{a.action}_{step:06d}_{a.workers}.json",result)
         print(json.dumps(result,allow_nan=False));return
+    registered_probe=a.action=="preflight" and a.preflight_case=="registered_update"
+    if registered_probe:
+        require(step==start==0 and a.method!="process_federated","disposable fresh registered update only")
     parts=None
-    if a.action=="train" and a.method=="federated":
+    if (a.action=="train" or registered_probe) and a.method=="federated":
         from scripts.x369_local_geometric_federation import Partition,owned_step
         parts=[Partition(b.moe,training_groups,"cuda:0") for b in model.blocks]
     model.to("cuda:0")
-    if a.action=="preflight":
+    if a.action=="preflight" and not registered_probe:
         from scripts.x369_attention_preflight import preflight
         ids=torch.as_tensor(tr[:1,:min(9,tr.shape[1])].copy(),device="cuda:0",dtype=torch.long)
         q=preflight(model,ids,a.objective,a.preflight_case,s["seed"],a.rounds,s["learning_rate"],a.sigma,retrieval)
@@ -366,7 +369,7 @@ def main_run(a):
         q.update(step=step,registration_sha256=file_sha256(mp))
         exclusive_json(d/f"preflight_{step:06d}_{a.preflight_case}.json",q)
         print(json.dumps(q,allow_nan=False))
-    elif a.action=="train":
+    elif a.action=="train" or registered_probe:
         if not step:
             # Actual source prefix/suffix equality on fixed first fit window.
             ids=torch.as_tensor(tr[:1].copy(),device="cuda:0",dtype=torch.long)
@@ -483,6 +486,20 @@ def main_run(a):
             trace.append(q);print(json.dumps(q,allow_nan=False),flush=True)
         check_pair_bytes(paired)
         require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
+        if registered_probe:
+            # Identical sampler, objective, dispatch and optimizer as first
+            # production chunk; only publication is suppressed. Process
+            # federation excluded because it owns external transactions.
+            q=dict(case="registered_update",step=step,registration_sha256=file_sha256(mp),
+                objective=a.objective,method=a.method,attention_mode=model.cfg.attention_mode,
+                model_before_sha256=before,disposable_model_after_sha256=model_digest(model),
+                checkpoint_written=False,release_admitted=False,result=dict(
+                    first_chunk_end=end,trace=trace,actual_registered_dispatch=True,
+                    training_step_seconds=sum(v["seconds"] for v in trace),
+                    peak_gpu_bytes=max(v["peak_bytes"] for v in trace),
+                    checkpoint_clock_not_measured=True))
+            exclusive_json(d/f"preflight_{step:06d}_registered_update.json",q)
+            print(json.dumps(q,allow_nan=False));return
         if cont is not None:
             parent=Path(cont["parent_run"]);t=cont["step"]
             require(file_sha256(parent/"registration.json")==cont["registration_sha256"] and
@@ -893,7 +910,7 @@ def main():
     p.add_argument("--fine-archive",type=Path)
     p.add_argument("--kv-archive",type=Path);p.add_argument("--kv-anchor-every",type=int,default=4)
     p.add_argument("--kv-fit",type=Path);p.add_argument("--kv-fit-sha256");p.add_argument("--kv-fit-rows",type=int,default=2)
-    p.add_argument("--preflight-case",choices=("forward","cache","memory","update"),default="forward")
+    p.add_argument("--preflight-case",choices=("forward","cache","memory","update","registered_update"),default="forward")
     p.add_argument("--fibre-tokens",type=int,default=17);p.add_argument("--fibre-block",type=int,default=4)
     p.add_argument("--fibre-max-nodes",type=int,default=64)
     p.add_argument("--fibre-tolerance",type=float,default=.02)
