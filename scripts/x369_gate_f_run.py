@@ -102,7 +102,8 @@ def prepare(a):
             core_root=str(a.spv_core_root.resolve(strict=True)),core_head=a.spv_core_head,
             device_index=a.spv_device_index,allocation_bytes=a.spv_allocation_mib*1024**2,
             combined_budget_bytes=a.gpu_reserved_cap_mib*1024**2,tile_tokens=getattr(a,"spv_tile",16))})
-        require(a.chunk>=2 and a.chunk%2==0,"consumer cut admission must time both head and family visits")
+        require(a.chunk>=4 and a.chunk%4==0 and a.parity_steps>=4 and a.parity_steps%4==0,
+            "consumer cut admission and resume must cover head, final-affine and family visits")
         from models.x369_spv_recurrence import core_module
         core_module(spv["core_root"],spv["core_head"])
     root=a.output.resolve();selection=None
@@ -315,7 +316,7 @@ def main():
     q.add_argument("--planning-clock",type=float,default=70.)
     q.add_argument("--reserve-gib",type=int,default=4);q.add_argument("--baseline-steps",type=int,default=1000)
     q.add_argument("--repair-steps",type=int,default=256);q.add_argument("--euclidean",action="store_true")
-    q.add_argument("--muon-lr",type=float);q.add_argument("--parity-steps",type=int,default=2)
+    q.add_argument("--muon-lr",type=float);q.add_argument("--parity-steps",type=int,default=4)
     q.add_argument("--prefix",type=int,default=32);q.add_argument("--rounds",type=int,default=4)
     q.add_argument("--sigma",type=float,default=.001);q.add_argument("--eval-rows",type=int,default=4)
     q.add_argument("--timeout",type=float,default=90);q.add_argument("--long-tokens",type=int,default=64)
