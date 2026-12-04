@@ -18,7 +18,7 @@ from scripts.x369_source_acceptance import source_identity
 ROOT=Path(__file__).resolve().parents[1]
 
 def arm_specs(base,chunk,baseline_steps,repair_steps,checkpoint_bytes,reserve_bytes,
-              *,euclidean=False,muon_lr=None,parity_steps=2):
+              *,euclidean=False,muon_lr=None,parity_steps=2,resident_forward=None):
     require(type(chunk) is int and chunk>0 and 2<=repair_steps<=baseline_steps
         and repair_steps%chunk==0 and 2<=parity_steps<=32 and parity_steps%2==0,
         "shared checkpoint cadence and parity horizon")
@@ -27,7 +27,7 @@ def arm_specs(base,chunk,baseline_steps,repair_steps,checkpoint_bytes,reserve_by
         "ordinary admitted warm AR source")
     common=copy.deepcopy(base)
     for k in ("checkpoint_retention","campaign_milestones","joint_secant","optimizer_control",
-              "adamw_fibre","sparse_credit","route_metric"):
+              "adamw_fibre","sparse_credit","route_metric","resident_forward"):
         common.pop(k,None)
     shared=[t for t in (64,128,256,512) if t<repair_steps and t%chunk==0]+[repair_steps]
     baseline=sorted(set(shared+[t for t in (512,) if repair_steps<t<baseline_steps and t%chunk==0]+[baseline_steps]))
@@ -43,6 +43,9 @@ def arm_specs(base,chunk,baseline_steps,repair_steps,checkpoint_bytes,reserve_by
     result={}
     for label,arm,steps,milestones,settings in variants:
         spec=copy.deepcopy(common);spec.update(settings)
+        if resident_forward is not None and arm=="ar_adaptive_unified":
+            require(spec.get("recurrent_executor","source")!="source","resident requires fixed executor")
+            spec["resident_forward"]=copy.deepcopy(resident_forward)
         require(set(milestones)<=set(segment_schedule(0,steps,chunk)),"actual milestone boundaries")
         spec.update(steps=steps,chunk_steps=chunk,campaign_milestones=milestones,
             checkpoint_retention=dict(kind="milestone_latest_v1",anchors=milestones,
@@ -92,8 +95,12 @@ def prepare(a):
     s["eval_batch"]=a.eval_batch if a.eval_batch is not None else min(s["batch"],a.eval_rows)
     require(type(s["eval_batch"]) is int and 1<=s["eval_batch"]<=a.eval_rows,"dev batch within shard")
     max_bytes=a.checkpoint_mib*1024**2;reserve=a.reserve_gib*1024**3
+    resident=None
+    if a.resident_forward:
+        require(a.gpu_reserved_cap_mib>0,"resident VRAM budget")
+        resident=dict(kind="hip_graph_v1",reserved_cap_bytes=a.gpu_reserved_cap_mib*1024**2)
     variants=arm_specs(s,a.chunk,a.baseline_steps,a.repair_steps,max_bytes,reserve,
-        euclidean=a.euclidean,muon_lr=a.muon_lr,parity_steps=a.parity_steps)
+        euclidean=a.euclidean,muon_lr=a.muon_lr,parity_steps=a.parity_steps,resident_forward=resident)
     # All parity payloads retained (one uninterrupted and two split files).
     # One active nonanchor and publication allowance per arm; conservative.
     counts=sum(planned_payload_budget(len(v["spec"]["campaign_milestones"]),1,max_bytes,0)["max_simultaneous_payloads"]+3
@@ -164,7 +171,7 @@ def run(a):
         m=load(root)
         source_gate(root,m,"common",("tests.test_x369_gate_f_readiness",
             "tests.test_x369_gate_f","tests.test_x369_campaign_reporting",
-            "tests.test_x369_runtime_metrics","tests.test_x369_fixed_recurrent_executor"))
+            "tests.test_x369_runtime_metrics","tests.test_x369_fixed_recurrent_executor","tests.test_x369_resident_forward"))
         # Actual input audit before any native training. Every arm has
         # the same source assets; audit the baseline only.
         audit_path=root/"input_audit.json"
@@ -235,6 +242,7 @@ def main():
     q.add_argument("--eval-batch",type=int,help="explicit AR dev batch within shard")
     q.add_argument("--min-training-tok-s",type=float,default=100.,
         help="actual first registered training chunk must pay this engineering floor")
+    q.add_argument("--resident-forward",action="store_true",help="opt-in native HIP graph recurrence for forward-only arms")
     q.add_argument("--select-execution",action="store_true",
         help="actual native disposable batch/backend admission before preparing sustained variants")
     q.add_argument("--candidate-batch",action="append",type=int)
