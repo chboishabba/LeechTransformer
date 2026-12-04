@@ -359,14 +359,19 @@ def admit(backend,problem):
         compare("history_"+str(j),hist[j],o[hn])
         compare("mixture_"+str(j),rows[j][4],q[...,2*k:3*k].copy().view(np.float32))
     native_g,credit=backend.head_credit(problem);compare("head_credit",g,native_g)
-    from scripts.x369_spv_learning import source_observe,matches
-    fixed_source,fixed_routes=source_observe(m,problem)
+    from scripts.x369_spv_learning import source_observe,matches,source_cut
+    retained={};fixed_source,fixed_routes=source_observe(m,problem,retained=retained)
     if not matches(fixed_source,fixed_routes,r):raise ValueError("registered factored source guard differs")
     revision=backend.weight_hashes["head_bank"]
     p=m.head.weight;d=int(h.abs().amax((0,1)).argmax());old=p[0,d].clone()
     try:
         p[0,d].add_(.125)
         current,ordered=source_observe(m,problem)
+        cut=source_cut(m,p)
+        reopened,reopened_routes=source_observe(m,problem,retained=retained,start=cut)
+        if (current[2]!=reopened[2] or not all(torch.equal(a,b) for a,b in zip(current[:2],reopened[:2]))
+                or any(not np.array_equal(a,b) or not np.array_equal(c,d) for (a,c),(b,d) in zip(ordered,reopened_routes))):
+            raise ValueError("retained source head guard differs")
         changed=backend.run(problem,full=True)
         if (backend.weight_hashes["head_bank"]==revision or
             not matches(current,ordered,changed) or
@@ -379,7 +384,23 @@ def admit(backend,problem):
         raise ValueError("retained suffix differs from full resident replay")
     if backend.weight_hashes["head_bank"]!=revision or any(o[n].tobytes()!=repeated[n].tobytes() for n in o):
         raise ValueError("resident program replay bytes changed")
+    # Also reopen a genuine interior layer revision (not merely head).
+    j=len(m.blocks)-1;p=m.blocks[j].ln2.bias;old=p[0].clone()
+    try:
+        p[0].add_(.001)
+        current,ordered=source_observe(m,problem)
+        cut=source_cut(m,p)
+        reopened,reopened_routes=source_observe(m,problem,retained=retained,start=cut)
+        if current[2]!=reopened[2] or not all(torch.equal(a,b) for a,b in zip(current[:2],reopened[:2])) or any(
+                not np.array_equal(a,b) or not np.array_equal(c,d) for (a,c),(b,d) in zip(ordered,reopened_routes)):
+            raise ValueError("retained source layer guard differs")
+        inc=backend.run(problem,full=True);complete=backend.run(problem,full=True,force=True)
+        if not matches(current,ordered,inc) or any(inc["readout"][n].tobytes()!=complete["readout"][n].tobytes() for n in inc["readout"]):
+            raise ValueError("retained native layer suffix differs")
+    finally:p[0].copy_(old)
+    restored=backend.run(problem,full=True)["readout"]
+    if any(o[n].tobytes()!=restored[n].tobytes() for n in o):raise ValueError("layer source restoration differs")
     if model_digest(m)!=before:raise ValueError("admission mutated original source")
     return dict(passed=True,source_model_sha256=before,max_abs=errors,route_ids_exact=True,
-        signs_exact=True,replay_bitwise=True,retained_suffix_bitwise=True,registered_source_guard_verified=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
+        signs_exact=True,replay_bitwise=True,retained_suffix_bitwise=True,retained_source_guard_bitwise=True,registered_source_guard_verified=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
         native=backend.receipt(),atol=5e-4,rtol=2e-3)
