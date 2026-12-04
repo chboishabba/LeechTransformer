@@ -1,0 +1,115 @@
+"""Exact actual-learner continuation comparison, not synthetic optimizer parity.
+
+The two probe campaigns start from the same admitted warm source and
+registered learning settings. One executes the horizon in one child,
+the other in two fresh children. Clocks are intentionally not equated.
+"""
+import argparse,copy,json,subprocess,sys
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+
+def exact_tree(a,b):
+    import torch
+    if isinstance(a,torch.Tensor) or isinstance(b,torch.Tensor):
+        if not (isinstance(a,torch.Tensor) and isinstance(b,torch.Tensor)
+                and a.dtype==b.dtype and a.shape==b.shape and a.layout==b.layout):
+            return False
+        return torch.equal(a.detach().cpu().contiguous().reshape(-1).view(torch.uint8),
+                           b.detach().cpu().contiguous().reshape(-1).view(torch.uint8))
+    if type(a) is not type(b):return False
+    if isinstance(a,dict):return a.keys()==b.keys() and all(exact_tree(a[k],b[k]) for k in a)
+    if isinstance(a,(tuple,list)):return len(a)==len(b) and all(exact_tree(x,y) for x,y in zip(a,b))
+    if isinstance(a,float):
+        import struct
+        return struct.pack("!d",a)==struct.pack("!d",b)
+    return a==b
+
+def match_payloads(a,b):
+    keys=("model_state_dict","optimizer_state_dict","rng_state","config","step")
+    out={k:exact_tree(a[k],b[k]) for k in keys}
+    # Trace timing is intentionally not identical; compare actual sampler
+    # and observed token count, with state equality paying update parity.
+    def sampling(p):
+        return [(q["step"],q["row_indices"],q["target_tokens"]) for q in p["trace"]]
+    out["sampler"]=sampling(a)==sampling(b)
+    return out
+
+def run(a):
+    from scripts.x369_corpus_admission import strict_json,require
+    from scripts.gfx803_moe_gpu_gate import file_sha256 as sha
+    from scripts.x369_geometric_p0 import chain
+    from scripts.x369_p0_active import admission
+    from scripts.x369_source_acceptance import source_identity
+    from scripts.run_x369_ordered_campaign import exclusive_json
+    from scripts.x369_p0_learner import run_lock
+    import torch
+    s=strict_json(a.spec.read_bytes())
+    require("continuation" not in s and 1<=a.split<a.steps<=32 and 0<a.timeout<=90
+        and a.steps==2*a.split and a.method not in ("process_federated","federated"),
+        "fresh actual parity probe, two equal split chunks")
+    source_identity(ROOT,s["source_head"])
+    paths=admission(s,a.spec.resolve().parent)
+    root=a.output.resolve()
+    with run_lock(root):
+        root.mkdir(parents=True,exist_ok=True)
+        plan=dict(spec_sha256=sha(a.spec),source_head=s["source_head"],steps=a.steps,
+            split=a.split,method=a.method,objective=a.objective,prefix=a.prefix,
+            rounds=a.rounds,sigma=a.sigma,eval_rows=a.eval_rows,timeout=a.timeout)
+        mp=root/"probe.json"
+        if mp.exists():require(strict_json(mp.read_bytes())==plan,"resume probe changed")
+        else:
+            require(not any(root.iterdir()),"new resume probe directory")
+            exclusive_json(mp,plan)
+        results={}
+        for label,chunk in (("uninterrupted",a.steps),("split",a.split)):
+            spec=copy.deepcopy(s);spec.pop("checkpoint_retention",None)
+            spec.update(steps=a.steps,chunk_steps=chunk)
+            for k,v in paths.items():spec[k]["path"]=str(v)
+            for k in ("paired_training","evaluation_plan"):
+                if k in spec:
+                    path=(a.spec.resolve().parent/spec[k]["path"]).resolve(strict=True)
+                    require(sha(path)==spec[k]["sha256"],"probe auxiliary asset")
+                    spec[k]["path"]=str(path)
+            sp=root/(label+".json");d=root/label
+            if sp.exists():require(strict_json(sp.read_bytes())==spec,"probe variant changed")
+            else:exclusive_json(sp,spec)
+            regp=d/"registration.json"
+            for _ in range(a.steps//chunk):
+                end=chain(d,strict_json(regp.read_bytes()))[0] if regp.exists() else 0
+                if end==a.steps:break
+                cmd=[sys.executable,"-m","scripts.x369_geometric_p0","train",
+                    "--spec",str(sp),"--output",str(d),"--method",a.method,
+                    "--objective",a.objective,"--prefix",str(a.prefix),
+                    "--rounds",str(a.rounds),"--sigma",str(a.sigma),"--eval-rows",str(a.eval_rows)]
+                subprocess.run(cmd,cwd=ROOT,check=True,timeout=a.timeout)
+            reg=strict_json(regp.read_bytes());end,q=chain(d,reg)
+            require(end==a.steps,"probe incomplete")
+            cp=d/f"step_{end:06d}.pt"
+            payload=torch.load(cp,map_location="cpu",weights_only=True)
+            require(payload["registration_sha256"]==sha(regp) and payload["step"]==end
+                    and payload["trace"]==q["trace"],"probe state identity")
+            results[label]=(reg,payload,sha(cp))
+        ar,ap,ah=results["uninterrupted"];br,bp,bh=results["split"]
+        for k in ("source","runtime","objective","method","prefix","rounds","sigma",
+                  "initial_model_sha256","transfer","execution","trainable"):
+            require(ar[k]==br[k],"probe registered mismatch "+k)
+        matches=match_payloads(ap,bp)
+        q=dict(plan=plan,checks=matches,passed=all(matches.values()),native_registered_paths=True,
+            checkpoint_sha256=dict(uninterrupted=ah,split=bh),
+            full_horizon_competence_claimed=False,release_admitted=False)
+        out=root/"result.json"
+        if out.exists():require(strict_json(out.read_bytes())==q,"probe result changed")
+        else:exclusive_json(out,q)
+        print(json.dumps(q,allow_nan=False))
+        require(q["passed"],"actual native resumed state differs")
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    for k in ("spec","output"):p.add_argument("--"+k,type=Path,required=True)
+    p.add_argument("--method",default="adamw");p.add_argument("--objective",default="ar")
+    p.add_argument("--steps",type=int,default=2);p.add_argument("--split",type=int,default=1)
+    p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
+    p.add_argument("--sigma",type=float,default=.001);p.add_argument("--eval-rows",type=int,default=4)
+    p.add_argument("--timeout",type=float,default=90)
+    run(p.parse_args())
+if __name__=="__main__":main()
