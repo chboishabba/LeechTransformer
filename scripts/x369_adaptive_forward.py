@@ -155,7 +155,7 @@ def capture_baseline(model,problem,layer,core=None):
     return base,(boundaries[0] if boundaries else None),(torch.cat(rows) if rows else None)
 
 @torch.no_grad()
-def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_local=False,proposal_rows=None):
+def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_local=False,proposal_rows=None,coupled=False):
     """Earlier router or general parameter family. Recompute complete
     affected suffix for every trial. Full source verifies baseline and
     winning objective; no route-cell or derivative assumption.
@@ -205,7 +205,7 @@ def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_loca
         design=proposal_rows
     old=p.clone();directions,kinds=signed_basis(p,design,coordinate)
     base_value=float(base[0]);best=None;best_tensor=None;best_label=None
-    trials=[];slopes=[];curves=[];accepted=False;replayed=False
+    trials=[];slopes=[];curves=[];accepted=False;replayed=False;coupling=None
     def trial(candidate,label):
         nonlocal best,best_tensor,best_label
         p.copy_(candidate)
@@ -235,6 +235,42 @@ def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_loca
                     u=u/norm
                     for scale in (sigma/2,sigma):
                         trial(old+scale*u,f"contracted:{scale:.17g}")
+        if coupled and len(directions)>1 and all(math.isfinite(v) for v in slopes+curves):
+            from scripts.x369_route_geometry384 import native_spd_solve
+            H=torch.diag(torch.tensor(curves,device=p.device,dtype=torch.float64))
+            for i,u in enumerate(directions):
+                for j in range(i):
+                    w=directions[j]
+                    pp=trial(old+sigma*(u+w),f"mixed{i},{j}++")
+                    pm=trial(old+sigma*(u-w),f"mixed{i},{j}+-")
+                    mp=trial(old+sigma*(-u+w),f"mixed{i},{j}-+")
+                    mm=trial(old-sigma*(u+w),f"mixed{i},{j}--")
+                    H[i,j]=H[j,i]=(pp-pm-mp+mm)/(4*sigma*sigma)
+            coupling=dict(attempted=True,accepted_solve=False,mixed_pairs=len(directions)*(len(directions)-1)//2)
+            if bool(torch.isfinite(H).all()):
+                # Gershgorin lower bound -> strictly positive metric.
+                diagonal=H.diagonal()
+                lower=float((diagonal-(H.abs().sum(1)-diagonal.abs())).min())
+                floor=max(1e-6,1e-4*float(H.abs().max()))
+                shift=max(0.,floor-lower)
+                H=H+shift*torch.eye(len(directions),device=p.device,dtype=H.dtype)
+                g=torch.tensor(slopes,device=p.device,dtype=H.dtype)
+                if bool(torch.isfinite(H).all()) and float(g.norm())>0:
+                    try:
+                        c,backend=native_spd_solve(H,-g)
+                        error=float((H@c+g).norm()/g.norm())
+                        coupling.update(shift=shift,backend=backend,residual_relative=error if math.isfinite(error) else None)
+                        if math.isfinite(error) and error<=1e-6 and float(g@c)<0:
+                            u=sum((v.to(p.dtype)*b for v,b in zip(c,directions)),torch.zeros_like(p))
+                            norm=float(u.norm())
+                            if math.isfinite(norm) and norm>0:
+                                coupling["accepted_solve"]=True
+                                u=u/norm
+                                for scale in (sigma/2,sigma):
+                                    trial(old+scale*u,f"coupled:{scale:.17g}")
+                    except (ValueError,RuntimeError,NotImplementedError) as exc:
+                        if "out of memory" in str(exc).lower():raise
+                        coupling["solve_error"]=str(exc)[:160]
         if best_tensor is not None:
             p.copy_(best_tensor);actual=full();replayed=True
             accepted=actual[2:]==best[2:] and all(torch.equal(a,b) for a,b in zip(actual[:2],best[:2])) and float(actual[0])<base_value
@@ -249,6 +285,7 @@ def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_loca
         secant_slopes=[v if math.isfinite(v) else None for v in slopes],
         secant_curvatures=[v if math.isfinite(v) else None for v in curves],
         trials=trials,accepted=accepted,accepted_label=best_label if accepted else None,
+        coupled_secant=coupling,
         parameter_delta_norm=float((p-old).norm()),full_source_replay=replayed,
         trial_source_calls=sum(t["changed"] for t in trials),route_cell_fixed=False,
         baseline_source_calls=1,baseline_prefix_recomputations=0,baseline_suffix_recomputations=0,
