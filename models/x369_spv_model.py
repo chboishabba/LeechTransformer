@@ -198,7 +198,10 @@ class ResidentAR:
             v=out[o]
             if np.any(v[...,3*k+1]):raise ValueError("native route tie or numerical fault")
         ce,obj=stats.mean(axis=0,dtype=np.float64)
-        result=dict(objective=float(obj),ce=float(ce),targets=self.N,receipt=q)
+        result=dict(objective=float(obj),ce=float(ce),targets=self.N,receipt=q,
+            routes=[(out[o][...,:k].copy(),out[o][...,k:2*k].copy().view(np.float32))
+                for h,o,k in self.observations])
+        self.last=result
         if full:
             extra,r=self.full_program.run();out.update(extra);self.submissions+=1
             result["readout"]=out;result["full_receipt"]=r
@@ -206,7 +209,7 @@ class ResidentAR:
         return result
 
     def head_credit(self,problem):
-        self.run(problem)
+        r=self.run(problem)
         a,q=self.credit_program.run();self.submissions+=1
         g=a["head_credit"]
         if not np.isfinite(g).all():raise ValueError("finite native head credit")
