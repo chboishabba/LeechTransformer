@@ -77,6 +77,60 @@ class WholeSPV(unittest.TestCase):
         self.assertTrue(all(a.bank_phase[f"l{j}_ports"]==a.bank_phase[f"l{j}_ln1"] for j in range(len(m.blocks))))
         self.assertEqual(len(a.observations),len(m.blocks))
 
+    def test_actual_local_source_consumer(self):
+        from scripts.x369_spv_learning import source_observe,source_final_even,relative_credit
+        from scripts.x369_geometric_learning import task,route_reweight,final_route_credit
+        m=fixture().eval()
+        for b in m.blocks:b.moe._fixed_executor="factored_bmm"
+        pr=task(torch.tensor([[1,2,3,4],[3,4,5,6]]),"ar",2,41,3)
+        ctx={"want_final_affine":True,"want_final_route":True}
+        with torch.no_grad():
+            source,routes=source_observe(m,pr,retained=ctx)
+            p=m.blocks[-1].even_student[-1].weight
+            before=p.clone()
+            try:
+                p[0,0].add_(.001)
+                local,lr=source_final_even(m,pr,ctx,p)
+                actual,ar=source_observe(m,pr)
+                self.assertEqual(local[2],actual[2])
+                for x,y in zip(local[:2],actual[:2]):self.assertTrue(torch.equal(x,y))
+                for (a,b),(c,d) in zip(lr,ar):
+                    np.testing.assert_array_equal(a,c);np.testing.assert_array_equal(b,d)
+            finally:p.copy_(before)
+            route=route_reweight(m,pr,ctx["route_context"])
+            for x,y in zip(source[:2],route[2:4]):self.assertTrue(torch.equal(x,y))
+            old=final_route_credit(m,pr,ctx["route_context"][0],include_resonance=True)[0,m.cfg.d_model:]
+            g,D,w=relative_credit(m,pr,ctx["route_context"][0])
+            torch.testing.assert_close(g,old,atol=1e-6,rtol=1e-4)
+            self.assertEqual(D.shape,(6,m.cfg.d_model));self.assertEqual(w.shape,(6,))
+
+    def test_v2_local_cut_plan(self):
+        m=fixture().eval()
+        a=ResidentAR.__new__(ResidentAR)
+        a.model=m;a.B=2;a.T=3;a.N=6;a.D=m.cfg.d_model;a.V=m.cfg.vocab_size;a.H=m.cfg.n_heads
+        a.kind="resident_ar_consumer_cut_v2";a.tile_tokens=2;a.port_mode="parallel2"
+        a.s=FakeStream();a.core=SimpleNamespace(
+            Port=lambda n,v:SimpleNamespace(name=n,access=v),
+            Stage=lambda shader,ports,groups,push:SimpleNamespace(shader=shader,ports=ports,groups=groups,push=push))
+        a.banks={};a.stages=[];a.observations=[];a.signatures={};a.weight_hashes={}
+        a.cuts=[];a.bank_phase={};a.bank_layouts={};a.bank_bytes={}
+        a.revision_uploads=a.revision_bytes=a.submissions=0
+        def pack(t):return t.detach().float().contiguous().numpy().reshape(-1)
+        def packing(moe):return tuple((p,False) for p in moe.parameters())
+        def payload(moe):return np.concatenate([pack(p) for p,_ in packing(moe)])
+        with patch("models.x369_spv_model.cpu_array",pack),patch("models.x369_spv_model.packed_weights",payload),patch("models.x369_spv_model.packed_layout",packing):
+            a.build();a.bind()
+        a.input_program.run({"tokens":np.zeros((2,3),dtype=np.uint32),"targets":np.zeros((2,3),dtype=np.uint32)})
+        for prog in a.segments:prog.run()
+        self.assertTrue(a.route_program.required<=a.s.initialized)
+        for j in range(len(m.blocks)):
+            self.assertLess(a.bank_phase[f"l{j}_ports"],a.bank_phase[f"l{j}_even0"])
+            self.assertLess(a.bank_phase[f"l{j}_even0"],a.bank_phase[f"l{j}_even1"])
+            self.assertIn(f"l{j}_expert",a.s.initialized)
+        self.assertIn("final_route_history",a.s.initialized)
+        self.assertEqual(sum(stage.shader=="x369_live_c3_parallel2" for stage in a.stages),2*len(m.blocks))
+        self.assertTrue(all(p.required<=a.s.initialized for p in a.segments[a.route_finish:]))
+
     def test_literal_coordinate_owner_and_tied_transpose(self):
         import hashlib
         p=torch.nn.Parameter(torch.arange(15,dtype=torch.float32).reshape(3,5))
