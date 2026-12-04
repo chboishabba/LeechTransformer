@@ -45,6 +45,36 @@ def plan(sizes,steps,chunk,free,reserve=4*1024**3,margin=1.25):
         observed_size_chain_work=chain_work(sizes,count),
         planning_size_chain_work=chain_work(per_arm,count))
 
+def cadence_options(sizes,steps,chunks,free,observations,*,reserve=4*1024**3,margin=1.25,clock_budget=70.):
+    """Planning estimates only, not an execution or timeout certificate.
+    The rate is measured from a full-chain audit (includes receipt parse).
+    Extrapolation assumes fixed checkpoint size and linear per-checkpoint
+    audit cost; cumulative trace growth, loads, GPU startup and source
+    admission can violate that assumption. Preserve all historical bytes.
+    """
+    require(len(sizes)==len(observations) and bool(chunks)
+        and all(type(c) is int and 1<=c<=steps for c in chunks)
+        and math.isfinite(clock_budget) and 0<clock_budget<=90,"cadence options")
+    rows=[]
+    for c in sorted(set(chunks)):
+        q=plan(sizes,steps,c,free,reserve,margin)
+        n=q["checkpoints_per_arm"];est=[]
+        for o in observations:
+            # Missing observations cannot silently become zero.
+            keys=("max_step_seconds","audit_seconds_per_checkpoint","max_publish_seconds")
+            if not all(type(o.get(k)) in (int,float) and math.isfinite(o[k]) and o[k]>=0 for k in keys):
+                est.append(None);continue
+            # Worst nominal combination is conservative for shorter final
+            # chunks, but NOT a bound on future costs or throughput.
+            est.append(margin*(c*o["max_step_seconds"]+(n-1)*o["audit_seconds_per_checkpoint"]+o["max_publish_seconds"]))
+        rows.append(dict(chunk_steps=c,checkpoints_per_arm=n,planned_checkpoint_bytes=q["planned_checkpoint_bytes"],
+            estimated_disk_fits=q["estimated_fits"],nominal_last_child_seconds=est,
+            partial_clock_estimate_fits=None if any(x is None for x in est) else all(x<=clock_budget for x in est),
+            timeout_fit_certified=False))
+    return dict(options=rows,clock_budget_seconds=clock_budget,observed_costs=observations,
+        scope="partial extrapolation: excludes startup/load/admission and future cumulative-trace growth",
+        automatic_cadence_selection=False)
+
 def codec_probe(path,expected,base=None,base_expected=None,chunk=1024*1024):
     """Read-only bounded byte codec measurement. No .pt mutation or new
     storage authority. Independent zlib frames (+8 byte frame length)
@@ -91,14 +121,24 @@ def main():
     p.add_argument("--steps",type=int,default=1000);p.add_argument("--chunk-steps",type=int,default=2)
     p.add_argument("--reserve-gib",type=int,default=4);p.add_argument("--margin",type=float,default=1.25)
     p.add_argument("--probe-codec",action="store_true",help="read-only actual parent byte roundtrip and compression estimate")
-    a=p.parse_args();sizes=[];parents=[]
+    p.add_argument("--candidate-chunk",action="append",type=int,help="read-only cadence alternatives")
+    p.add_argument("--planning-clock",type=float,default=70.)
+    a=p.parse_args();sizes=[];parents=[];observations=[]
     for root in a.parent_run:
         root=root.resolve(strict=True)
         with run_lock(root):
-            r=strict_json((root/"registration.json").read_bytes());end,q=chain(root,r)
+            r=strict_json((root/"registration.json").read_bytes());audit={};end,q=chain(root,r,metrics=audit)
             require(q is not None and end==r["schedule"][-1],"completed parent chain")
             cp=root/f"step_{end:06d}.pt"
             sizes.append(cp.stat().st_size);parents.append(dict(run=str(root),step=end,checkpoint_sha256=q["checkpoint_sha256"]))
+            trace=q["trace"][r.get("continuation",{}).get("step",0):]
+            published=[strict_json((root/f"receipt_{t:06d}.json").read_bytes()).get("checkpoint_metrics") for t in r["schedule"]]
+            pub=[v["write_and_serialize_seconds"]+v["reopen_verify_seconds"] for v in published
+                if v is not None and all(k in v for k in ("write_and_serialize_seconds","reopen_verify_seconds"))]
+            observations.append(dict(max_step_seconds=max((v["seconds"] for v in trace),default=None),
+                audit_seconds_per_checkpoint=audit["full_chain_seconds"]/audit["checkpoint_hash_visits"] if audit["checkpoint_hash_visits"] else None,
+                max_publish_seconds=max(pub) if len(pub)==len(published) and pub else None))
+            parents[-1]["observed_full_chain"]=audit
             if a.probe_codec:
                 previous=r["schedule"][-2] if len(r["schedule"])>1 else None
                 base=None if previous is None else root/f"step_{previous:06d}.pt"
@@ -112,6 +152,9 @@ def main():
     result=plan(sizes,a.steps,a.chunk_steps,shutil.disk_usage(d).free,a.reserve_gib*1024**3,a.margin)
     result.update(schema="x369.gate-f-disk-plan.v1",parents=parents,destination=str(a.destination.resolve()),
         filesystem_probe=str(d),scope="estimated new checkpoint bytes; no changes to existing runs")
+    if a.candidate_chunk:
+        result["cadence"]=cadence_options(sizes,a.steps,a.candidate_chunk,result["free_bytes"],observations,
+            reserve=result["reserve_bytes"],margin=a.margin,clock_budget=a.planning_clock)
     print(json.dumps(result,indent=2,allow_nan=False))
     if not result["estimated_fits"]:raise SystemExit(2)
 if __name__=="__main__":main()
