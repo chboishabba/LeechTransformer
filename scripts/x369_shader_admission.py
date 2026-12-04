@@ -7,7 +7,8 @@ import hashlib,json,subprocess,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def validate():
-    paths=sorted((ROOT/"spv"/"comp").glob("*.comp"))
+    tracked=subprocess.check_output(["git","-C",str(ROOT),"ls-files","-z","--","spv/comp/*.comp"],timeout=10).decode().split("\x00")
+    paths=sorted(ROOT/n for n in tracked if n and Path(n).parent==Path("spv/comp"))
     if not paths:raise ValueError("missing LILA shader sources")
     versions={tool:subprocess.check_output([tool,"--version"],text=True,timeout=10).strip()
         for tool in ("glslc","spirv-val")}
