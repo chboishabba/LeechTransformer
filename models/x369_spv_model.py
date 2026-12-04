@@ -112,7 +112,9 @@ class ResidentAR:
         self.buf("state0",(N,D));self.buf("state1",(N,D))
         emb=self.bank("embedding",[m.tok_emb.weight,m.pos_emb],
             lambda:np.concatenate([cpu_array(m.tok_emb.weight),cpu_array(m.pos_emb)]))
-        self.op(0,"tokens",emb,"state0",None,N,V,D,extra=T)
+        g=(N*D+63)//64;gx=min(g,int(self.s.limits.maxComputeWorkGroupCount[0]))
+        self.stage("x369_embedding",[("tokens","r"),(emb,"r"),("state0","w")],
+            (gx,(g+gx-1)//gx,1),struct.pack("<4I",N,D,V,T))
         x="state0"
         for j,b in enumerate(m.blocks):
             pre="l"+str(j)+"_";moe=b.moe
