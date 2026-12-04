@@ -63,6 +63,9 @@ def run(a):
         results={}
         for label,chunk in (("uninterrupted",a.steps),("split",a.split)):
             spec=copy.deepcopy(s);spec.pop("checkpoint_retention",None)
+            # Timing is not a state equivalence obligation; actual registered
+            # update and production chunks enforce the original floor.
+            spec.pop("min_training_tok_s",None)
             spec.update(steps=a.steps,chunk_steps=chunk)
             for k,v in paths.items():spec[k]["path"]=str(v)
             for k in ("paired_training","evaluation_plan"):
