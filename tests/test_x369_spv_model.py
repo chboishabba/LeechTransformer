@@ -52,7 +52,7 @@ class WholeSPV(unittest.TestCase):
             Port=lambda n,v:SimpleNamespace(name=n,access=v),
             Stage=lambda shader,ports,groups,push:SimpleNamespace(shader=shader,ports=ports,groups=groups,push=push))
         a.banks={};a.stages=[];a.observations=[];a.signatures={};a.weight_hashes={}
-        a.cuts=[];a.bank_phase={};a.tile_tokens=None
+        a.cuts=[];a.bank_phase={};a.tile_tokens=None;a.bank_layouts={};a.bank_bytes={}
         a.revision_uploads=a.revision_bytes=a.submissions=0
         # Only the planner is under test; no CPU model substitution for
         # shader execution. Recurrent ABI pack has separate native parity.
