@@ -181,7 +181,7 @@ class RadixFibreTree:
     def _full(self,past,x):
         if past is None:return x
         return torch.cat([z for r in past.roots for z in _radix_leaves(r)]+[x],1)
-    def _query(self,module,x,past,projection):
+    def _query(self,module,x,past,projection,*,credit_mass=None):
         n=0 if past is None else past.length
         self.queries+=1;self.original_sites+=n+1
         p=pull_query(module,x)
@@ -191,52 +191,61 @@ class RadixFibreTree:
         self.candidate_sites+=1
         if past is None:
             self.accepted_sites+=1
+            if credit_mass is not None:return [0],0.,False
             return read_values(module,current.softmax(-1),x)
         dtype=_radix_dtype(p);qnorm=_radix_norm(p)
         magnitude=torch.maximum(_radix_norm(x).amax(),past.max_norm)*projection
-        frontier=[];used=0
+        frontier=[];used=0;indices=[n]
         def fallback(cap=False):
             self.fallbacks+=1;self.fallback_sites+=n+1
             self.cap_hits+=int(cap)
+            if credit_mass is not None:return list(range(n+1)),0.,True
             X=self._full(past,x)
             return read_values(module,score(X).softmax(-1),X)
-        def offer(node):
+        def offer(node,start):
             nonlocal used
             upper=score(node.mean).to(dtype)+qnorm.unsqueeze(-1)*node.radius[:,None,None,:]*module.scale+math.log(node.count)
             priority=float(upper.amax());self.sync_reads+=1
             self.bound_nodes+=1;used+=1
             if not math.isfinite(priority):return False
-            frontier.append((node,upper,priority))
+            frontier.append((node,upper,priority,start))
             self.max_frontier=max(self.max_frontier,len(frontier))
             return True
         # A root scan is explicitly charged. No per-site index or sort.
         if len(past.roots)>self.max_nodes:return fallback(True)
+        start=0
         for root in past.roots:
-            if not offer(root):return fallback()
+            if not offer(root,start):return fallback()
+            start+=root.count
         while True:
             if not frontier:
-                envelope=0.
+                envelope=0.;mass=0.
             else:
                 logA=torch.logsumexp(torch.cat(scores,-1).to(dtype),-1,keepdim=True)
                 logU=torch.logsumexp(torch.stack([e[1] for e in frontier],0),0)
                 eps=torch.sigmoid(logU-logA)
                 envelope=float((2*magnitude*eps).amax());self.sync_reads+=1
-            if math.isfinite(envelope) and envelope<=self.tolerance:
-                X=torch.cat(sites,1);a=torch.cat(scores,-1).softmax(-1)
+                mass=float(eps.amax()) if credit_mass is not None else 0.
+                self.sync_reads+=int(credit_mass is not None)
+            if math.isfinite(envelope) and envelope<=self.tolerance and (credit_mass is None or mass<=credit_mass):
                 self.accepted_sites+=len(sites)
                 self.max_accepted_envelope=max(self.max_accepted_envelope,envelope)
+                if credit_mass is not None:return indices,mass,False
+                X=torch.cat(sites,1);a=torch.cat(scores,-1).softmax(-1)
                 return read_values(module,a,X)
             if not math.isfinite(envelope):return fallback()
             # Priorities were computed only on visited cylinder summaries.
             # Ties preserve insertion order, not an unrecorded random choice.
             j=max(range(len(frontier)),key=lambda i:frontier[i][2])
-            node,_,_=frontier.pop(j)
+            node,_,_,start=frontier.pop(j)
             if node.children:
                 if used+len(node.children)>self.max_nodes:return fallback(True)
                 for child in node.children:
-                    if not offer(child):return fallback()
+                    if not offer(child,start):return fallback()
+                    start+=child.count
             else:
                 sites.append(node.mean);scores.append(score(node.mean))
+                indices.append(start)
                 self.candidate_sites+=1
     def forward(self,module,x,past,mask):
         if module.training or torch.is_grad_enabled():raise ValueError("frozen radix inference only")
