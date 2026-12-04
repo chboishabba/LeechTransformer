@@ -75,6 +75,15 @@ def prepare(a):
     require(math.isfinite(a.min_training_tok_s) and a.min_training_tok_s>0,
         "positive throughput admission floor")
     s["min_training_tok_s"]=a.min_training_tok_s
+    resident=None
+    if a.resident_forward:
+        require(a.gpu_reserved_cap_mib>0,"resident VRAM budget")
+        resident=dict(kind="hip_graph_v1",reserved_cap_bytes=a.gpu_reserved_cap_mib*1024**2)
+        if a.resident_tile is not None:
+            require(type(a.resident_tile) is int and a.resident_tile>0,"positive resident tile")
+            resident["tile_tokens"]=a.resident_tile
+    else:require(a.resident_tile is None,"resident tile requires --resident-forward")
+    s.pop("resident_forward",None)
     root=a.output.resolve();selection=None
     if a.select_execution:
         from scripts.x369_executor_select import select_execution
@@ -86,7 +95,7 @@ def prepare(a):
         evidence=select_execution(s,probe_root,batches=batches,modes=modes,chunk=a.chunk,
             minimum=a.min_training_tok_s,timeout=a.timeout,clock_budget=a.planning_clock,
             gpu_reserved_cap=a.gpu_reserved_cap_mib*1024**2,prefix=a.prefix,rounds=a.rounds,
-            sigma=a.sigma,eval_rows=a.eval_rows)
+            sigma=a.sigma,eval_rows=a.eval_rows,resident_forward=resident)
         choice=evidence["selected"]
         s.update(batch=choice["batch"],recurrent_executor=choice["mode"])
         selection=dict(path=str(probe_root/"result.json"),sha256=sha(probe_root/"result.json"))
@@ -95,14 +104,6 @@ def prepare(a):
     s["eval_batch"]=a.eval_batch if a.eval_batch is not None else min(s["batch"],a.eval_rows)
     require(type(s["eval_batch"]) is int and 1<=s["eval_batch"]<=a.eval_rows,"dev batch within shard")
     max_bytes=a.checkpoint_mib*1024**2;reserve=a.reserve_gib*1024**3
-    resident=None
-    if a.resident_forward:
-        require(a.gpu_reserved_cap_mib>0,"resident VRAM budget")
-        resident=dict(kind="hip_graph_v1",reserved_cap_bytes=a.gpu_reserved_cap_mib*1024**2)
-        if a.resident_tile is not None:
-            require(type(a.resident_tile) is int and a.resident_tile>0,"positive resident tile")
-            resident["tile_tokens"]=a.resident_tile
-    else:require(a.resident_tile is None,"resident tile requires --resident-forward")
     variants=arm_specs(s,a.chunk,a.baseline_steps,a.repair_steps,max_bytes,reserve,
         euclidean=a.euclidean,muon_lr=a.muon_lr,parity_steps=a.parity_steps,resident_forward=resident)
     # All parity payloads retained (one uninterrupted and two split files).
@@ -189,6 +190,8 @@ def run(a):
         # experimental arm cannot block the primary competency trajectory.
         import subprocess
         failures=[];failed=set();completed=set();progress={}
+        independent_forward=any(strict_json((root/f"{label}.json").read_bytes()).get("resident_forward") is not None
+            for label in m["arms"])
         while True:
             for label,v in m["arms"].items():
                 if label in failed or label in completed:continue
@@ -213,7 +216,7 @@ def run(a):
                 except (ValueError,RuntimeError,subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
                     failure=dict(status="arm_unpaid",arm=label,error_type=type(exc).__name__,error=str(exc)[:2000])
                     print(json.dumps(failure,allow_nan=False),flush=True)
-                    if label=="adamw":raise
+                    if label=="adamw" and not independent_forward:raise
                     failures.append(failure);failed.add(label)
 
             print(json.dumps(dict(status="gate_f_round",progress=progress,
