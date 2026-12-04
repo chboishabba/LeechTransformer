@@ -18,7 +18,7 @@ def policy(spec):
     p=spec.get("spv_forward")
     if p is None:return None
     if (not isinstance(p,dict) or set(p)!={"kind","core_root","core_head","device_index","allocation_bytes","combined_budget_bytes"}
-        or p["kind"]!="resident_ar_v1" or not isinstance(p["core_root"],str)
+        or p["kind"] not in ("resident_ar_v1","resident_ar_consumer_cut_v2") or not isinstance(p["core_root"],str)
         or not Path(p["core_root"]).is_absolute() or not isinstance(p["core_head"],str)
         or len(p["core_head"])!=40 or type(p["device_index"]) is not int or p["device_index"]<0
         or type(p["allocation_bytes"]) is not int or p["allocation_bytes"]<=0
@@ -44,6 +44,7 @@ class ResidentAR:
                 or not 1<=T<=min(model.cfg.block_size,512) or B<1):
             raise ValueError("ordinary original KV AR source domain")
         self.model=model;self.B=B;self.T=T;self.N=B*T
+        self.kind=p["kind"];self.pending_cut=None;self.head_updates={};self.native_head_updates=0
         self.D=model.cfg.d_model;self.V=model.cfg.vocab_size;self.H=model.cfg.n_heads
         if self.D%24 or self.D//self.H%24:raise ValueError("source Leech head chart")
         self.core=core_module(p["core_root"],p["core_head"])
@@ -219,6 +220,7 @@ class ResidentAR:
             ((V+7)//8,(D+7)//8,1),struct.pack("<4If",D,V,N,4,1./N))
         self.residual_program=self.s.record((residual,))
         self.credit_program=self.s.record((credit,),downloads=("head_credit",))
+        self.resident_credit_program=self.s.record((credit,))
         self.init_program=self.s.record((),uploads=tuple(self.dummies))
         self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies});self.submissions+=1
         self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
@@ -260,6 +262,8 @@ class ResidentAR:
         key=(a.tobytes(),b.tobytes());fresh=key!=self.input_key
         was_valid=self.valid;self.valid=False
         earliest=self.bind();self.check_budget()
+        if self.pending_cut is not None:
+            earliest=min(earliest,self.pending_cut);self.pending_cut=None
         if force or fresh or not was_valid:earliest=0
         self.calls+=1
         receipts=[]
@@ -329,6 +333,58 @@ class ResidentAR:
         self.wall_seconds+=time.perf_counter()-tic;self.check_budget()
         return out,q
 
+    @torch.no_grad()
+    def head_propose(self,problem,lr):
+        """Produce candidate bytes on device, then mirror once to source.
+        Tied aliases are updated together. Original source guard still
+        decides whether to commit; rollback invalidates the candidate.
+        """
+        if self.kind!="resident_ar_consumer_cut_v2" or not self.valid:
+            raise ValueError("admitted resident consumer-cut baseline")
+        m=self.model;p=m.head.weight;emb=m.tok_emb.weight
+        if m.head.bias is not None or not math.isfinite(lr) or lr<=0:
+            raise ValueError("bias-free actual head update")
+        if not all(self.signatures.get(n)==tuple(fingerprint(t) for t in ts) for n,(ts,_) in self.banks.items()):
+            raise ValueError("head proposal source revision differs")
+        tied=p.untyped_storage().data_ptr()==emb.untyped_storage().data_ptr()
+        if tied and (p is not emb):
+            raise ValueError("nonidentical head/embedding alias requires original proposal")
+        owners={n for n,(ts,_) in self.banks.items() if any(
+            t.untyped_storage().data_ptr()==p.untyped_storage().data_ptr() for t in ts)}
+        expected={"head_bank","embedding"} if tied else {"head_bank"}
+        if owners!=expected:raise ValueError("unadmitted head alias")
+        key=(float(lr),tied)
+        if key not in self.head_updates:
+            D,V=self.D,self.V;g=(D*V+63)//64;gx=min(g,int(self.s.limits.maxComputeWorkGroupCount[0]))
+            update=self.core.Stage("x369_head_update",tuple(self.core.Port(n,a) for n,a in
+                (("head_credit","r"),("head_bank","rw"),("embedding" if tied else self.dummies[0],"rw"))),
+                (gx,(g+gx-1)//gx,1),struct.pack("<3If",D,V,int(tied),lr))
+            self.head_updates[key]=self.s.record((update,),downloads=("head_bank",))
+        tic=time.perf_counter()
+        _,a=self.residual_program.run();_,b=self.resident_credit_program.run()
+        # Once the update is dispatched, device/source correspondence is
+        # provisional until the exact returned bytes are mirrored.
+        for n in expected:self.signatures.pop(n,None)
+        self.pending_cut=min(self.bank_phase[n] for n in expected)
+        out,c=self.head_updates[key].run()
+        self.submissions+=3
+        self.max_submit_seconds=max(self.max_submit_seconds,*(q["submit_to_fence_seconds"] for q in (a,b,c)))
+        if any(q["submit_to_fence_seconds"]>.5 for q in (a,b,c)):
+            raise ValueError("resident head proposal exceeded submission budget")
+        flat=out["head_bank"]
+        if not np.isfinite(flat).all():raise ValueError("finite resident head candidate")
+        p.copy_(torch.from_numpy(flat.reshape(self.D,self.V).T.copy()).to(p.device))
+        # Bank bytes are the shader-produced candidate, not a new upload.
+        self.weight_hashes["head_bank"]=hashlib.sha256(flat.tobytes()).hexdigest()
+        if tied:
+            packed=np.concatenate([flat.reshape(self.D,self.V).T.copy().reshape(-1),cpu_array(m.pos_emb)])
+            self.weight_hashes["embedding"]=hashlib.sha256(packed.tobytes()).hexdigest()
+        for n in expected:self.signatures[n]=tuple(fingerprint(t) for t in self.banks[n][0])
+        self.native_head_updates+=1;self.wall_seconds+=time.perf_counter()-tic
+        self.check_budget()
+        return dict(native_candidate=True,tied_embedding=tied,head_candidate_readback_bytes=c["download_bytes"],
+            proposal_upload_bytes=0,receipts=[a,b,c])
+
     def objective(self,problem):
         r=self.run(problem)
         device=problem[0].device
@@ -336,13 +392,13 @@ class ResidentAR:
         # stable objective-component identity; no per-token host callbacks.
         return (torch.tensor(r["objective"],device=device,dtype=torch.float64),
             torch.tensor(r["ce"],device=device,dtype=torch.float64),r["targets"],
-            {"owner":"resident_ar_v1"})
+            {"owner":self.kind})
 
     def receipt(self):
         return dict(calls=self.calls,revision_uploads=self.revision_uploads,revision_bytes=self.revision_bytes,
             submissions=self.submissions,wall_seconds=self.wall_seconds,allocated_bytes=self.s.allocated,
             executed_segments=self.executed_segments,reused_segments=self.reused_segments,
-            cache_hits=self.cache_hits,max_submit_seconds=self.max_submit_seconds,
+            cache_hits=self.cache_hits,max_submit_seconds=self.max_submit_seconds,native_head_updates=self.native_head_updates,
             device=self.s.device_info,combined_peak_bytes=self.combined_peak,
             combined_budget_bytes=self.combined_budget,whole_model_spv=True,intermediate_host_transfers=0,
             backward_calls=0,weight_revision_owner="exclusive source tensor copy/add",kernel_stages=len(self.stages))
