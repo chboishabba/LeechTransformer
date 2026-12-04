@@ -100,7 +100,8 @@ def prepare(a):
             "pinned SPIR-V source, explicit batch and budget; no unrelated HIP/AdamW selection")
         spv=policy({"spv_forward":dict(kind="resident_ar_v1",
             core_root=str(a.spv_core_root.resolve(strict=True)),core_head=a.spv_core_head,
-            device_index=a.spv_device_index,allocation_bytes=a.spv_allocation_mib*1024**2)})
+            device_index=a.spv_device_index,allocation_bytes=a.spv_allocation_mib*1024**2,
+            combined_budget_bytes=a.gpu_reserved_cap_mib*1024**2)})
         from models.x369_spv_recurrence import core_module
         core_module(spv["core_root"],spv["core_head"])
     root=a.output.resolve();selection=None
