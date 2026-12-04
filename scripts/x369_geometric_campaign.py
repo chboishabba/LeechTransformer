@@ -90,6 +90,9 @@ print(json.dumps(dict(end=end)))
     if getattr(a,"batch",None) is not None:
         require(type(a.batch) is int and a.batch>0,"explicit fresh batch")
         new["batch"]=a.batch
+    if getattr(a,"eval_batch",None) is not None:
+        require(type(a.eval_batch) is int and a.eval_batch>0,"explicit fresh dev batch")
+        new["eval_batch"]=a.eval_batch
     # These are fresh optimizer/attention experiments, not same-rule
     # continuations. Keep each variant in a separate campaign spec.
     if getattr(a,"adamw_fibre",False):new["adamw_fibre"]=True
@@ -721,7 +724,7 @@ def report(a,*,emit=True):
                 assets={k:s[k]["sha256"] for k in ("teacher","tokenizer","train_ids","dev_ids","config","paired_training","plato_keys")
                     if s.get(k) is not None},
                 settings={k:s.get(k) for k in ("seed","batch","grad_clip","lambda_geo","mode",
-                    "train_scope","use_resonator","hyperfabric_residual","stream_training_window","recurrent_executor",
+                    "train_scope","use_resonator","hyperfabric_residual","stream_training_window","recurrent_executor","eval_batch",
                     "moment_feature","moment_retrieval")},
                 evaluation_plan_sha256=s.get("evaluation_plan",{}).get("sha256") if s.get("evaluation_plan") else None,
                 comparison_policy=dict(method=m["method"],learning_rate=s["learning_rate"],sigma=m["sigma"],
@@ -814,6 +817,7 @@ def main():
     z.add_argument("--adamw-fibre",action="store_true")
     z.add_argument("--recurrent-executor",choices=("source","packed_bmm","masked_linear","factored_bmm"))
     z.add_argument("--batch",type=int)
+    z.add_argument("--eval-batch",type=int)
     z.add_argument("--joint-secant",action="store_true")
     z.add_argument("--muon-lr",type=float)
     z.add_argument("--sparse-max-nodes",type=int)
