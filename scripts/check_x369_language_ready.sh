@@ -15,7 +15,8 @@ for module in \
   tests.test_x369_fibre_attention \
   tests.test_x369_language_quality \
   tests.test_x369_runtime_metrics \
-  tests.test_x369_language_baseline
+  tests.test_x369_language_baseline \
+  tests.test_x369_gate_f
 do
   printf '\n[language-ready] %s\n' "$module"
   timeout --signal=TERM --kill-after=5s 85s "$PYTHON" -m unittest -v "$module"
