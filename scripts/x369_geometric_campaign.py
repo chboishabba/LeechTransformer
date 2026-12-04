@@ -71,6 +71,21 @@ print(json.dumps(dict(end=end)))
         deterministic_algorithms=True)
     require(type(a.steps) is int and a.steps>=a.chunk_steps>0,"budget")
     if a.route_metric is not None:new["route_metric"]=a.route_metric
+    # These are fresh optimizer/attention experiments, not same-rule
+    # continuations. Keep each variant in a separate campaign spec.
+    if getattr(a,"adamw_fibre",False):new["adamw_fibre"]=True
+    if getattr(a,"joint_secant",False):new["joint_secant"]=True
+    muon_lr=getattr(a,"muon_lr",None)
+    if muon_lr is not None:
+        require(math.isfinite(muon_lr) and muon_lr>0,"Muon learning rate")
+        new["optimizer_control"]=dict(kind="muon",muon_lr=muon_lr)
+    sparse=(getattr(a,"sparse_max_nodes",None),getattr(a,"sparse_output_tolerance",None),getattr(a,"sparse_mass_tolerance",None))
+    if any(v is not None for v in sparse):
+        nodes,output,mass=sparse
+        require(type(nodes) is int and nodes>=1 and output is not None and mass is not None
+            and math.isfinite(output) and output>=0 and math.isfinite(mass) and 0<=mass<1
+            and new.get("adamw_fibre") is True and new.get("optimizer_control") is None,"sparse policy")
+        new["sparse_credit"]=dict(max_nodes=nodes,output_tolerance=output,mass_tolerance=mass)
     if a.hyperfabric_residual is not None:new["hyperfabric_residual"]=a.hyperfabric_residual
     if a.stream_training_window is not None:new["stream_training_window"]=a.stream_training_window
     if a.moment_feature is not None:new["moment_feature"]=a.moment_feature
@@ -289,6 +304,12 @@ def advance(a):
         prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,eval_rows=a.eval_rows,workers=a.workers,
         comparison="same AR domain and same masked domain separately",
         heldout_selection=False,release_admitted=False)
+    registered_preflight=getattr(a,"registered_update_preflight",False)
+    if prior is not None:
+        registered_preflight=registered_preflight or prior.get("registered_update_preflight",False)
+    if registered_preflight:
+        require(start==0 and all(not v.endswith("process_federated") for v in selected),"fresh registered preflight arms")
+        reg["registered_update_preflight"]=True
     if language:reg["language_quality"]=True
     if language and (prior is None or prior.get("quality_version")==2):reg["quality_version"]=2
     extended=reg.get("quality_version")==2
@@ -314,8 +335,8 @@ def advance(a):
     def preflight(arm):
         # Read-only except registration and receipts; the disposable
         # update case never publishes a checkpoint. Only at warm start.
-        if not (a.preflight or baseline_only) or progress(arm)!=start:return
-        cases=["forward","cache","update"]
+        if not (a.preflight or baseline_only or registered_preflight) or progress(arm)!=start:return
+        cases=["forward","cache","registered_update" if registered_preflight else "update"]
         if arm=="ar_adaptive_moment":cases.append("memory")
         root=a.output/arm;mp=root/"registration.json"
         for case in cases:
@@ -325,6 +346,12 @@ def advance(a):
             require(q["case"]==case and q["step"]==start and q["registration_sha256"]==sha(mp)
                 and q["model_before_sha256"]==reg["initial_model_sha256"] and q["checkpoint_written"] is False,
                 "preflight receipt identity")
+            if case=="registered_update":
+                result=q["result"]
+                require(q["method"]==arm.split("_",1)[1] and result["actual_registered_dispatch"] is True
+                    and result["first_chunk_end"]==schedule[0]
+                    and [v["step"] for v in result["trace"]]==list(range(start+1,schedule[0]+1)),
+                    "registered preflight dispatch and chunk")
         print(json.dumps(dict(status="preflight_complete",arm=arm,cases=cases,step=start)),flush=True)
     def evaluate(arm,step):
         if step not in milestones:return
@@ -662,6 +689,12 @@ def main():
     z.add_argument("--evaluation-plan",type=Path);z.add_argument("--evaluation-plan-sha256")
     z.add_argument("--route-metric",choices=("source_euclidean","fisher384","fisher_hyperfabric"))
     z.add_argument("--hyperfabric-residual",choices=("pair","e8"))
+    z.add_argument("--adamw-fibre",action="store_true")
+    z.add_argument("--joint-secant",action="store_true")
+    z.add_argument("--muon-lr",type=float)
+    z.add_argument("--sparse-max-nodes",type=int)
+    z.add_argument("--sparse-output-tolerance",type=float)
+    z.add_argument("--sparse-mass-tolerance",type=float)
     z.add_argument("--stream-training-window",type=int)
     z.add_argument("--moment-feature",choices=("369","signed2"))
     z.add_argument("--moment-catalog",type=int);z.add_argument("--moment-mix",type=float,default=.25)
@@ -682,6 +715,7 @@ def main():
     z.add_argument("--language-quality",action="store_true",help="new AR-only cadence with separate CE/top1 receipts")
     z.add_argument("--baseline-only",action="store_true",help="native preflight and baseline receipts only; no persistent updates")
     z.add_argument("--preflight",action="store_true",help="bounded disposable source checks at initial warm step")
+    z.add_argument("--registered-update-preflight",action="store_true",help="new campaign: actual first registered training chunk without checkpoint publication")
     z=sub.add_parser("report")
     for k in ("spec","output"):z.add_argument("--"+k,type=Path,required=True)
     a=p.parse_args();{"prepare":prepare,"extend":extend,"audit-inputs":audit_inputs,"advance":advance,"report":report}[a.action](a)
