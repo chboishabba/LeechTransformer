@@ -232,7 +232,17 @@ def main_run(a):
     donor=load_model(assets["teacher"],assets.get("config"))
     require(donor.cfg.moe_guarded_ffn==(s["mode"]=="student"),
             "strict student-only guarded or teacher-free deployed source")
-    tr,dev,tok=validate_data(donor,assets,s)
+    # admission(s,...) above independently rehashed all actual assets.
+    # Reuse the exact isolation witness only from this registration's
+    # unchanged source/spec, never from an unrelated cached input hash.
+    prior_path=a.output.resolve()/"registration.json";prior_validation=None
+    if prior_path.exists():
+        prior_reg=strict_json(prior_path.read_bytes())
+        require(prior_reg["spec"]==s and prior_reg["source"]==src,"prior input validation authority")
+        prior_validation=prior_reg.get("data_validation")
+    data_validation={}
+    tr,dev,tok=validate_data(donor,assets,s,prior_validation=prior_validation,
+        validation_out=data_validation)
     require(a.rounds>=1 and a.sigma>0 and math.isfinite(a.sigma)
             and 1<=a.eval_rows<=128 and 0<=a.prefix<tr.shape[1],"objective budget")
     probe=torch.as_tensor(tr[:1,:min(8,tr.shape[1])].copy(),dtype=torch.long)
@@ -286,7 +296,7 @@ def main_run(a):
     reg=dict(schema=SCHEMA,spec=s,source=src,runtime=gpu,objective=a.objective,
         training_owner_groups=training_groups,
         method=a.method,prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,geometry=a.geometry,eval_rows=a.eval_rows,
-        initial_model_sha256=model_digest(model),transfer=transfer,execution=mode,
+        initial_model_sha256=model_digest(model),transfer=transfer,execution=mode,data_validation=data_validation,
         trainable=[n for n,p in model.named_parameters() if p.requires_grad],
         schedule=segment_schedule(start,s["steps"],s["chunk_steps"]),
         objective_includes_resonance=s["lambda_geo"]>0,dropout_and_ste_disabled=True,
