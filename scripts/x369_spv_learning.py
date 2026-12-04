@@ -6,17 +6,43 @@ not falsely labelled the existing Fisher/retained-suffix optimizer.
 Every accepted change must lower the ORIGINAL model objective on the
 same fit rows. No reverse AD. No CPU model or implicit backend fallback.
 """
-import math,time,torch
+import math,time,torch,numpy as np
 from scripts.x369_geometric_learning import forward,shared_readout
 from scripts.x369_adaptive_forward import adaptive_step,adaptive_parameter
+
+@torch.no_grad()
+def source_observe(model,problem):
+    from scripts.x369_geometric_learning import kwargs,loss
+    modes=[getattr(b.moe,"_fixed_executor","source") for b in model.blocks]
+    hooks=[];rows=[]
+    for b in model.blocks:
+        b.moe._fixed_executor="source"
+        hooks.append(b.moe.register_forward_hook(lambda _,a,o:rows.append(
+            (o[2].detach().cpu().numpy(),o[3].detach().cpu().numpy()))))
+    try:
+        x,y,attn,mask,prefix=problem
+        z,h,_,_=model(x,**kwargs(model))
+        return loss(model,h,z,y,None),rows
+    finally:
+        for hook in hooks:hook.remove()
+        for b,mode in zip(model.blocks,modes):b.moe._fixed_executor=mode
+
+def matches(source,routes,native):
+    obj,ce,n=source
+    return (n==native["targets"] and len(routes)==len(native["routes"])
+        and math.isclose(float(obj),native["objective"],rel_tol=2e-3,abs_tol=5e-4)
+        and math.isclose(float(ce),native["ce"],rel_tol=2e-3,abs_tol=5e-4)
+        and all(np.array_equal(a,x) and np.array_equal(b,y)
+            for (a,b),(x,y) in zip(routes,native["routes"])))
 
 @torch.no_grad()
 def step(backend,model,problem,t,lr,sigma,*,coupled=True):
     if not (type(t) is int and t>=1 and math.isfinite(lr) and lr>0 and math.isfinite(sigma) and sigma>0):
         raise ValueError("explicit native forward update policy")
     before=backend.receipt();tic=time.perf_counter()
-    base,ce,n=forward(model,problem)
-    if not bool(torch.isfinite(base)):raise ValueError("finite original source objective")
+    source,routes=source_observe(model,problem);base,ce,n=source
+    r=backend.run(problem)
+    if not matches(source,routes,r):raise ValueError("native baseline source route/sign/objective mismatch")
     source_calls=1
     # Alternating original head sufficient-statistic and full active
     # parameter-family visits. All source proposals use same actual rows.
@@ -27,7 +53,7 @@ def step(backend,model,problem,t,lr,sigma,*,coupled=True):
         name="head.weight";old=p.clone()
         try:
             grad,credit=backend.head_credit(problem)
-            v=backend.objective(problem)
+            v=(base.new_tensor(backend.last["objective"]),)
             p.copy_(old-lr*grad)
             q=backend.objective(problem)
             resident_accept=bool(torch.isfinite(q[0]) and q[0]<v[0])
@@ -44,19 +70,21 @@ def step(backend,model,problem,t,lr,sigma,*,coupled=True):
             resident_accept=bool(proposal["accepted"])
         except BaseException:
             p.copy_(old);raise
-    accepted=False
+    accepted=False;winning_guard=None
     try:
         if resident_accept and not torch.equal(p,old):
-            actual,actual_ce,nn=forward(model,problem);source_calls+=1
+            current,ordered=source_observe(model,problem);source_calls+=1
+            actual,actual_ce,nn=current
             if nn!=n:raise ValueError("source target coverage changed")
-            accepted=bool(torch.isfinite(actual) and actual<base)
+            winning_guard=matches(current,ordered,backend.last)
+            accepted=winning_guard and bool(torch.isfinite(actual) and actual<base)
     finally:
         if not accepted:p.copy_(old)
     end=actual if accepted else base;end_ce=actual_ce if accepted else ce
     after=backend.receipt()
     if after["calls"]<=before["calls"]:raise ValueError("native proposal not exercised")
     return dict(parameter=name,accepted=accepted,source_reopened=source_calls>1,
-        original_source_objective_acceptance=True,source_forward_calls=source_calls,
+        original_source_objective_acceptance=True,baseline_route_guard=True,winning_route_guard=winning_guard,source_forward_calls=source_calls,
         native_model_calls=after["calls"]-before["calls"],
         native_revision_uploads=after["revision_uploads"]-before["revision_uploads"],
         native_revision_bytes=after["revision_bytes"]-before["revision_bytes"],
