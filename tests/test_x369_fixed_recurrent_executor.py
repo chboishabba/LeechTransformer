@@ -9,6 +9,11 @@ from scripts.x369_geometric_learning import task,forward,prefix_state,route_boun
 from tests.test_x369_geometric_p0 import fixture
 
 class FixedExecutor(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.threads=torch.get_num_threads();torch.set_num_threads(1)
+    @classmethod
+    def tearDownClass(cls):torch.set_num_threads(cls.threads)
     def make(self,rank=None):
         torch.manual_seed(41)
         m=HistoryOrbitMoE(12,4,2,expert_width=16,route_geometry="c2_c3_residual",
@@ -20,7 +25,7 @@ class FixedExecutor(unittest.TestCase):
         return m
 
     def test_selected_ports_recurrence_and_gradients(self):
-        for mode in ("packed_bmm","masked_linear"):
+        for mode in ("packed_bmm","masked_linear","factored_bmm"):
             for rank in (None,4):
                 for sign_ste in (False,True):
                     a=self.make(rank);b=copy.deepcopy(a);b._fixed_executor=mode
@@ -47,7 +52,7 @@ class FixedExecutor(unittest.TestCase):
         class Owner(nn.Module):
             def __init__(self,m):super().__init__();self.blocks=nn.ModuleList([Block(m)])
             def forward(self,x):return self.blocks[0].moe(x)[0]
-        for mode in ("packed_bmm","masked_linear"):
+        for mode in ("packed_bmm","masked_linear","factored_bmm"):
             for tokens in (1,4):
                 a=Owner(self.make());b=copy.deepcopy(a);set_mode(b,mode)
                 oa=torch.optim.AdamW(a.parameters(),lr=.001,weight_decay=.1)
@@ -66,7 +71,7 @@ class FixedExecutor(unittest.TestCase):
                         self.assertEqual(p in oa.state,z in ob.state,name)
 
     def test_actual_model_and_retained_route_replay(self):
-        for mode in ("packed_bmm","masked_linear"):
+        for mode in ("packed_bmm","masked_linear","factored_bmm"):
             a=fixture().double();b=copy.deepcopy(a);set_mode(b,mode)
             pr=task(torch.tensor([[1,2,3,4],[4,3,2,1]]),"ar",2,41,3)
             v,ce,n=forward(a,pr);begin_activity(b);w,cf,m=forward(b,pr)
