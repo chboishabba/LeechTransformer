@@ -94,17 +94,8 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                     spec.update(spv_forward=candidate,joint_secant=candidate["kind"]=="resident_ar_v1")
                 if sp.exists():require(strict_json(sp.read_bytes())==spec,"candidate spec changed")
                 else:exclusive_json(sp,spec)
-                proof=None
-                if spv is not None:
-                    proof=child(label,"spv_model",sp,d)
-                    if proof["status"]!="complete":
-                        candidates.append(dict(label=label,batch=batch,mode=mode,parity_attempt=proof,eligible=False))
-                        continue
-                    rr,_=receipt(sp,d,"spv_model")
-                    require(rr["result"]["passed"] and rr["result"]["retained_suffix_bitwise"]
-                        and (spv["kind"]!="resident_ar_consumer_cut_v2" or (rr["result"]["native_head_update_verified"] and rr["result"]["coordinate_patch_verified"])),"resident suffix and head ownership admission")
                 a=child(label,"registered_update",sp,d)
-                q=dict(label=label,batch=batch,mode=mode,spv_tile_tokens=tile,attempt=a,eligible=False,spv_source_attempt=proof)
+                q=dict(label=label,batch=batch,mode=mode,spv_tile_tokens=tile,attempt=a,eligible=False,spv_source_attempt=None)
                 if a["status"]=="complete":
                     r,reg=receipt(sp,d,"registered_update")
                     model=reg["initial_model_sha256"]
@@ -133,6 +124,8 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                             "all available consumer-cut visits must be timed")
                     rate=tokens/max(secs,1e-12)
                     q.update(target_tokens=tokens,inner_seconds=secs,target_tokens_per_second=rate,
+                        paid_child_target_tokens_per_second=tokens/max(a["elapsed_seconds"],1e-12),
+                        accepted_updates=sum(bool(v.get("accepted",False) and v.get("parameter_delta_norm",0)>0) for v in trace),
                         peak_reserved_bytes=reserved,initial_model_sha256=model,
                         actual_parameter_update=actual_update,
                         eligible=rate>=minimum and reserved<=gpu_reserved_cap and a["elapsed_seconds"]<=clock_budget
@@ -144,6 +137,15 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
         selected=None
         for q in ranked:
             label=q["label"];sp=root/f"{label}.json";d=root/label
+            if spv is not None:
+                # A disposable update pays its actual per-step source
+                # guards; no checkpoint can be published. Do expensive
+                # full source/rollback admissions only after throughput.
+                proof=child(label,"spv_model",sp,d);q["spv_source_attempt"]=proof
+                if proof["status"]!="complete":continue
+                rr,_=receipt(sp,d,"spv_model")
+                require(rr["result"]["passed"] and rr["result"]["retained_suffix_bitwise"]
+                    and (spv["kind"]!="resident_ar_consumer_cut_v2" or (rr["result"]["native_head_update_verified"] and rr["result"]["coordinate_patch_verified"])),"resident suffix and head ownership admission")
             if spv is not None and spv["kind"]=="resident_ar_consumer_cut_v2":
                 a=child(label,"spv_local",sp,d);q["local_attempt"]=a
                 if a["status"]!="complete":continue
