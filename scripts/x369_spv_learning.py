@@ -170,13 +170,19 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
     end, end_ce=base,ce
     try:
         for signed in proposals:
+            sparse=False
             if signed is None:credit=backend.head_propose(problem,lr)
+            elif kind=="native" and p.is_contiguous():
+                idx=coordinate%p.numel()
+                # Preserve every other bitword, including signed zero.
+                p.view(-1)[idx].copy_(old.view(-1)[idx]+signed*sigma)
+                if not torch.equal(p,old):sparse=backend.patch_coordinate(p,idx)
             else:p.copy_(old+(signed*sigma)*u)
             if torch.equal(p,old):
                 trials.append(dict(sign=signed,changed=False,status="rounded_noop"));continue
             r=backend.run(problem)
             v=r["objective"]
-            trial=dict(sign=signed,changed=True,native_objective=v,status="native_nonimproving")
+            trial=dict(sign=signed,changed=True,native_objective=v,status="native_nonimproving",resident_coordinate_patch=sparse)
             if math.isfinite(v) and v<native["objective"]:
                 current,ordered=source_observe(model,problem,retained=retained if cut else None,start=cut)
                 calls+=1;reopened_blocks+=len(model.blocks)-cut
@@ -204,6 +210,7 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
         native_revision_uploads=after["revision_uploads"]-before["revision_uploads"],
         native_revision_bytes=after["revision_bytes"]-before["revision_bytes"],
         native_head_updates=after["native_head_updates"]-before["native_head_updates"],
+        native_coordinate_patches=after["coordinate_patches"]-before["coordinate_patches"],
         native_seconds=after["wall_seconds"]-before["wall_seconds"],
         native_proposal=dict(kind=kind,trials=trials,proposal_cap=count,
             skipped=count-len(trials),mixed_secants_evaluated=0,
