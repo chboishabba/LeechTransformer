@@ -528,7 +528,9 @@ def main_run(a):
             allocated_before=torch.cuda.memory_allocated();tic=time.perf_counter()
             if backend is not None:
                 from scripts.x369_spv_learning import step as resident_step
-                q=resident_step(backend,model,pr,t,s["learning_rate"],a.sigma,coupled=joint_secant)
+                try:q=resident_step(backend,model,pr,t,s["learning_rate"],a.sigma,coupled=joint_secant)
+                except ValueError as exc:
+                    raise ValueError(f"resident update refused at step={t}, corpus_rows={list(map(int,rows))}: {exc}") from exc
             elif a.method=="process_federated" and t%4==2:
                 from scripts.x369_process_owner_learning import process_owned_step
                 layer=len(model.blocks)-1-((t//4)%len(model.blocks))
