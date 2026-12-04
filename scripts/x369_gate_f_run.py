@@ -119,21 +119,31 @@ def run(a):
                 source_head=m["source_head"],passed=True))
         else:require(strict_json(audit_path.read_bytes())==dict(spec_sha256=m["arms"]["adamw"]["spec_sha256"],
                 source_head=m["source_head"],passed=True),"input audit identity")
-        # Resume checks are admission stages, not independent scientific
-        # runs. Probe directories never overlap production output.
+        # Each arm pays its own resume gate before training. A failed
+        # experimental arm cannot block the primary competency trajectory.
+        import subprocess
+        failures=[]
         for label,v in m["arms"].items():
-            out=root/f"parity_{label}";sp=root/f"{label}.json";rp=out/"result.json"
-            if not rp.exists():
-                parity(SimpleNamespace(spec=sp,output=out,method=v["arm"].split("_",1)[1],objective="ar",
-                    steps=v["parity_steps"],split=v["parity_steps"]//2,prefix=m["prefix"],rounds=m["rounds"],
-                    sigma=m["sigma"],eval_rows=m["eval_rows"],timeout=m["timeout"]))
-            r=strict_json(rp.read_bytes())
-            require(r["passed"] is True and r["plan"]["spec_sha256"]==v["spec_sha256"]
-                and r["plan"]["source_head"]==m["source_head"],"native parity admission")
-        # The existing campaign owns all preflight/eval/train children,
-        # checkpoints and metrics. No tuning or arm selection from scores.
-        for label,v in m["arms"].items():
-            advance(args_for(root,m,label,v,a.chunks))
+            try:
+                out=root/f"parity_{label}";sp=root/f"{label}.json";rp=out/"result.json"
+                if not rp.exists():
+                    parity(SimpleNamespace(spec=sp,output=out,method=v["arm"].split("_",1)[1],objective="ar",
+                        steps=v["parity_steps"],split=v["parity_steps"]//2,prefix=m["prefix"],rounds=m["rounds"],
+                        sigma=m["sigma"],eval_rows=m["eval_rows"],timeout=m["timeout"]))
+                r=strict_json(rp.read_bytes())
+                require(r["passed"] is True and r["plan"]["spec_sha256"]==v["spec_sha256"]
+                    and r["plan"]["source_head"]==m["source_head"],"native parity admission")
+                cap=strict_json(sp.read_bytes())["checkpoint_retention"]["max_checkpoint_bytes"]
+                require(all(p.stat().st_size<=cap for p in out.glob("*/step_*.pt")),
+                    "actual parity payload exceeds registered checkpoint allowance")
+                advance(args_for(root,m,label,v,a.chunks))
+            except (ValueError,RuntimeError,subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+                failure=dict(status="arm_unpaid",arm=label,error_type=type(exc).__name__,error=str(exc)[:2000])
+                print(json.dumps(failure,allow_nan=False),flush=True)
+                if label=="adamw":raise
+                failures.append(failure)
+        print(json.dumps(dict(status="partial" if failures else "advanced",failed_arms=failures,
+            release_admitted=False),allow_nan=False),flush=True)
 
 def compare(a):
     from scripts.x369_gate_f_compare import compare_reports
@@ -141,9 +151,13 @@ def compare(a):
     with run_lock(root):
         m=load(root);items=[]
         for label,v in m["arms"].items():
+            if not (root/label/"campaign.json").exists():continue
             q=report(SimpleNamespace(spec=root/f"{label}.json",output=root/label),emit=False)
-            items.append((label,q,v["arm"]))
-        print(json.dumps(compare_reports(items,a.target_fraction),allow_nan=False))
+            if v["arm"] in q.get("language_quality",{}).get("curves",{}) and q["language_quality"]["curves"][v["arm"]]:
+                items.append((label,q,v["arm"]))
+        q=compare_reports(items,a.target_fraction)
+        q["missing_arms"]=sorted(set(m["arms"])-{v[0] for v in items})
+        print(json.dumps(q,allow_nan=False))
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest="action",required=True)
