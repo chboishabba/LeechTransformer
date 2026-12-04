@@ -24,8 +24,9 @@ def core_module(root,head):
     sys.path.insert(0,str(root))
     try:m=importlib.import_module("gpu_vulkan_stream")
     finally:sys.path.remove(str(root))
-    if Path(m.__file__).resolve()!=root/"gpu_vulkan_stream.py":
-        raise ValueError("wrong resident stream module")
+    for n in ("gpu_vulkan_stream","gpu_vulkan_dispatcher","gpu_common_methods"):
+        if Path(sys.modules[n].__file__).resolve()!=root/(n+".py"):
+            raise ValueError("wrong pinned DASHICORE module: "+n)
     return m
 
 def layout(m):
@@ -139,6 +140,7 @@ def actual_model_parity(model,problem,*,core_root,core_head,device_index,cap,til
     from scripts.x369_geometric_learning import kwargs
     from scripts.x369_source_acceptance import model_digest
     from scripts.x369_executor_admission import compare_tensor
+    from models.x369_resident_forward import _bitwise
     from models.x369_fixed_recurrent_executor import set_mode
     if model.training or problem[2:]!=(None,None,None):raise ValueError("ordinary AR parity")
     core=core_module(core_root,core_head)
@@ -169,20 +171,24 @@ def actual_model_parity(model,problem,*,core_root,core_head,device_index,cap,til
             full_wall=time.perf_counter()-tic;tic=time.perf_counter()
             tiled,q=port.run(tokens,h,tiled=True);torch.cuda.synchronize();tile_wall=time.perf_counter()-tic
             e=compare(source,full)
-            if not all(torch.equal(a,b) for a,b in zip(full,tiled)):
+            if not all(_bitwise(a,b) for a,b in zip(full,tiled)):
                 raise ValueError("native SPIR-V chunk boundary changed readouts")
-            old=m.expert_bias.detach().clone();mode=m._fixed_executor
+            old=[e[2].bias.detach().clone() for e in m.experts];mode=m._fixed_executor
             try:
-                m.expert_bias.add_(torch.arange(m.num_experts,device=old.device,dtype=old.dtype)*.125)
+                # Change actual output ports, so the effect is observable
+                # even if the selected router is top1 and does not change.
+                for e in m.experts:e[2].bias.add_(.125)
                 m._fixed_executor="source";ref=m(tokens,h)
                 bind2=port.bind()
                 updated,u=port.run(tokens,h)
                 errors2=compare(ref,updated)
-                if bind2["weight_sha256"]==bind["weight_sha256"]:raise ValueError("source revision not rebound")
+                if bind2["weight_sha256"]==bind["weight_sha256"] or _bitwise(ref[0],source[0]):
+                    raise ValueError("observable source revision not rebound")
             finally:
-                m.expert_bias.copy_(old);m._fixed_executor=mode
+                for e,v in zip(m.experts,old):e[2].bias.copy_(v)
+                m._fixed_executor=mode
             restored=port.bind();back,v=port.run(tokens,h)
-            if restored["weight_sha256"]!=bind["weight_sha256"] or not all(torch.equal(a,b) for a,b in zip(full,back)):
+            if restored["weight_sha256"]!=bind["weight_sha256"] or not all(_bitwise(a,b) for a,b in zip(full,back)):
                 raise ValueError("restored source replay")
             checks.append(dict(layer=i,source_error=e,changed_weight_error=errors2,
                 full= r,tiled=q,changed=u,restored=v,full_wall_seconds=full_wall,tiled_wall_seconds=tile_wall,
