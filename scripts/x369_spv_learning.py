@@ -14,10 +14,19 @@ from scripts.x369_adaptive_forward import adaptive_step,adaptive_parameter
 def source_observe(model,problem,*,literal=False,retained=None,start=0):
     from scripts.x369_geometric_learning import kwargs,loss,suffix_hidden
     modes=[getattr(b.moe,"_fixed_executor","source") for b in model.blocks]
-    hooks=[];rows=[];boundaries=[]
+    hooks=[];rows=[];boundaries=[];route_core=None;route_sites=[]
     if start and (retained is None or "boundaries" not in retained):
         raise ValueError("complete source boundary required")
     if start==0 and retained is not None:
+        if retained.get("want_final_route"):
+            b=model.blocks[-1];route_core=b.moe
+            if hasattr(route_core,"_selected_credit_observer"):raise ValueError("nested route observer")
+            route_core._selected_credit_observer=lambda x,h,ids,w,values,h1:route_sites.append(
+                tuple(v.detach() for v in (x,h,ids,w,values,h1)))
+            hooks.append(b.attn.register_forward_hook(lambda _,a,o:retained.setdefault("route_attention",[]).append(o[0].detach())))
+            hooks.append(b.register_forward_hook(lambda _,a,o:retained.setdefault("route_raw",[]).append(o[0].detach())))
+            if b.even_student is not None:
+                hooks.append(b.even_student.register_forward_hook(lambda _,a,o:retained.setdefault("route_even",[]).append(o.detach())))
         if retained.get("want_final_affine"):
             b=model.blocks[-1]
             hooks.append(b.even_student[-1].register_forward_pre_hook(lambda _,a:retained.setdefault("affine_inputs",[]).append(a[0].detach())))
@@ -52,9 +61,22 @@ def source_observe(model,problem,*,literal=False,retained=None,start=0):
                 if any(len(retained.get(k,[]))!=1 for k in ("affine_inputs","affine_raw","affine_attention","affine_expert")):
                     raise ValueError("literal final affine source observation")
                 retained["affine_logits"]=z.detach()
+            if route_core is not None:
+                from models.trialectic_wave_prior import rotate3,directed_trialectic_invariants
+                if len(route_sites)!=x.shape[1] or len(retained["route_raw"])!=1 or len(retained["route_attention"])!=1:
+                    raise ValueError("actual complete route capture")
+                records=[];signs=rows[-1][1]
+                for i,(u,h0,ids,w,values,h1) in enumerate(route_sites):
+                    selected=h0.gather(1,ids[...,None].expand(-1,-1,h0.shape[-1]))
+                    phi=directed_trialectic_invariants(rotate3(u)[:,None,:].expand_as(selected),selected)
+                    records.append((ids,h0,h1,w,values,phi,u,signs[:,i]))
+                raw=retained["route_raw"][0];residual=boundaries[-1]+retained["route_attention"][0]
+                even=None if not retained.get("route_even") else model.blocks[-1].even_output_scale*retained["route_even"][0]
+                retained["route_context"]=((raw,z,*obj,records),residual,even)
         return obj,out
     finally:
         for hook in hooks:hook.remove()
+        if route_core is not None:delattr(route_core,"_selected_credit_observer")
         for b,mode in zip(model.blocks,modes):b.moe._fixed_executor=mode
 
 @torch.no_grad()
@@ -175,10 +197,12 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
     from scripts.x369_adaptive_forward import native_coordinate
     from scripts.x369_geometric_learning import direction,final_raw_credit
     before=backend.receipt();tic=time.perf_counter()
-    final=model.blocks[-1].even_student
+    final=model.blocks[-1].even_student;core=model.blocks[-1].moe
+    has_route=core.top_k==2 and core.c3_residual_weight.requires_grad and source_cut(model,core.c3_residual_weight)==len(model.blocks)-1
+    route_visit=has_route and t%8==4
     has_affine=final is not None and final[-1].weight.requires_grad
     affine_visit=has_affine and t%4==2
-    retained={"want_final_affine":affine_visit};source,routes=source_observe(model,problem,retained=retained)
+    retained={"want_final_affine":affine_visit,"want_final_route":route_visit};source,routes=source_observe(model,problem,retained=retained)
     base,ce,n=source;native=backend.run(problem)
     if not matches(source,routes,native):raise ValueError("native baseline source route/sign/objective mismatch")
     calls=1;accepted=False;winning_guard=None;reopened_blocks=0;trials=[];credit=None
@@ -194,8 +218,29 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
         affine_gradient=g.flatten(0,1).T@a.flatten(0,1)
         if affine_gradient.shape!=p.shape or not bool(torch.isfinite(affine_gradient).all()):raise ValueError("finite source affine credit")
         credit=dict(kind="existing_final_raw_credit",weight_gradient_norm=float(affine_gradient.norm()),additional_baseline_forwards=0)
+    elif route_visit:
+        from scripts.x369_geometric_learning import final_route_credit
+        from scripts.x369_route_geometry384 import relative_design,fisher_direction
+        p=core.c3_residual_weight;name=f"blocks.{len(model.blocks)-1}.moe.c3_residual_weight"
+        kind="retained_route_credit";count=1;proposals=(None,)
+        observed=retained["route_context"][0]
+        g=final_route_credit(model,problem,observed,include_resonance=True)[0,p.shape[-1]//2:]
+        D,w=relative_design(observed)
+        # PNP batch-or-bypass: fixed bounded work, original residual
+        # remains the authority. Unpaid metric uses explicitly labelled
+        # analytic source direction, never claims Fisher convergence.
+        v,solve=fisher_direction(D,w,g,iters=8)
+        metric=bool(solve["converged"])
+        if not metric:v=g
+        norm=float(v.norm())
+        if not math.isfinite(norm):raise ValueError("finite route proposal")
+        route_delta=v*min(lr,sigma/max(norm,1e-30))
+        credit=dict(kind="bounded_relative_fisher" if metric else "analytic_route_bypass",
+            metric_solve=solve,additional_baseline_forwards=0)
     else:
-        visit=t//4-1 if has_affine else t//2-1;name,p,epoch,families=adaptive_parameter(model,visit)
+        if has_affine:visit=t//8-1 if has_route else t//4-1
+        else:visit=t//2-1-((t+3)//8 if has_route else 0)
+        name,p,epoch,families=adaptive_parameter(model,visit)
         # Every two complete family rounds visit the next native axis.
         # Interleave the existing C3 rank-one chart without dropping the
         # native complement; other tensor ranks keep their native axis.
@@ -213,6 +258,7 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
             sparse=False
             if kind=="native_head_credit":credit=backend.head_propose(problem,lr)
             elif kind=="retained_final_affine":p.copy_(old-lr*affine_gradient)
+            elif kind=="retained_route_credit":p[0,p.shape[-1]//2:].copy_(old[0,p.shape[-1]//2:]-route_delta)
             elif kind=="native" and p.is_contiguous():
                 idx=coordinate%p.numel()
                 # Preserve every other bitword, including signed zero.
@@ -221,11 +267,20 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
             else:p.copy_(old+(signed*sigma)*u)
             if torch.equal(p,old):
                 trials.append(dict(sign=signed,changed=False,status="rounded_noop"));continue
-            r=backend.run(problem)
+            r=backend.run(problem,route_parameter=p if route_visit else None)
+            if r is None:
+                trials.append(dict(sign=signed,changed=True,status="route_cell_unresolved"));continue
             v=r["objective"]
             trial=dict(sign=signed,changed=True,native_objective=v,status="native_nonimproving",resident_coordinate_patch=sparse)
             if math.isfinite(v) and v<native["objective"]:
                 local=source_final_even(model,problem,retained,p) if affine_visit else None
+                if route_visit:
+                    from scripts.x369_geometric_learning import route_reweight,RouteCellChanged
+                    try:
+                        q=route_reweight(model,problem,retained["route_context"])
+                        local=(q[2:5],retained["routes"])
+                    except RouteCellChanged:
+                        calls+=1;trial["status"]="source_route_cell_unresolved";trials.append(trial);continue
                 if local is not None:current,ordered=local
                 else:
                     current,ordered=source_observe(model,problem,retained=retained if cut else None,start=cut)
@@ -256,11 +311,13 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
         native_revision_bytes=after["revision_bytes"]-before["revision_bytes"],
         native_head_updates=after["native_head_updates"]-before["native_head_updates"],
         native_coordinate_patches=after["coordinate_patches"]-before["coordinate_patches"],
+        native_retained_route_calls=after["retained_route_calls"]-before["retained_route_calls"],
+        native_retained_route_refusals=after["retained_route_refusals"]-before["retained_route_refusals"],
         native_seconds=after["wall_seconds"]-before["wall_seconds"],
         native_proposal=dict(kind=kind,trials=trials,proposal_cap=count,
             skipped=count-len(trials),mixed_secants_evaluated=0,
             terminal="verified_improvement" if accepted else "unresolved",
-            final_affine_available=has_affine,
+            final_affine_available=has_affine,final_route_available=has_route,
             global_optimum_claimed=False,unvisited_candidates_ruled_out=False,credit=credit),
         spv_forward=after,train_ce_before=float(ce),train_ce_after=float(end_ce),
         objective_before=float(base),objective_after=float(end),target_tokens=n,
