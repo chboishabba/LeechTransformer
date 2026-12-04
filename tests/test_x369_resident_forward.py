@@ -6,6 +6,22 @@ from models.x369_resident_forward import policy,ResidentRecurrence
 from scripts.x369_temporal_credit import contract,TemporalCredit
 
 class ResidentForward(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.threads=torch.get_num_threads();torch.set_num_threads(1)
+    @classmethod
+    def tearDownClass(cls):torch.set_num_threads(cls.threads)
+
+    def test_collective_route_guard(self):
+        from scripts.x369_geometric_learning import route_cell_equal
+        rows=[(torch.tensor([[0,1]]),torch.zeros(1,4,12),torch.ones(1,4,12)) for _ in range(7)]
+        self.assertTrue(route_cell_equal(rows,rows))
+        altered=list(rows);altered[-1]=(torch.tensor([[1,0]]),*rows[-1][1:])
+        self.assertFalse(route_cell_equal(rows,altered))
+        altered[-1]=(rows[-1][0],rows[-1][1],torch.zeros_like(rows[-1][2]))
+        self.assertFalse(route_cell_equal(rows,altered))
+        self.assertFalse(route_cell_equal(rows,rows[:-1]))
+
     def test_policy_and_storage_identity(self):
         self.assertIsNone(policy({}))
         p=dict(kind="hip_graph_v1",reserved_cap_bytes=1024,tile_tokens=3)
