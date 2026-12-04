@@ -186,6 +186,13 @@ def main_run(a):
     require(s["initialization"]=="warm" and s.get("train_scope","all_active")=="all_active",
             "warm all-active source; explicit new registration")
     require(s["mode"] in ("student","deployed"),"active source mode")
+    optimizer_control=s.get("optimizer_control")
+    require(optimizer_control is None or (a.method=="adamw" and isinstance(optimizer_control,dict)
+        and set(optimizer_control)=={"kind","muon_lr"} and optimizer_control["kind"]=="muon"
+        and type(optimizer_control["muon_lr"]) in (int,float)
+        and math.isfinite(optimizer_control["muon_lr"]) and optimizer_control["muon_lr"]>0
+        and hasattr(torch.optim,"Muon") and "continuation" not in s
+        and s.get("sparse_credit") is None),"registered native Muon control")
     joint_secant=s.get("joint_secant",False)
     require(type(joint_secant) is bool and (not joint_secant or
         (a.method in ("adaptive","adaptive_cached","adaptive_unified","adaptive_fibre","adaptive_moment")
@@ -367,7 +374,11 @@ def main_run(a):
         opt=None
         if saved:_restore_rng(saved["rng_state"])
         if a.method=="adamw":
-            opt=torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],lr=s["learning_rate"])
+            if optimizer_control is None:
+                opt=torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],lr=s["learning_rate"])
+            else:
+                from scripts.x369_muon_control import MuonControl
+                opt=MuonControl(model,s["learning_rate"],optimizer_control["muon_lr"])
             if saved:_optimizer_state_compatible(opt,saved["optimizer_state_dict"])
         elif saved:require(saved["optimizer_state_dict"] is None,"unexpected reverse optimizer state")
         end=next(t for t in reg["schedule"] if t>step);trace=[] if saved is None else list(saved["trace"])
@@ -445,10 +456,16 @@ def main_run(a):
                             sparse_credit["output_tolerance"],sparse_credit["mass_tolerance"]) as owners:
                         v,ce,n=forward(model,pr)
                     credit_receipt=[o.receipt() for o in owners]
-                require(bool(torch.isfinite(v)),"nonfinite objective");v.backward()
+                require(bool(torch.isfinite(v)),"nonfinite objective")
+                torch.cuda.synchronize();backward_start=time.perf_counter()
+                v.backward()
+                torch.cuda.synchronize();backward_seconds=time.perf_counter()-backward_start
+                optimizer_start=time.perf_counter()
                 torch.nn.utils.clip_grad_norm_(model.parameters(),s["grad_clip"],error_if_nonfinite=True)
                 opt.step()
-                q=dict(train_ce_before=float(ce.detach()),target_tokens=n,backward_calls=1)
+                torch.cuda.synchronize();optimizer_seconds=time.perf_counter()-optimizer_start
+                q=dict(train_ce_before=float(ce.detach()),target_tokens=n,backward_calls=1,
+                    backward_seconds=backward_seconds,optimizer_seconds=optimizer_seconds)
                 if credit_receipt is not None:q.update(sparse_credit=credit_receipt,development_consumer="dense_fibre")
             torch.cuda.synchronize();secs=time.perf_counter()-tic
             require(all(bool(torch.isfinite(p).all()) for p in model.parameters()),"nonfinite model")
