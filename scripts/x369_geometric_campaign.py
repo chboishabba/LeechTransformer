@@ -433,7 +433,8 @@ def advance(a):
                 "preflight receipt identity")
             if case=="spv_model":
                 require(q["result"]["passed"] is True and q["result"]["route_ids_exact"] is True
-                    and q["result"]["signs_exact"] is True and q["result"]["replay_bitwise"] is True,
+                    and q["result"]["signs_exact"] is True and q["result"]["replay_bitwise"] is True
+                    and q["result"]["retained_suffix_bitwise"] is True and q["result"]["retained_source_guard_bitwise"] is True,
                     "whole resident model actual source parity")
             if case=="executor_parity":
                 require(q["result"]["passed"] is True and q["result"]["mode"]==s["recurrent_executor"]
