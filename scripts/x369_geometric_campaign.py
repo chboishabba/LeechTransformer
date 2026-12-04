@@ -438,6 +438,32 @@ def advance(a):
                     eta_includes_observed_eval_overhead_only=True)),flush=True)
         print(json.dumps(dict(progress={arm:progress(arm) for arm in selected},
             target=s["steps"],milestones=milestones,release_admitted=False)))
+def family_learning_summary(trace):
+    """Locate weak update families without inferring dev causality.
+    Within-batch measured gain only, weighted by actual target exposure.
+    A missing metric remains unobserved, not zero gain.
+    """
+    groups={}
+    for q in trace:
+        name=q.get("parameter") or q.get("active_family_objective") or "unlabelled"
+        k=str(name);g=groups.setdefault(k,dict(visits=0,seconds=0.,target_tokens=0,
+            ce_gain_weighted_sum=0.,ce_observed_tokens=0,positive_ce_visits=0,nonpositive_ce_visits=0,
+            metric_solve_visits=0,metric_converged_visits=0))
+        g["visits"]+=1;g["seconds"]+=q["seconds"];g["target_tokens"]+=q["target_tokens"]
+        x,y=q.get("train_ce_before"),q.get("train_ce_after")
+        if isinstance(x,(int,float)) and isinstance(y,(int,float)) and math.isfinite(x) and math.isfinite(y):
+            gain=x-y;n=q["target_tokens"]
+            g["ce_gain_weighted_sum"]+=gain*n;g["ce_observed_tokens"]+=n
+            g["positive_ce_visits" if gain>0 else "nonpositive_ce_visits"]+=1
+        m=q.get("metric_solve")
+        if isinstance(m,dict):
+            g["metric_solve_visits"]+=1;g["metric_converged_visits"]+=int(m.get("converged") is True)
+    for g in groups.values():
+        n=g["ce_observed_tokens"];sec=g["seconds"]
+        g["mean_within_batch_ce_gain"]=g["ce_gain_weighted_sum"]/n if n else None
+        g["targets_per_second"]=g["target_tokens"]/sec if sec>0 else None
+    return dict(groups=groups,scope="within-batch diagnostics; not development gain or causal attribution")
+
 def trace_summary(trace):
     if not trace:return dict(steps=0,target_tokens=0,seconds=0.,tokens_per_second=None,
         peak_allocated_bytes=None,train_ce_before=None,train_ce_after=None,points=[])
@@ -455,6 +481,7 @@ def trace_summary(trace):
         for k in ("backward_calls","full_source_calls","model_forward_calls","suffix_blocks","full_expert_suffix_calls")}
     return dict(steps=len(trace),target_tokens=n,seconds=secs,tokens_per_second=n/max(secs,1e-12),
         steps_per_second=len(trace)/max(secs,1e-12),proposal_flags=flags,work_counters=work,
+        family_learning=family_learning_summary(trace),
         peak_reserved_bytes=max((q["peak_reserved_bytes"] for q in trace if "peak_reserved_bytes" in q),default=None),
         peak_incremental_allocated_bytes=max((q["peak_incremental_allocated_bytes"] for q in trace if "peak_incremental_allocated_bytes" in q),default=None),
         peak_allocated_bytes=max(q["peak_bytes"] for q in trace),
