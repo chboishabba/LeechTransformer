@@ -163,3 +163,44 @@ def resident_parity(model,problem):
         p.copy_(original)
         for o in graphs:o.enabled=True
         if model_digest(model)!=before:raise ValueError("resident parity mutated source")
+
+
+@torch.no_grad()
+def forward_only_parity(model,problem,mode):
+    """No backward even at admission for the resident forward-only arm."""
+    from models.x369_resident_forward import owners
+    x,y,attn,mask,prefix=problem
+    if model.training or any(v is not None for v in (attn,mask,prefix)):
+        raise ValueError("ordinary forward-only AR parity")
+    before=model_digest(model);graphs=owners(model)
+    def run(policy):
+        set_mode(model,policy)
+        records=[];hooks=[]
+        for b in model.blocks:
+            hooks.append(b.moe.register_forward_hook(lambda _m,_a,v:records.append(v)))
+        try:
+            torch.cuda.synchronize();tic=time.perf_counter()
+            z,h,_,_=model(x,**kwargs(model));obj,ce,n=loss(model,h,z,y,None)
+            torch.cuda.synchronize();elapsed=time.perf_counter()-tic
+            return (z,h,obj,ce),records,n,elapsed
+        finally:
+            for h in hooks:h.remove()
+    try:
+        for g in graphs:g.enabled=False
+        a,ar,n,at=run("source");b,br,m,bt=run(mode)
+        if n!=m or len(ar)!=len(br) or len(ar)!=len(model.blocks):
+            raise ValueError("source parity coverage")
+        errors={name:compare_tensor(u,v,name=name)
+            for name,u,v in zip(("logits","hidden","objective","ce"),a,b)}
+        layers=[]
+        for i,(u,v) in enumerate(zip(ar,br)):
+            layers.append(dict(layer=i,max_abs={name:compare_tensor(p,q,name=name,exact=j in (2,3))
+                for j,(name,p,q) in enumerate(zip(("output","history","route_ids","signs","weights"),u,v))},
+                ordered_ids_exact=True,signs_exact=True))
+        return dict(passed=True,mode=mode,batch=x.shape[0],context=x.shape[1],target_tokens=n,
+            max_abs=errors,layers=layers,source_forward_seconds=at,fixed_forward_seconds=bt,
+            backward_calls=0,gradient_parity_claimed=False)
+    finally:
+        set_mode(model,mode)
+        for g in graphs:g.enabled=True
+        if model_digest(model)!=before:raise ValueError("forward-only parity mutated source")
