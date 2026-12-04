@@ -484,6 +484,13 @@ def advance(a):
         if mp.exists():require(strict_json(mp.read_bytes())==reg,"campaign changed")
         else:
             require(not any(a.output.iterdir()),"new campaign directory")
+            if retention is not None:
+                import shutil
+                from scripts.x369_checkpoint_retention import planned_payload_budget
+                budget=planned_payload_budget(len(retention["anchors"]),len(selected),
+                    retention["max_checkpoint_bytes"],retention["reserve_bytes"])
+                require(shutil.disk_usage(a.output).free>=budget["total_allowance_bytes"],
+                    "registered milestone payload allowance does not fit")
             exclusive_json(mp,reg)
         baseline_missing=[]
         for arm in selected:
@@ -674,7 +681,8 @@ def report(a,*,emit=True):
                 trainable=m["trainable"],geometry=m["geometry"],objective=m["objective"],
                 prefix=m["prefix"],rounds=m["rounds"],eval_rows=m["eval_rows"],
                 start=start,initial_attention=m.get("transfer",{}).get("attention_mode","kv"),
-                assets={k:s[k]["sha256"] for k in ("teacher","tokenizer","train_ids","dev_ids")},
+                assets={k:s[k]["sha256"] for k in ("teacher","tokenizer","train_ids","dev_ids","config","paired_training","plato_keys")
+                    if s.get(k) is not None},
                 settings={k:s.get(k) for k in ("seed","batch","grad_clip","lambda_geo","mode",
                     "train_scope","use_resonator","hyperfabric_residual","stream_training_window",
                     "moment_feature","moment_retrieval")},
