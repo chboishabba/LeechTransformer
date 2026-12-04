@@ -77,6 +77,43 @@ class WholeSPV(unittest.TestCase):
         self.assertTrue(all(a.bank_phase[f"l{j}_ports"]==a.bank_phase[f"l{j}_ln1"] for j in range(len(m.blocks))))
         self.assertEqual(len(a.observations),len(m.blocks))
 
+    def test_literal_coordinate_owner_and_tied_transpose(self):
+        import hashlib
+        p=torch.nn.Parameter(torch.arange(15,dtype=torch.float32).reshape(3,5))
+        tail=torch.tensor([4.,-0.],dtype=torch.float32)
+        a=ResidentAR.__new__(ResidentAR)
+        a.kind="resident_ar_consumer_cut_v2";a.valid=True;a.pending_cut=None
+        a.banks={"head_bank":((p,),None),"embedding":((p,tail),None)}
+        a.bank_layouts={"head_bank":((p,True),),"embedding":((p,False),(tail,False))}
+        a.bank_phase={"head_bank":3,"embedding":0}
+        a.bank_bytes={"head_bank":p.detach().T.contiguous().numpy().reshape(-1).copy(),
+            "embedding":np.concatenate((p.detach().numpy().reshape(-1),tail.numpy()))}
+        actual={n:v.copy() for n,v in a.bank_bytes.items()}
+        a.signatures={n:tuple(fingerprint(t) for t in ts) for n,(ts,_) in a.banks.items()}
+        a.weight_hashes={n:hashlib.sha256(v.tobytes()).hexdigest() for n,v in actual.items()}
+        a.patch_programs={};a.coordinate_patches=a.submissions=a.revision_uploads=a.revision_bytes=0
+        a.wall_seconds=a.max_submit_seconds=0.
+        a.check_budget=lambda:None
+        a.core=SimpleNamespace(Port=lambda n,v:SimpleNamespace(name=n,access=v),
+            Stage=lambda shader,ports,groups,push:SimpleNamespace(ports=ports))
+        def record(stages,uploads):
+            name=stages[0].ports[1].name
+            def run(values):
+                j,word=values["coordinate_patch"]
+                actual[name].view(np.uint32)[j]=word
+                return {},dict(upload_bytes=8,submit_to_fence_seconds=0.)
+            return SimpleNamespace(run=run)
+        a.s=SimpleNamespace(record=record)
+        with torch.no_grad():p.view(-1)[7].copy_(torch.tensor(-0.))
+        self.assertTrue(a.patch_coordinate(p,7))
+        self.assertEqual(a.pending_cut,0);self.assertEqual(a.revision_bytes,16)
+        self.assertEqual(actual["head_bank"].tobytes(),p.detach().T.contiguous().numpy().tobytes())
+        self.assertEqual(actual["embedding"].tobytes(),np.concatenate((p.detach().numpy().reshape(-1),tail.numpy())).tobytes())
+        a.pending_cut=None
+        with torch.no_grad():tail[0].add_(1);p.view(-1)[8].add_(1)
+        self.assertFalse(a.patch_coordinate(p,8))
+        self.assertEqual(a.revision_bytes,16)
+
     def test_source_route_and_objective_guard(self):
         ids=np.array([[[0,1]]]);sign=np.array([[[1.,-1.]]])
         source=(torch.tensor(2.),torch.tensor(1.9),1)
