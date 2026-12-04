@@ -260,7 +260,8 @@ def route_reweight(model,problem,context,score_cache=None):
     m=model.blocks[-1].moe;_,y,_,mask,prefix=problem
     B,T,D=residual.shape;p=T if prefix is None else prefix
     if len(base[5])!=p+int(p<T):raise ValueError("route site count")
-    outputs=[];records=[]
+    outputs=[];records=[];guards=[]
+    fixed=getattr(m,"_fixed_executor","source")!="source"
     if score_cache is not None and len(score_cache)!=len(base[5]):
         raise ValueError("retained score cache site count")
     for i,(ids0,h,h1,_,values,phi,x,signs) in enumerate(base[5]):
@@ -271,10 +272,15 @@ def route_reweight(model,problem,context,score_cache=None):
             m._retained_hyperfabric_features=(x,h,score_cache[i])
             try:ids,w=m.select_source_experts(x,h)
             finally:delattr(m,"_retained_hyperfabric_features")
-        if not torch.equal(ids,ids0):raise RouteCellChanged("ordered route IDs")
+        # Independent frozen-history rows can be checked collectively.
+        # If any ordered route differs, all provisional output is refused
+        # before it reaches the objective or any source update.
+        if fixed:guards.append((ids==ids0).all())
+        elif not torch.equal(ids,ids0):raise RouteCellChanged("ordered route IDs")
         from models.x369_fixed_recurrent_executor import mix_selected
         result=mix_selected(m,x,ids,w,values)
         outputs.append(result);records.append((ids,h,h1,w,values,phi,x,signs))
+    if guards and not bool(torch.stack(guards).all()):raise RouteCellChanged("ordered route IDs")
     pre=torch.stack(outputs[:p],dim=1) if p else residual[:,:0]
     expert=torch.cat((pre,outputs[-1].reshape(B,T-p,D)),dim=1) if p<T else pre
     delta=expert if even is None else expert+even
@@ -282,6 +288,16 @@ def route_reweight(model,problem,context,score_cache=None):
     norm=model.final_norm(raw);z=model.head(norm)
     objective,ce,n=loss(model,norm,z,y,mask)
     return raw,z,objective,ce,n,records
+
+def route_cell_equal(a,b):
+    """One host admission for all original route/history witnesses."""
+    if len(a)!=len(b):return False
+    checks=[]
+    for u,v in zip(a,b):
+        for x,y in zip(u[:3],v[:3]):
+            if x.shape!=y.shape or x.device!=y.device:return False
+            checks.append((x==y).all())
+    return not checks or bool(torch.stack(checks).all())
 
 @torch.no_grad()
 def final_route_step(model,problem,lr,sigma=None):
@@ -334,9 +350,7 @@ def final_route_step(model,problem,lr,sigma=None):
         if best is not None:
             p.copy_(old-best_scale*grad)
             actual=final_route_observe(model,problem,boundary);full_replay=True
-            same_cell=len(base[5])==len(actual[5]) and all(
-                all(torch.equal(x,y) for x,y in zip(a[:3],b[:3]))
-                for a,b in zip(base[5],actual[5]))
+            same_cell=route_cell_equal(base[5],actual[5])
             accepted=same_cell and all(torch.equal(x,y) for x,y in zip(best[:4],actual[:4])) and bool(
                 torch.isfinite(actual[2]) and actual[2]<base[2])
     finally:
