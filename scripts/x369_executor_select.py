@@ -14,7 +14,7 @@ from scripts.x369_p0_learner import run_lock
 ROOT=Path(__file__).resolve().parents[1]
 
 def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budget,
-                     gpu_reserved_cap,prefix,rounds,sigma,eval_rows,resident_forward=None,spv_forward=None,spv_tiles=None):
+                     gpu_reserved_cap,prefix,rounds,sigma,eval_rows,resident_forward=None,spv_forward=None,spv_tiles=None,spv_port_modes=None):
     from models.x369_fixed_recurrent_executor import MODES
     require(batches and len(batches)==len(set(batches)) and all(type(b) is int and b>=1 for b in batches)
         and modes and len(modes)==len(set(modes)) and all(m in MODES for m in modes)
@@ -29,6 +29,8 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
     require(spv is None or resident is None,"one resident backend per candidate")
     tiles=tuple(spv_tiles or ([spv["tile_tokens"]] if spv is not None and "tile_tokens" in spv else [None]))
     require(len(set(tiles))==len(tiles) and (tiles==(None,) or (spv is not None and spv.get("kind")=="resident_ar_consumer_cut_v2" and all(type(t) is int and 1<=t<=512 for t in tiles))),"explicit resident tile candidates")
+    ports=tuple(spv_port_modes or ([spv.get("port_mode","serial")] if spv is not None and spv["kind"]=="resident_ar_consumer_cut_v2" else [None]))
+    require(len(ports)==len(set(ports)) and (ports==(None,) or (spv is not None and spv["kind"]=="resident_ar_consumer_cut_v2" and all(p in ("serial","parallel2") for p in ports))),"explicit selected-port candidates")
     method="adamw" if resident is None and spv is None else "adaptive_unified"
     require(resident is None or "source" not in modes,"resident selection needs fixed executor")
     source_identity(ROOT,base["source_head"])
@@ -38,7 +40,7 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
         plan=dict(schema="x369.execution-selection.v1",base=base,batches=list(batches),modes=list(modes),
             chunk=chunk,minimum=minimum,timeout=timeout,clock_budget=clock_budget,
             gpu_reserved_cap=gpu_reserved_cap,prefix=prefix,rounds=rounds,sigma=sigma,eval_rows=eval_rows,
-            method=method,resident_forward=resident,spv_forward=spv,spv_tiles=list(tiles))
+            method=method,resident_forward=resident,spv_forward=spv,spv_tiles=list(tiles),spv_port_modes=list(ports))
         pp=root/"plan.json"
         if pp.exists():require(strict_json(pp.read_bytes())==plan,"execution probe plan changed")
         else:exclusive_json(pp,plan)
@@ -78,8 +80,8 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
             return q,reg
         candidates=[];initial=None
         for batch in batches:
-            for mode,tile in ((mode,tile) for mode in modes for tile in tiles):
-                label=f"b{batch}_{mode}"+(f"_t{tile}" if tile is not None else "");sp=root/f"{label}.json";d=root/label
+            for mode,tile,port_mode in ((mode,tile,port_mode) for mode in modes for tile in tiles for port_mode in ports):
+                label=f"b{batch}_{mode}"+(f"_t{tile}" if tile is not None else "")+(f"_{port_mode}" if port_mode is not None else "");sp=root/f"{label}.json";d=root/label
                 spec=copy.deepcopy(base)
                 for k in ("checkpoint_retention","campaign_milestones","min_training_tok_s","joint_secant",
                           "optimizer_control","adamw_fibre","sparse_credit","resident_forward","spv_forward"):
@@ -91,11 +93,12 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                 if spv is not None:
                     candidate=dict(spv)
                     if tile is not None:candidate["tile_tokens"]=tile
+                    if port_mode is not None:candidate["port_mode"]=port_mode
                     spec.update(spv_forward=candidate,joint_secant=candidate["kind"]=="resident_ar_v1")
                 if sp.exists():require(strict_json(sp.read_bytes())==spec,"candidate spec changed")
                 else:exclusive_json(sp,spec)
                 a=child(label,"registered_update",sp,d)
-                q=dict(label=label,batch=batch,mode=mode,spv_tile_tokens=tile,attempt=a,eligible=False,spv_source_attempt=None)
+                q=dict(label=label,batch=batch,mode=mode,spv_tile_tokens=tile,spv_port_mode=port_mode,attempt=a,eligible=False,spv_source_attempt=None)
                 if a["status"]=="complete":
                     r,reg=receipt(sp,d,"registered_update")
                     model=reg["initial_model_sha256"]
