@@ -417,7 +417,7 @@ def advance(a):
         if not (a.preflight or baseline_only or registered_preflight) or progress(arm)!=start:return
         cases=["forward","cache","registered_update" if registered_preflight else "update"]
         if arm=="ar_adaptive_moment":cases.append("memory")
-        if s.get("recurrent_executor","source")!="source":
+        if s.get("recurrent_executor","source")!="source" and s.get("spv_forward") is None:
             require(registered_preflight,"fixed executor requires actual registered update preflight")
             cases.insert(0,"executor_parity")
         if s.get("spv_forward") is not None:
