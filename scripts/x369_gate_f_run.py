@@ -99,6 +99,10 @@ def prepare(a):
     if a.resident_forward:
         require(a.gpu_reserved_cap_mib>0,"resident VRAM budget")
         resident=dict(kind="hip_graph_v1",reserved_cap_bytes=a.gpu_reserved_cap_mib*1024**2)
+        if a.resident_tile is not None:
+            require(type(a.resident_tile) is int and a.resident_tile>0,"positive resident tile")
+            resident["tile_tokens"]=a.resident_tile
+    else:require(a.resident_tile is None,"resident tile requires --resident-forward")
     variants=arm_specs(s,a.chunk,a.baseline_steps,a.repair_steps,max_bytes,reserve,
         euclidean=a.euclidean,muon_lr=a.muon_lr,parity_steps=a.parity_steps,resident_forward=resident)
     # All parity payloads retained (one uninterrupted and two split files).
@@ -243,6 +247,7 @@ def main():
     q.add_argument("--min-training-tok-s",type=float,default=100.,
         help="actual first registered training chunk must pay this engineering floor")
     q.add_argument("--resident-forward",action="store_true",help="opt-in native HIP graph recurrence for forward-only arms")
+    q.add_argument("--resident-tile",type=int,help="optional reusable graph tile; exact live history across tiles")
     q.add_argument("--select-execution",action="store_true",
         help="actual native disposable batch/backend admission before preparing sustained variants")
     q.add_argument("--candidate-batch",action="append",type=int)
