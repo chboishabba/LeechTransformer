@@ -96,6 +96,9 @@ def read_values(module,a,X):
 
 def direct(module,x,past,use_cache,mask):
     """One historical normalized activation, no materialized K/V."""
+    credit_owner=getattr(module,"_sparse_credit_owner",None)
+    if credit_owner is not None:
+        return credit_owner.forward(module,x,past,use_cache,mask)
     rank_owner=getattr(module,"_rank_fibre_owner",None)
     if rank_owner is not None:return rank_owner.forward(module,x,past,use_cache,mask)
     owner=getattr(module,"_fibre_tree_owner",None)
