@@ -397,7 +397,21 @@ def main_run(a):
         from scripts.x369_local_geometric_federation import Partition,owned_step
         parts=[Partition(b.moe,training_groups,"cuda:0") for b in model.blocks]
     model.to("cuda:0")
-    if a.action=="preflight" and not registered_probe:
+    if a.action=="preflight" and a.preflight_case=="executor_parity":
+        require(step==start==0 and recurrent_executor!="source","fresh fixed executor parity")
+        from scripts.x369_executor_admission import executor_parity
+        rows=deterministic_indices(len(tr),s["batch"],1,s["seed"])
+        ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
+        before=model_digest(model)
+        result=executor_parity(model,problem(ids,reg,s["seed"]+1),recurrent_executor)
+        require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"parity source changed")
+        q=dict(case="executor_parity",objective=a.objective,method=a.method,step=step,
+            registration_sha256=file_sha256(mp),model_before_sha256=before,
+            disposable_model_after_sha256=model_digest(model),checkpoint_written=False,
+            release_admitted=False,result=result,row_indices=rows)
+        exclusive_json(d/f"preflight_{step:06d}_executor_parity.json",q)
+        print(json.dumps(q,allow_nan=False))
+    elif a.action=="preflight" and not registered_probe:
         from scripts.x369_attention_preflight import preflight
         ids=torch.as_tensor(tr[:1,:min(9,tr.shape[1])].copy(),device="cuda:0",dtype=torch.long)
         q=preflight(model,ids,a.objective,a.preflight_case,s["seed"],a.rounds,s["learning_rate"],a.sigma,retrieval)
@@ -529,7 +543,7 @@ def main_run(a):
                 if activity is not None:q.update(fixed_executor_activity=activity)
                 if credit_receipt is not None:q.update(sparse_credit=credit_receipt,development_consumer="dense_fibre")
             torch.cuda.synchronize();secs=time.perf_counter()-tic
-            require(all(bool(torch.isfinite(p).all()) for p in model.parameters()),"nonfinite model")
+            require(bool(torch.stack([torch.isfinite(p).all() for p in model.parameters()]).all()),"nonfinite model")
             q.update(step=t,row_indices=rows,seconds=secs,tokens_per_second=q["target_tokens"]/max(secs,1e-12),
                 recurrent_executor=recurrent_executor,
                 peak_bytes=torch.cuda.max_memory_allocated(),allocated_before_bytes=allocated_before,
@@ -981,7 +995,7 @@ def main():
     p.add_argument("--fine-archive",type=Path)
     p.add_argument("--kv-archive",type=Path);p.add_argument("--kv-anchor-every",type=int,default=4)
     p.add_argument("--kv-fit",type=Path);p.add_argument("--kv-fit-sha256");p.add_argument("--kv-fit-rows",type=int,default=2)
-    p.add_argument("--preflight-case",choices=("forward","cache","memory","update","registered_update"),default="forward")
+    p.add_argument("--preflight-case",choices=("forward","cache","memory","update","registered_update","executor_parity"),default="forward")
     p.add_argument("--fibre-tokens",type=int,default=17);p.add_argument("--fibre-block",type=int,default=4)
     p.add_argument("--fibre-max-nodes",type=int,default=64)
     p.add_argument("--fibre-tolerance",type=float,default=.02)
