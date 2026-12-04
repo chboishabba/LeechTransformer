@@ -364,7 +364,8 @@ class ResidentAR:
         _,a=self.residual_program.run();_,b=self.resident_credit_program.run()
         # Once the update is dispatched, device/source correspondence is
         # provisional until the exact returned bytes are mirrored.
-        for n in expected:self.signatures.pop(n,None)
+        for n in expected:
+            self.signatures.pop(n,None);self.weight_hashes.pop(n,None)
         self.pending_cut=min(self.bank_phase[n] for n in expected)
         out,c=self.head_updates[key].run()
         self.submissions+=3
