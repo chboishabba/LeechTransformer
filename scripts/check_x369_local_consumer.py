@@ -47,7 +47,8 @@ def main():
             else:refused+=1
         a=rng.normal(size=(T,B,11)).astype('f');r=rng.normal(size=y.shape).astype('f')
         W=rng.normal(size=(11,D)).astype('f');b=rng.normal(size=D).astype('f');W[0,0]+=.001
-        actual=r+(y+np.float32(.6)*(a@W+b))
+        full_y,_,_=run(x,h,theta,bias,K)
+        actual=r+(full_y+np.float32(.6)*(a@W+b))
         reopened=r+(y+np.float32(.6)*(a@W+b))
         assert actual.tobytes()==reopened.tobytes();checks+=1
         if K==2:
