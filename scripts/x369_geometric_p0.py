@@ -148,7 +148,7 @@ def continuation(s,src,gpu,mode,model,args):
     require(os.get("route_metric","source_euclidean")==s.get("route_metric","source_euclidean"),"continuation metric")
     require(os.get("hyperfabric_residual")==s.get("hyperfabric_residual"),"continuation residual")
     for k,default in (("optimizer_control",None),("joint_secant",False),
-                      ("adamw_fibre",False),("sparse_credit",None),("moment_feature",None),("recurrent_executor","source"),("eval_batch",1)):
+                      ("adamw_fibre",False),("sparse_credit",None),("moment_feature",None),("recurrent_executor","source"),("eval_batch",1),("resident_forward",None)):
         require(os.get(k,default)==s.get(k,default),"continuation learning rule "+k)
     if any(s.get(k) for k in ("optimizer_control","joint_secant","adamw_fibre","sparse_credit")) or args.method in ("adaptive_fibre","adaptive_moment"):
         require(old["source"]==src,"new optimizer/attention continuation requires identical learning source")
@@ -286,6 +286,12 @@ def main_run(a):
             and s.get("paired_training") is None and s.get("stream_training_window") is None
             and sparse_credit is None,"fixed-shape ordinary AR owner; no unverified hybrid")
         set_mode(model,recurrent_executor)
+    from models.x369_resident_forward import policy as resident_policy
+    resident=resident_policy(s)
+    if resident is not None:
+        require(a.objective=="ar" and a.method in ("adaptive","adaptive_unified")
+            and recurrent_executor!="source" and torch.version.hip,
+            "resident graph is explicit forward-only native AR")
     from scripts.x369_paired_learning import admit_pair_data,check_pair_bytes
     paired=admit_pair_data(s,spec.parent,model)
     require(a.method!="adaptive_paired" or paired is not None,"paired arm needs explicit reviewed corpus")
@@ -401,13 +407,20 @@ def main_run(a):
         from scripts.x369_local_geometric_federation import Partition,owned_step
         parts=[Partition(b.moe,training_groups,"cuda:0") for b in model.blocks]
     model.to("cuda:0")
+    if resident is not None:
+        from models.x369_resident_forward import attach
+        attach(model,s["batch"],tr.shape[1]-1,resident["reserved_cap_bytes"])
     if a.action=="preflight" and a.preflight_case=="executor_parity":
         require(step==start==0 and recurrent_executor!="source","fresh fixed executor parity")
         from scripts.x369_executor_admission import executor_parity
         rows=deterministic_indices(len(tr),s["batch"],1,s["seed"])
         ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
         before=model_digest(model)
-        result=executor_parity(model,problem(ids,reg,s["seed"]+1),recurrent_executor)
+        pr=problem(ids,reg,s["seed"]+1)
+        result=executor_parity(model,pr,recurrent_executor)
+        if resident is not None:
+            from scripts.x369_executor_admission import resident_parity
+            result["resident_forward"]=resident_parity(model,pr)
         require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"parity source changed")
         q=dict(case="executor_parity",objective=a.objective,method=a.method,step=step,
             registration_sha256=file_sha256(mp),model_before_sha256=before,
@@ -547,6 +560,10 @@ def main_run(a):
                 if activity is not None:q.update(fixed_executor_activity=activity)
                 if credit_receipt is not None:q.update(sparse_credit=credit_receipt,development_consumer="dense_fibre")
             torch.cuda.synchronize();secs=time.perf_counter()-tic
+            if resident is not None:
+                from models.x369_resident_forward import receipt as resident_receipt
+                q["resident_forward"]=resident_receipt(model)
+                require(torch.cuda.memory_reserved()<=resident["reserved_cap_bytes"],"resident forward reserved VRAM cap")
             require(bool(torch.stack([torch.isfinite(p).all() for p in model.parameters()]).all()),"nonfinite model")
             q.update(step=t,row_indices=rows,seconds=secs,tokens_per_second=q["target_tokens"]/max(secs,1e-12),
                 recurrent_executor=recurrent_executor,
