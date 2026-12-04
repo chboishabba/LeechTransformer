@@ -82,7 +82,12 @@ class ChildMonitor:
         self.device=cards[0] if len(cards)==1 else None
         self.power_path=None
         if self.device is not None:
-            paths=list((self.device/"device/hwmon").glob("hwmon*/power1_average"))
+            hwmon=self.device/"device/hwmon"
+            paths=sorted(hwmon.glob("hwmon*/power1_average"))
+            # Polaris exposes instantaneous PPT rather than average power.
+            # Preserve unique-card and unique-sensor admission; never guess
+            # between ambiguous hardware-averaged channels.
+            if not paths:paths=sorted(hwmon.glob("hwmon*/power1_input"))
             if len(paths)==1:self.power_path=paths[0]
         self.thread=threading.Thread(target=self.run,daemon=True)
     def sample(self):
@@ -113,6 +118,9 @@ class ChildMonitor:
             child_hwm_peak_observed_bytes=max(self.hwm,default=None),rss_samples=len(self.rss),
             device=None if self.device is None else str(self.device),
             power_sensor=None if self.power_path is None else str(self.power_path),
+            power_sensor_kind=None if self.power_path is None else (
+                "hardware_average" if self.power_path.name=="power1_average" else "instantaneous_input"),
+            device_power_integration="trapezoidal_sampled_span",
             device_power_samples=len(self.power),device_power_sampled_span_seconds=span,
             device_power_mean_watts=energy/span if span else None,
             device_energy_sampled_estimate_joules=energy,
