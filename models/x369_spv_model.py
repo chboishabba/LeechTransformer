@@ -61,6 +61,7 @@ class ResidentAR:
         self.calls=0;self.revision_uploads=0;self.revision_bytes=0;self.submissions=0;self.wall_seconds=0.
         self.cuts=[];self.bank_phase={};self.valid=False;self.input_key=None
         self.executed_segments=0;self.reused_segments=0;self.cache_hits=0;self.max_submit_seconds=0.
+        self.route_cut_calls=0;self.route_cut_refusals=0;self.route_program=None
         try:
             self.build();self.check_budget()
         except BaseException:self.s.close();raise
@@ -146,7 +147,9 @@ class ResidentAR:
         for j,b in enumerate(m.blocks):
             layer_phase=len(self.cuts)
             pre="l"+str(j)+"_";moe=b.moe
-            retain_even=getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2" and b.even_student is not None
+            v2=getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2"
+            retain_route=v2 and j==len(m.blocks)-1
+            retain_even=v2 and b.even_student is not None
             residual=self.buf(pre+"residual" if retain_even else "residual",(N,D))
             expert=self.buf(pre+"expert" if retain_even else "expert",(N,D))
             local_cuts={};
@@ -176,6 +179,10 @@ class ResidentAR:
             self.cut()
             route_pull=self.buf("route_pullback",(N,D+2))
             self.stage("x369_router_input_pullback",[(n2,"r"),(p,"r"),(route_pull,"w")],N,struct.pack("<3I",N,D,E))
+            route_stage=self.stages[-1]
+            if retain_route:
+                retained=self.buf("final_route_history",(N,E+K,D))
+                self.op(6,None,None,retained,None,N*(E+K),D,D)
             self.op(6,None,None,expert,None,N,D,D)
             self.op(6,None,None,obs,None,N,3*K+2,3*K+2)
             self.cut()
@@ -187,8 +194,9 @@ class ResidentAR:
             # actual segment admission still refuses slow submissions.
             tile=min(T,self.tile_tokens) if self.tile_tokens is not None else min(T,max(1,32//B)*2)
             for lo in range(0,T,tile):
-                self.stage("x369_live_c3_factored",[(n2,"r"),(p,"r"),(h,"rw"),
-                    (expert,"rw"),(obs,"rw"),(pull,"r"),(route_pull,"r")],B,
+                ports=[(n2,"r"),(p,"r"),(h,"rw"),(expert,"rw"),(obs,"rw"),(pull,"r"),(route_pull,"r")]
+                if retain_route:ports.append((retained,"rw"))
+                self.stage("x369_live_c3_retained" if retain_route else "x369_live_c3_factored",ports,B,
                     struct.pack("<7If2I",B,T,D,E,K,W,R,cap,lo,min(tile,T-lo)))
                 self.cut()
             self.observations.append((h,obs,K))
@@ -204,10 +212,17 @@ class ResidentAR:
                 if retain_even:
                     self.cut();local_cuts[pre+"even1"]=len(self.cuts)
                 a=self.affine(a,"even_output",pre+"even1",e[2])
+                if retain_route:self.cut();self.route_finish=len(self.cuts)
                 self.buf("student",(N,D));self.op(3,delta,None,"student",a,N,D,D,scale=b.even_output_scale)
                 delta="student"
             # kwargs(model) selects the teacher-erased student when guarded.
             # Unconditional residual is exactly source for ordinary AR.
+            if retain_route:
+                if b.even_student is None:self.cut();self.route_finish=len(self.cuts)
+                reweight=self.core.Stage("x369_retained_route_reweight",tuple(self.core.Port(n,access) for n,access in
+                    ((p,"r"),(route_pull,"r"),(retained,"r"),(obs,"rw"),(expert,"w"))),(N,1,1),struct.pack("<4I",N,D,E,K))
+                self.route_program=self.s.record((route_stage,reweight),downloads=(obs,))
+                self.route_obs=obs;self.route_k=K;self.route_bank=p
             target=self.buf("state"+str(j+1),(N,D))
             self.op(3,residual,None,target,delta,N,D,D);x=target
             self.cut()
@@ -276,7 +291,7 @@ class ResidentAR:
         return earliest
 
     @torch.no_grad()
-    def run(self,problem,*,full=False,force=False):
+    def run(self,problem,*,full=False,force=False,route_parameter=None):
         tic=time.perf_counter()
         x,y,attn,mask,prefix=problem
         if any(v is not None for v in (attn,mask,prefix)) or x.shape!=(self.B,self.T) or y.shape!=x.shape:
@@ -286,12 +301,29 @@ class ResidentAR:
         if np.any(a<0) or np.any(a>=self.V) or np.any(b<0) or np.any(b>=self.V):raise ValueError("source token range")
         key=(a.tobytes(),b.tobytes());fresh=key!=self.input_key
         was_valid=self.valid;self.valid=False
+        route_ok=False
+        if route_parameter is not None and self.route_program is not None and was_valid and not fresh and not force and self.pending_cut is None:
+            p=route_parameter;owner=self.model.blocks[-1].moe.c3_residual_weight
+            storage=p.untyped_storage().data_ptr()
+            aliases=[n for n,(ts,_) in self.banks.items() if any(t.untyped_storage().data_ptr()==storage for t in ts)]
+            route_ok=(p is owner and aliases==[self.route_bank] and all(
+                t is p or fingerprint(t)==sig for n,(ts,_) in self.banks.items() for t,sig in zip(ts,self.signatures.get(n,()))
+            ) and all(n in self.signatures for n in self.banks)
+                and all(t is p for t in self.banks[self.route_bank][0] if t.untyped_storage().data_ptr()==storage))
         earliest=self.bind();self.check_budget()
         if self.pending_cut is not None:
             earliest=min(earliest,self.pending_cut);self.pending_cut=None
         if force or fresh or not was_valid:earliest=0
         self.calls+=1
         receipts=[]
+        if route_ok:
+            o,q=self.route_program.run();receipts.append(q);self.route_cut_calls+=1
+            if q["submit_to_fence_seconds"]>.5:raise ValueError("retained route segment exceeded submission budget")
+            if np.any(o[self.route_obs][...,3*self.route_k+1]):
+                self.route_cut_refusals+=1;self.submissions+=1
+                self.wall_seconds+=time.perf_counter()-tic
+                return None # explicitly unresolved; next call must rebuild
+            earliest=self.route_finish
         if earliest==len(self.segments) and not full:
             # No mutation or input revision: exact resident readout is
             # already materialized. Do not submit a redundant readback.
@@ -481,6 +513,7 @@ class ResidentAR:
             executed_segments=self.executed_segments,reused_segments=self.reused_segments,
             cache_hits=self.cache_hits,max_submit_seconds=self.max_submit_seconds,native_head_updates=self.native_head_updates,
             recurrent_tile_tokens=self.tile_tokens,coordinate_patches=self.coordinate_patches,
+            retained_route_calls=self.route_cut_calls,retained_route_refusals=self.route_cut_refusals,
             retained_host_bank_bytes=sum(a.nbytes for a in self.bank_bytes.values()),
             device=self.s.device_info,combined_peak_bytes=self.combined_peak,
             combined_budget_bytes=self.combined_budget,whole_model_spv=True,intermediate_host_transfers=0,
