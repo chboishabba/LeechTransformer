@@ -159,6 +159,12 @@ class ResidentAR:
         base=("stats",)+tuple(o for h,o,k in self.observations)
         self.run_program=self.s.record(self.stages,uploads=("tokens","targets"),downloads=base)
         self.full_program=self.s.record((),downloads=("hidden","logits")+tuple(h for h,o,k in self.observations))
+        self.buf("head_credit",(D,V))
+        g=(D*V+63)//64;gx=min(g,int(self.s.limits.maxComputeWorkGroupCount[0]))
+        credit=self.core.Stage("x369_head_credit",tuple(self.core.Port(n,a) for n,a in
+            (("logits","r"),("hidden","r"),("targets","r"),("stats","r"),("head_credit","w"))),
+            (gx,(g+gx-1)//gx,1),struct.pack("<3I",N,V,D))
+        self.credit_program=self.s.record((credit,),downloads=("head_credit",))
         self.init_program=self.s.record((),uploads=tuple(self.dummies))
         self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies})
         self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
@@ -199,6 +205,13 @@ class ResidentAR:
         self.wall_seconds+=time.perf_counter()-tic
         return result
 
+    def head_credit(self,problem):
+        self.run(problem)
+        a,q=self.credit_program.run();self.submissions+=1
+        g=a["head_credit"]
+        if not np.isfinite(g).all():raise ValueError("finite native head credit")
+        return torch.from_numpy(g.T.copy()).to(problem[0].device),q
+
     def objective(self,problem):
         r=self.run(problem)
         device=problem[0].device
@@ -213,3 +226,49 @@ class ResidentAR:
             submissions=self.submissions,wall_seconds=self.wall_seconds,allocated_bytes=self.s.allocated,
             device=self.s.device_info,whole_model_spv=True,intermediate_host_transfers=0,
             backward_calls=0,weight_revision_owner="exclusive source tensor copy/add",kernel_stages=len(self.stages))
+
+
+@torch.no_grad()
+def admit(backend,problem):
+    """Actual source full forward, all route IDs/signs and terminal histories."""
+    from scripts.x369_geometric_learning import kwargs,loss,head_credit
+    from scripts.x369_source_acceptance import model_digest
+    from models.x369_resident_forward import _bitwise
+    m=backend.model;x,y,_,_,_=problem;before=model_digest(m);rows=[];hooks=[]
+    # Keep source executor independent of SPIR-V and avoid retaining
+    # a monkeypatched route observer across proposal calls.
+    modes=[getattr(b.moe,"_fixed_executor","source") for b in m.blocks]
+    for b in m.blocks:
+        b.moe._fixed_executor="source"
+        hooks.append(b.moe.register_forward_hook(lambda _,a,out:rows.append(tuple(v.detach() for v in out))))
+    try:
+        z,h,_,_,hist=m(x,return_expert_histories=True,**kwargs(m))
+        obj,ce,n=loss(m,h,z,y,None)
+        g=head_credit(m,h,y,None,proposal_only=True)
+    finally:
+        for hook in hooks:hook.remove()
+        for b,mode in zip(m.blocks,modes):b.moe._fixed_executor=mode
+    r=backend.run(problem,full=True);o=r["readout"];errors={}
+    def compare(name,a,b):
+        if isinstance(b,np.ndarray):b=torch.from_numpy(np.ascontiguousarray(b)).to(a.device)
+        # Changed FMA, GELU, reductions and norm: observed numerical parity.
+        torch.testing.assert_close(a,b.reshape_as(a),atol=5e-4,rtol=2e-3,equal_nan=False,msg=name)
+        errors[name]=float((a-b.reshape_as(a)).abs().max())
+    compare("logits",z,o["logits"]);compare("hidden",h,o["hidden"])
+    compare("ce",ce,ce.new_tensor(r["ce"]));compare("objective",obj,obj.new_tensor(r["objective"]))
+    if n!=r["targets"] or len(rows)!=len(backend.observations):raise ValueError("actual source coverage")
+    for j,(hn,on,k) in enumerate(backend.observations):
+        q=o[on];ids=torch.from_numpy(q[...,:k].astype(np.int64)).to(x.device)
+        signs=torch.from_numpy(q[...,k:2*k].copy().view(np.float32)).to(x.device)
+        if not torch.equal(ids,rows[j][2]) or not torch.equal(signs,rows[j][3]):
+            raise ValueError("native ordered route or sign differs at layer "+str(j))
+        compare("history_"+str(j),hist[j],o[hn])
+        compare("mixture_"+str(j),rows[j][4],q[...,2*k:3*k].copy().view(np.float32))
+    native_g,credit=backend.head_credit(problem);compare("head_credit",g,native_g)
+    repeated=backend.run(problem,full=True)["readout"]
+    if any(o[n].tobytes()!=repeated[n].tobytes() for n in o):
+        raise ValueError("resident program replay bytes changed")
+    if model_digest(m)!=before:raise ValueError("admission mutated original source")
+    return dict(passed=True,source_model_sha256=before,max_abs=errors,route_ids_exact=True,
+        signs_exact=True,replay_bitwise=True,backward_calls=0,head_credit_receipt=credit,
+        native=backend.receipt(),atol=5e-4,rtol=2e-3)
