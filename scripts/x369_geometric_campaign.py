@@ -70,6 +70,21 @@ print(json.dumps(dict(end=end)))
     new=dict(s,source_head=a.source_head,steps=a.steps,chunk_steps=a.chunk_steps,
         deterministic_algorithms=True)
     require(type(a.steps) is int and a.steps>=a.chunk_steps>0,"budget")
+    new.pop("checkpoint_retention",None);new.pop("campaign_milestones",None)
+    milestones=getattr(a,"milestone",None)
+    if milestones is not None:
+        schedule=segment_schedule(0,a.steps,a.chunk_steps)
+        require(len(set(milestones))==len(milestones) and 0 not in milestones
+            and a.steps in milestones and set(milestones)<=set(schedule),"milestones on actual checkpoint boundaries")
+        new["campaign_milestones"]=sorted(milestones)
+    retain=getattr(a,"retain_milestones",False)
+    max_bytes=getattr(a,"max_checkpoint_mib",None)
+    if retain:
+        require(milestones is not None and type(max_bytes) is int and max_bytes>0
+            and type(a.reserve_gib) is int and a.reserve_gib>=0,"explicit milestone retention byte budget")
+        new["checkpoint_retention"]=dict(kind="milestone_latest_v1",anchors=sorted(milestones),
+            reserve_bytes=a.reserve_gib*1024**3,max_checkpoint_bytes=max_bytes*1024**2)
+    else:require(max_bytes is None,"checkpoint limit requires explicit milestone retention")
     if a.route_metric is not None:new["route_metric"]=a.route_metric
     # These are fresh optimizer/attention experiments, not same-rule
     # continuations. Keep each variant in a separate campaign spec.
@@ -272,6 +287,16 @@ def require_dev_identity(q,*,step,objective,ids_sha,model_sha,registration_sha,t
         and (targets is None or q["target_tokens"]==targets)
         and math.isfinite(q["ce_nats"]) and q["ce_nats"]>=0,"complete checkpoint-bound development identity")
 
+def generation_jobs(plan,arm,step):
+    """Keep legacy eight-token timing filenames; long assays are separate."""
+    policies=plan["fibre"] if arm=="ar_adaptive_fibre" else [plan["ordinary"]]
+    for i,prompt in enumerate(plan["prompts"]):
+        for decode in policies:
+            yield i,prompt,decode,plan["max_tokens"],f"generation_{step:06d}_{i:02d}_{decode}.json"
+        if step in plan.get("long_steps",[]):
+            decode=plan["long_decode"];budget=plan["long_max_tokens"]
+            yield i,prompt,decode,budget,f"generation_long_{step:06d}_{i:02d}_{decode}_{budget}.json"
+
 def advance(a):
     s=strict_json(a.spec.read_bytes());source_identity(ROOT,s["source_head"])
     from scripts.x369_p0_active import admission
@@ -286,6 +311,15 @@ def advance(a):
     start=s.get("continuation",{}).get("step",0)
     schedule=segment_schedule(start,s["steps"],s["chunk_steps"])
     milestones=[start]+[t for i,t in enumerate(schedule,1) if i%a.every==0 or i==len(schedule)]
+    explicit=s.get("campaign_milestones")
+    if explicit is not None:
+        require(isinstance(explicit,list) and explicit==sorted(set(explicit))
+            and set(explicit)<=set(schedule) and s["steps"] in explicit,"registered milestones")
+        milestones=[start]+explicit
+    retention=s.get("checkpoint_retention")
+    if retention is not None:
+        require(start==0 and set(milestones[1:])<=set(retention["anchors"]),
+            "all evaluation checkpoints retained")
     if start:
         parent=Path(s["continuation"]["run"])
         old=strict_json((parent/"registration.json").read_bytes())
@@ -310,6 +344,7 @@ def advance(a):
     if registered_preflight:
         require(start==0 and all(not v.endswith("process_federated") for v in selected),"fresh registered preflight arms")
         reg["registered_update_preflight"]=True
+    if prior is None or prior.get("clock_version")==2:reg["clock_version"]=2
     if language:reg["language_quality"]=True
     if language and (prior is None or prior.get("quality_version")==2):reg["quality_version"]=2
     extended=reg.get("quality_version")==2
@@ -320,7 +355,17 @@ def advance(a):
     elif language:
         reg["generation_plan"]=dict(prompts=["Once upon a time, a little girl found","The dog looked at the little bird and"],max_tokens=8,
             ordinary="cached",fibre=["stream","stream_fibre_radix"],fibre_max_nodes=64,fibre_tolerance=.02)
+        long_tokens=getattr(a,"long_generation_tokens",None)
+        if long_tokens is not None:
+            require(type(long_tokens) is int and 8<long_tokens<=256,"long generation budget")
+            long_steps=getattr(a,"long_generation_step",None) or [start,milestones[-1]]
+            require(len(set(long_steps))==len(long_steps) and set(long_steps)<=set(milestones),"long generation milestones")
+            reg["generation_plan"].update(long_max_tokens=long_tokens,long_steps=sorted(long_steps),long_decode="stream")
     plan=reg.get("generation_plan")
+    if prior is not None and getattr(a,"long_generation_tokens",None) is not None:
+        require(plan is not None and plan.get("long_max_tokens")==a.long_generation_tokens
+            and (getattr(a,"long_generation_step",None) is None or
+                 sorted(a.long_generation_step)==plan.get("long_steps")),"generation policy immutable")
     from scripts.x369_runtime_metrics import evaluation_plan
     assays=evaluation_plan(s,a.spec.parent)
     require(assays is None or all(v.startswith("ar_") for v in selected),"AR evaluation plan")
@@ -410,20 +455,18 @@ def advance(a):
         d=a.output/arm;mp=d/"registration.json"
         m=strict_json(mp.read_bytes())
         expected=m["initial_model_sha256"] if step==start else strict_json((d/f"receipt_{step:06d}.json").read_bytes())["model_sha256"]
-        policies=plan["fibre"] if arm=="ar_adaptive_fibre" else [plan["ordinary"]]
-        for i,prompt in enumerate(plan["prompts"]):
-            for policy in policies:
-                out=d/f"generation_{step:06d}_{i:02d}_{policy}.json"
-                if not out.exists():
-                    try:invoke(a,arm,"generate","--prompt",prompt,"--max-tokens",str(plan["max_tokens"]),
-                        "--decode",policy,"--fibre-max-nodes",str(plan["fibre_max_nodes"]),
-                        "--fibre-tolerance",str(plan["fibre_tolerance"]),"--generation-receipt",str(out.resolve()))
-                    except (subprocess.TimeoutExpired,subprocess.CalledProcessError):
-                        missing.append(dict(arm=arm,step=step,prompt_index=i,policy=policy))
-                        print(json.dumps(dict(status="generation_unpaid",**missing[-1])),flush=True);continue
-                q=strict_json(out.read_bytes());g=q["generation_policy"]
-                require(q["step"]==step and q["model_sha256"]==expected and q["registration_sha256"]==sha(mp)
-                    and g["prompt"]==prompt and g["decode"]==policy and g["max_tokens"]==plan["max_tokens"],"generation identity")
+        for i,prompt,decode,budget,name in generation_jobs(plan,arm,step):
+            out=d/name
+            if not out.exists():
+                try:invoke(a,arm,"generate","--prompt",prompt,"--max-tokens",str(budget),
+                    "--decode",decode,"--fibre-max-nodes",str(plan["fibre_max_nodes"]),
+                    "--fibre-tolerance",str(plan["fibre_tolerance"]),"--generation-receipt",str(out.resolve()))
+                except (subprocess.TimeoutExpired,subprocess.CalledProcessError):
+                    missing.append(dict(arm=arm,step=step,prompt_index=i,policy=decode,max_tokens=budget))
+                    print(json.dumps(dict(status="generation_unpaid",**missing[-1])),flush=True);continue
+            q=strict_json(out.read_bytes());g=q["generation_policy"]
+            require(q["step"]==step and q["model_sha256"]==expected and q["registration_sha256"]==sha(mp)
+                and g["prompt"]==prompt and g["decode"]==decode and g["max_tokens"]==budget,"generation identity")
         return missing
     with run_lock(a.output.resolve()):
         a.output.mkdir(parents=True,exist_ok=True);mp=a.output/"campaign.json"
@@ -621,7 +664,10 @@ def report(a):
                 expected=m["initial_model_sha256"] if t==start else strict_json((d/f"receipt_{t:06d}.json").read_bytes())["model_sha256"]
                 if t!=start:
                     cp=d/f"step_{t:06d}.pt";receipt=strict_json((d/f"receipt_{t:06d}.json").read_bytes())
-                    checkpoints.append(dict(step=t,bytes=cp.stat().st_size,publication=receipt.get("checkpoint_metrics")))
+                    publication=receipt.get("checkpoint_metrics")
+                    checkpoints.append(dict(step=t,bytes=cp.stat().st_size if cp.exists() else None,
+                        original_bytes=None if publication is None else publication.get("bytes"),
+                        payload_retired=not cp.exists(),publication=publication))
                 if assays is not None and t in reg["milestones"]:
                     for kind in extra:
                         for name,v in assays[kind].items():
@@ -635,14 +681,13 @@ def report(a):
                             extra[kind].setdefault(name,[]).append(q)
                 plan=reg.get("generation_plan")
                 if plan is not None and t in reg["milestones"]:
-                    for j,prompt in enumerate(plan["prompts"]):
-                        for policy in (plan["fibre"] if arm=="ar_adaptive_fibre" else [plan["ordinary"]]):
-                            p=d/f"generation_{t:06d}_{j:02d}_{policy}.json"
-                            if not p.exists():missing_generation.append(dict(step=t,prompt_index=j,policy=policy));continue
-                            q=strict_json(p.read_bytes());g=q["generation_policy"]
-                            require(q["step"]==t and q["model_sha256"]==expected and q["registration_sha256"]==sha(mp)
-                                and g["prompt"]==prompt and g["decode"]==policy and g["max_tokens"]==plan["max_tokens"],"generation report identity")
-                            generations.append(q)
+                    for j,prompt,decode,budget,name in generation_jobs(plan,arm,t):
+                        p=d/name
+                        if not p.exists():missing_generation.append(dict(step=t,prompt_index=j,policy=decode,max_tokens=budget));continue
+                        q=strict_json(p.read_bytes());g=q["generation_policy"]
+                        require(q["step"]==t and q["model_sha256"]==expected and q["registration_sha256"]==sha(mp)
+                            and g["prompt"]==prompt and g["decode"]==decode and g["max_tokens"]==budget,"generation report identity")
+                        generations.append(q)
                 for kind in (("ar",) if reg.get("language_quality") else ("ar","block")):
                     label=("quality_v2_" if reg.get("quality_version")==2 else "quality_" if reg.get("language_quality") else "")+kind
                     p=d/f"dev_{label}_{t:06d}.json"
@@ -684,6 +729,9 @@ def main():
     for k in ("spec","old-checkout","output"):z.add_argument("--"+k,type=Path,required=True)
     z.add_argument("--source-head",required=True);z.add_argument("--steps",type=int,default=20)
     z.add_argument("--chunk-steps",type=int,default=1)
+    z.add_argument("--milestone",action="append",type=int)
+    z.add_argument("--retain-milestones",action="store_true",help="NEW run: retain anchors/latest, deliberately retire superseded nonanchor payloads")
+    z.add_argument("--max-checkpoint-mib",type=int);z.add_argument("--reserve-gib",type=int,default=4)
     z.add_argument("--corpus",type=Path);z.add_argument("--corpus-sha256")
     z.add_argument("--warm-parent-run",type=Path);z.add_argument("--warm-parent-step",type=int)
     z.add_argument("--evaluation-plan",type=Path);z.add_argument("--evaluation-plan-sha256")
@@ -716,6 +764,8 @@ def main():
     z.add_argument("--baseline-only",action="store_true",help="native preflight and baseline receipts only; no persistent updates")
     z.add_argument("--preflight",action="store_true",help="bounded disposable source checks at initial warm step")
     z.add_argument("--registered-update-preflight",action="store_true",help="new campaign: actual first registered training chunk without checkpoint publication")
+    z.add_argument("--long-generation-tokens",type=int)
+    z.add_argument("--long-generation-step",action="append",type=int)
     z=sub.add_parser("report")
     for k in ("spec","output"):z.add_argument("--"+k,type=Path,required=True)
     a=p.parse_args();{"prepare":prepare,"extend":extend,"audit-inputs":audit_inputs,"advance":advance,"report":report}[a.action](a)
