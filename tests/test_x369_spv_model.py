@@ -38,6 +38,9 @@ class WholeSPV(unittest.TestCase):
         p=dict(kind="resident_ar_v1",core_root="/tmp/core",core_head="a"*40,
             device_index=0,allocation_bytes=1024,combined_budget_bytes=2048)
         self.assertEqual(policy(dict(spv_forward=p)),p)
+        v2=dict(p,kind="resident_ar_consumer_cut_v2",tile_tokens=16)
+        self.assertEqual(policy(dict(spv_forward=v2)),v2)
+        with self.assertRaises(ValueError):policy(dict(spv_forward=dict(v2,tile_tokens=0)))
         for bad in (dict(p,allocation_bytes=0),dict(p,core_root="relative"),dict(p,kind="auto")):
             with self.assertRaises(ValueError):policy(dict(spv_forward=bad))
 
@@ -49,7 +52,7 @@ class WholeSPV(unittest.TestCase):
             Port=lambda n,v:SimpleNamespace(name=n,access=v),
             Stage=lambda shader,ports,groups,push:SimpleNamespace(shader=shader,ports=ports,groups=groups,push=push))
         a.banks={};a.stages=[];a.observations=[];a.signatures={};a.weight_hashes={}
-        a.cuts=[];a.bank_phase={}
+        a.cuts=[];a.bank_phase={};a.tile_tokens=None
         a.revision_uploads=a.revision_bytes=a.submissions=0
         # Only the planner is under test; no CPU model substitution for
         # shader execution. Recurrent ABI pack has separate native parity.
