@@ -18,6 +18,10 @@ def source_observe(model,problem,*,literal=False,retained=None,start=0):
     if start and (retained is None or "boundaries" not in retained):
         raise ValueError("complete source boundary required")
     if start==0 and retained is not None:
+        if retained.get("want_final_affine"):
+            b=model.blocks[-1]
+            hooks.append(b.even_student[-1].register_forward_pre_hook(lambda _,a:retained.setdefault("affine_inputs",[]).append(a[0].detach())))
+            hooks.append(b.register_forward_hook(lambda _,a,o:retained.setdefault("affine_raw",[]).append(o[0].detach())))
         for b in model.blocks:
             hooks.append(b.register_forward_pre_hook(lambda _,a:boundaries.append(a[0].detach().clone())))
     for b in model.blocks[start:]:
@@ -42,6 +46,10 @@ def source_observe(model,problem,*,literal=False,retained=None,start=0):
         if start==0 and retained is not None:
             if len(boundaries)!=len(model.blocks):raise ValueError("source boundary coverage")
             retained.update(boundaries=boundaries,hidden=h.detach().clone(),routes=out)
+            if retained.get("want_final_affine"):
+                if len(retained.get("affine_inputs",[]))!=1 or len(retained.get("affine_raw",[]))!=1:
+                    raise ValueError("literal final affine source observation")
+                retained["affine_logits"]=z.detach()
         return obj,out
     finally:
         for hook in hooks:hook.remove()
@@ -144,9 +152,12 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
     Deterministic work cap and cursor, independent of measured clocks.
     """
     from scripts.x369_adaptive_forward import native_coordinate
-    from scripts.x369_geometric_learning import direction
+    from scripts.x369_geometric_learning import direction,final_raw_credit
     before=backend.receipt();tic=time.perf_counter()
-    retained={};source,routes=source_observe(model,problem,retained=retained)
+    final=model.blocks[-1].even_student
+    has_affine=final is not None and final[-1].weight.requires_grad
+    affine_visit=has_affine and t%4==2
+    retained={"want_final_affine":affine_visit};source,routes=source_observe(model,problem,retained=retained)
     base,ce,n=source;native=backend.run(problem)
     if not matches(source,routes,native):raise ValueError("native baseline source route/sign/objective mismatch")
     calls=1;accepted=False;winning_guard=None;reopened_blocks=0;trials=[];credit=None
@@ -154,8 +165,16 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
         name="head.weight";p=model.head.weight;kind="native_head_credit";count=1
         if not p.requires_grad:raise ValueError("trainable source head")
         proposals=(None,)
+    elif affine_visit:
+        p=final[-1].weight;name=f"blocks.{len(model.blocks)-1}.even_student.final.weight"
+        kind="retained_final_affine";count=1;proposals=(None,)
+        y=problem[1];raw=retained["affine_raw"][0];a=retained["affine_inputs"][0]
+        g=final_raw_credit(model,raw,retained["affine_logits"],y,None,n,include_resonance=True)*model.blocks[-1].even_output_scale
+        affine_gradient=g.flatten(0,1).T@a.flatten(0,1)
+        if affine_gradient.shape!=p.shape or not bool(torch.isfinite(affine_gradient).all()):raise ValueError("finite source affine credit")
+        credit=dict(kind="existing_final_raw_credit",weight_gradient_norm=float(affine_gradient.norm()),additional_baseline_forwards=0)
     else:
-        visit=t//2-1;name,p,epoch,families=adaptive_parameter(model,visit)
+        visit=t//4-1 if has_affine else t//2-1;name,p,epoch,families=adaptive_parameter(model,visit)
         # Every two complete family rounds visit the next native axis.
         # Interleave the existing C3 rank-one chart without dropping the
         # native complement; other tensor ranks keep their native axis.
@@ -171,7 +190,8 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
     try:
         for signed in proposals:
             sparse=False
-            if signed is None:credit=backend.head_propose(problem,lr)
+            if kind=="native_head_credit":credit=backend.head_propose(problem,lr)
+            elif kind=="retained_final_affine":p.copy_(old-lr*affine_gradient)
             elif kind=="native" and p.is_contiguous():
                 idx=coordinate%p.numel()
                 # Preserve every other bitword, including signed zero.
@@ -215,6 +235,7 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
         native_proposal=dict(kind=kind,trials=trials,proposal_cap=count,
             skipped=count-len(trials),mixed_secants_evaluated=0,
             terminal="verified_improvement" if accepted else "unresolved",
+            final_affine_available=has_affine,
             global_optimum_claimed=False,unvisited_candidates_ruled_out=False,credit=credit),
         spv_forward=after,train_ce_before=float(ce),train_ce_after=float(end_ce),
         objective_before=float(base),objective_after=float(end),target_tokens=n,
