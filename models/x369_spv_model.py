@@ -256,6 +256,8 @@ class ResidentAR:
             receipts.append(r)
         for program in self.segments[earliest:]:
             _,r=program.run();receipts.append(r)
+            if r["submit_to_fence_seconds"]>.5:
+                raise ValueError("resident segment exceeded 0.5s measured submission budget")
         self.executed_segments+=len(self.segments)-earliest
         self.reused_segments+=earliest
         if earliest==len(self.segments):self.cache_hits+=1
@@ -358,6 +360,8 @@ def admit(backend,problem):
         compare("mixture_"+str(j),rows[j][4],q[...,2*k:3*k].copy().view(np.float32))
     native_g,credit=backend.head_credit(problem);compare("head_credit",g,native_g)
     from scripts.x369_spv_learning import source_observe,matches
+    fixed_source,fixed_routes=source_observe(m,problem)
+    if not matches(fixed_source,fixed_routes,r):raise ValueError("registered factored source guard differs")
     revision=backend.weight_hashes["head_bank"]
     p=m.head.weight;d=int(h.abs().amax((0,1)).argmax());old=p[0,d].clone()
     try:
@@ -377,5 +381,5 @@ def admit(backend,problem):
         raise ValueError("resident program replay bytes changed")
     if model_digest(m)!=before:raise ValueError("admission mutated original source")
     return dict(passed=True,source_model_sha256=before,max_abs=errors,route_ids_exact=True,
-        signs_exact=True,replay_bitwise=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
+        signs_exact=True,replay_bitwise=True,retained_suffix_bitwise=True,registered_source_guard_verified=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
         native=backend.receipt(),atol=5e-4,rtol=2e-3)
