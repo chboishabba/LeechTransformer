@@ -204,7 +204,14 @@ def run(a):
         start=time.perf_counter()
         baseline=student_rollout_cross_entropy(
             model,dev,batch=a.batch,device=a.device)
-        trace=[]
+        trace=[];admission_receipt=None
+        if producer_tile is not None and method.startswith("dust"):
+            from scripts.x369_streamed_dust import admit_streamed
+            probe_rng=torch.Generator(device=a.device);probe_rng.manual_seed(a.seed+29)
+            sample=torch.as_tensor(fit[order[:a.batch]],device=a.device,dtype=torch.long)
+            admission_receipt=admit_streamed(model,linear,sample,k=a.probes,gamma=a.gamma,sigma=a.sigma,
+                tile=producer_tile,generator=probe_rng,antithetic=method=="dust_antithetic",
+                max_state_bytes=a.credit_state_mib*1024**2,max_cache_bytes=a.cache_mib*1024**2)
         calls=0;backs=0;target_evaluations=0;input_evaluations=0
         for step in range(a.steps):
             ids=torch.as_tensor(
@@ -240,7 +247,7 @@ def run(a):
             "final_development_ce":final,
             "development_ce_improvement":baseline-final,
             "steps":a.steps,"train_forward_calls":calls,
-            "train_backward_calls":backs,
+            "train_backward_calls":backs,"streamed_source_admission":admission_receipt,
             "train_input_token_evaluations":input_evaluations,
             "train_target_token_evaluations":target_evaluations,
             "total_elapsed_including_dev_seconds":seconds,
