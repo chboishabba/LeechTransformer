@@ -198,7 +198,11 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
     from scripts.x369_geometric_learning import direction,final_raw_credit
     before=backend.receipt();tic=time.perf_counter()
     final=model.blocks[-1].even_student;core=model.blocks[-1].moe
-    has_route=core.top_k==2 and core.c3_residual_weight.requires_grad and source_cut(model,core.c3_residual_weight)==len(model.blocks)-1
+    route_p=core.c3_residual_weight
+    route_aliases=[n for n,p in model.named_parameters(remove_duplicate=False)
+        if p.untyped_storage().data_ptr()==route_p.untyped_storage().data_ptr()]
+    has_route=core.top_k==2 and route_p.requires_grad and route_aliases==[
+        f"blocks.{len(model.blocks)-1}.moe.c3_residual_weight"]
     route_visit=has_route and t%8==4
     has_affine=final is not None and final[-1].weight.requires_grad
     affine_visit=has_affine and t%4==2
