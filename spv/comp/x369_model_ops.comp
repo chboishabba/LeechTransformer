@@ -12,7 +12,7 @@ float erf_approx(float v){
     return sign(v)*(1.0-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*exp(-v*v));
 }
 void main(){
-    uint i=gl_GlobalInvocationID.x;
+    uint i=gl_GlobalInvocationID.x+gl_GlobalInvocationID.y*gl_NumWorkGroups.x*64u;
     if(i>=p.N*p.O)return;
     uint r=i/p.O,j=i%p.O;
     float v=0.0;
