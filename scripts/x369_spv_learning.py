@@ -11,28 +11,54 @@ from scripts.x369_geometric_learning import forward,shared_readout
 from scripts.x369_adaptive_forward import adaptive_step,adaptive_parameter
 
 @torch.no_grad()
-def source_observe(model,problem,*,literal=False):
-    from scripts.x369_geometric_learning import kwargs,loss
+def source_observe(model,problem,*,literal=False,retained=None,start=0):
+    from scripts.x369_geometric_learning import kwargs,loss,suffix_hidden
     modes=[getattr(b.moe,"_fixed_executor","source") for b in model.blocks]
-    hooks=[];rows=[]
-    for b in model.blocks:
+    hooks=[];rows=[];boundaries=[]
+    if start and (retained is None or "boundaries" not in retained):
+        raise ValueError("complete source boundary required")
+    if start==0 and retained is not None:
+        for b in model.blocks:
+            hooks.append(b.register_forward_pre_hook(lambda _,a:boundaries.append(a[0].detach().clone())))
+    for b in model.blocks[start:]:
         if literal:b.moe._fixed_executor="source"
         hooks.append(b.moe.register_forward_hook(lambda _,a,o:rows.append((o[2].detach(),o[3].detach()))))
     try:
         x,y,attn,mask,prefix=problem
-        z,h,_,_=model(x,**kwargs(model))
+        if start==0:
+            z,h,_,_=model(x,**kwargs(model))
+        elif start==len(model.blocks):
+            h=retained["hidden"];z=model.head(h)
+        else:
+            h=suffix_hidden(model,problem,start,retained["boundaries"][start]);z=model.head(h)
         obj=loss(model,h,z,y,None)
         # One packed observation transfer per dtype, not a per-layer sync.
-        ids=torch.cat([a.reshape(-1) for a,b in rows]).cpu().numpy()
-        signs=torch.cat([b.reshape(-1) for a,b in rows]).cpu().numpy()
-        offset=0;out=[]
+        ids=torch.cat([a.reshape(-1) for a,b in rows]).cpu().numpy() if rows else None
+        signs=torch.cat([b.reshape(-1) for a,b in rows]).cpu().numpy() if rows else None
+        offset=0;out=[] if start==0 else list(retained["routes"][:start])
         for a,b in rows:
             n=a.numel();out.append((ids[offset:offset+n].reshape(tuple(a.shape)),signs[offset:offset+n].reshape(tuple(b.shape))))
             offset+=n
+        if start==0 and retained is not None:
+            if len(boundaries)!=len(model.blocks):raise ValueError("source boundary coverage")
+            retained.update(boundaries=boundaries,hidden=h.detach().clone(),routes=out)
         return obj,out
     finally:
         for hook in hooks:hook.remove()
         for b,mode in zip(model.blocks,modes):b.moe._fixed_executor=mode
+
+def source_cut(model,p):
+    # A complete source suffix is valid only if every alias starts at or
+    # after this boundary. Unknown consumers force the full source.
+    names=[n for n,q in model.named_parameters(remove_duplicate=False)
+        if q.untyped_storage().data_ptr()==p.untyped_storage().data_ptr()]
+    if not names:return 0
+    cuts=[]
+    for n in names:
+        if n.startswith("blocks."):cuts.append(int(n.split(".")[1]))
+        elif n.startswith("head."):cuts.append(len(model.blocks))
+        else:return 0
+    return min(cuts)
 
 def matches(source,routes,native):
     obj,ce,n=source
@@ -47,7 +73,7 @@ def step(backend,model,problem,t,lr,sigma,*,coupled=True):
     if not (type(t) is int and t>=1 and math.isfinite(lr) and lr>0 and math.isfinite(sigma) and sigma>0):
         raise ValueError("explicit native forward update policy")
     before=backend.receipt();tic=time.perf_counter()
-    source,routes=source_observe(model,problem);base,ce,n=source
+    retained={};source,routes=source_observe(model,problem,retained=retained);base,ce,n=source
     r=backend.run(problem)
     if not matches(source,routes,r):raise ValueError("native baseline source route/sign/objective mismatch")
     source_calls=1
@@ -77,10 +103,12 @@ def step(backend,model,problem,t,lr,sigma,*,coupled=True):
             resident_accept=bool(proposal["accepted"])
         except BaseException:
             p.copy_(old);raise
-    accepted=False;winning_guard=None
+    accepted=False;winning_guard=None;reopened_blocks=0
     try:
         if resident_accept and not torch.equal(p,old):
-            current,ordered=source_observe(model,problem);source_calls+=1
+            cut=source_cut(model,p)
+            current,ordered=source_observe(model,problem,retained=retained if cut else None,start=cut);source_calls+=1
+            reopened_blocks=len(model.blocks)-cut
             actual,actual_ce,nn=current
             if nn!=n:raise ValueError("source target coverage changed")
             winning_guard=matches(current,ordered,backend.last)
@@ -92,6 +120,7 @@ def step(backend,model,problem,t,lr,sigma,*,coupled=True):
     if after["calls"]<=before["calls"]:raise ValueError("native proposal not exercised")
     return dict(parameter=name,accepted=accepted,source_reopened=source_calls>1,
         original_source_objective_acceptance=all(getattr(b.moe,"_fixed_executor","source")=="source" for b in model.blocks),
+        source_guard_reopened_blocks=reopened_blocks,source_guard_baseline_blocks=len(model.blocks),
         registered_source_objective_acceptance=True,source_guard_executor=getattr(model.blocks[0].moe,"_fixed_executor","source"),baseline_route_guard=True,winning_route_guard=winning_guard,source_forward_calls=source_calls,
         native_model_calls=after["calls"]-before["calls"],
         native_executed_segments=after["executed_segments"]-before["executed_segments"],
