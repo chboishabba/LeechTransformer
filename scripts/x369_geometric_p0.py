@@ -647,6 +647,12 @@ def main_run(a):
                     checkpoint_clock_not_measured=True))
             exclusive_json(d/f"preflight_{step:06d}_registered_update.json",q)
             print(json.dumps(q,allow_nan=False));return
+        floor=s.get("min_training_tok_s")
+        if floor is not None and floor>=900.:
+            current=[q for q in trace if step<q["step"]<=end]
+            tokens=sum(q["target_tokens"] for q in current);seconds=sum(q["seconds"] for q in current)
+            require(len(current)==end-step and seconds>0 and tokens/seconds>=floor,
+                "production chunk below registered P0 learning throughput; checkpoint not advanced")
         if cont is not None:
             parent=Path(cont["parent_run"]);t=cont["step"]
             require(file_sha256(parent/"registration.json")==cont["registration_sha256"] and
