@@ -18,7 +18,7 @@ from scripts.x369_source_acceptance import source_identity
 ROOT=Path(__file__).resolve().parents[1]
 
 def arm_specs(base,chunk,baseline_steps,repair_steps,checkpoint_bytes,reserve_bytes,
-              *,euclidean=False,muon_lr=None,parity_steps=2,resident_forward=None):
+              *,euclidean=False,muon_lr=None,parity_steps=2,resident_forward=None,spv_forward=None):
     require(type(chunk) is int and chunk>0 and 2<=repair_steps<=baseline_steps
         and repair_steps%chunk==0 and 2<=parity_steps<=32 and parity_steps%2==0,
         "shared checkpoint cadence and parity horizon")
@@ -27,13 +27,16 @@ def arm_specs(base,chunk,baseline_steps,repair_steps,checkpoint_bytes,reserve_by
         "ordinary admitted warm AR source")
     common=copy.deepcopy(base)
     for k in ("checkpoint_retention","campaign_milestones","joint_secant","optimizer_control",
-              "adamw_fibre","sparse_credit","route_metric","resident_forward"):
+              "adamw_fibre","sparse_credit","route_metric","resident_forward","spv_forward"):
         common.pop(k,None)
     shared=[t for t in (64,128,256,512) if t<repair_steps and t%chunk==0]+[repair_steps]
     baseline=sorted(set(shared+[t for t in (512,) if repair_steps<t<baseline_steps and t%chunk==0]+[baseline_steps]))
     variants=[("adamw","ar_adamw",baseline_steps,baseline,{"route_metric":"source_euclidean"}),
               ("fisher_joint","ar_adaptive_unified",repair_steps,shared,
                {"route_metric":"fisher384","joint_secant":True})]
+    if spv_forward is not None:
+        variants.insert(0,("spv_adaptive","ar_adaptive_unified",repair_steps,shared,
+            {"route_metric":"source_euclidean","joint_secant":True,"spv_forward":copy.deepcopy(spv_forward)}))
     if euclidean:variants.append(("adaptive_euclidean","ar_adaptive_unified",repair_steps,shared,
                                   {"route_metric":"source_euclidean"}))
     if muon_lr is not None:
@@ -43,7 +46,7 @@ def arm_specs(base,chunk,baseline_steps,repair_steps,checkpoint_bytes,reserve_by
     result={}
     for label,arm,steps,milestones,settings in variants:
         spec=copy.deepcopy(common);spec.update(settings)
-        if resident_forward is not None and arm=="ar_adaptive_unified":
+        if resident_forward is not None and arm=="ar_adaptive_unified" and label!="spv_adaptive":
             require(spec.get("recurrent_executor","source")!="source","resident requires fixed executor")
             spec["resident_forward"]=copy.deepcopy(resident_forward)
         require(set(milestones)<=set(segment_schedule(0,steps,chunk)),"actual milestone boundaries")
@@ -83,7 +86,18 @@ def prepare(a):
             require(type(a.resident_tile) is int and a.resident_tile>0,"positive resident tile")
             resident["tile_tokens"]=a.resident_tile
     else:require(a.resident_tile is None,"resident tile requires --resident-forward")
-    s.pop("resident_forward",None)
+    s.pop("resident_forward",None);s.pop("spv_forward",None)
+    spv=None
+    if a.spv_core_root is not None or a.spv_core_head is not None:
+        from models.x369_spv_model import policy
+        require(a.spv_core_root is not None and a.spv_core_head is not None
+            and a.spv_allocation_mib>0 and resident is None and not a.select_execution,
+            "pinned SPIR-V source, explicit batch and budget; no unrelated HIP/AdamW selection")
+        spv=policy({"spv_forward":dict(kind="resident_ar_v1",
+            core_root=str(a.spv_core_root.resolve(strict=True)),core_head=a.spv_core_head,
+            device_index=a.spv_device_index,allocation_bytes=a.spv_allocation_mib*1024**2)})
+        from models.x369_spv_recurrence import core_module
+        core_module(spv["core_root"],spv["core_head"])
     root=a.output.resolve();selection=None
     if a.select_execution:
         from scripts.x369_executor_select import select_execution
@@ -105,7 +119,7 @@ def prepare(a):
     require(type(s["eval_batch"]) is int and 1<=s["eval_batch"]<=a.eval_rows,"dev batch within shard")
     max_bytes=a.checkpoint_mib*1024**2;reserve=a.reserve_gib*1024**3
     variants=arm_specs(s,a.chunk,a.baseline_steps,a.repair_steps,max_bytes,reserve,
-        euclidean=a.euclidean,muon_lr=a.muon_lr,parity_steps=a.parity_steps,resident_forward=resident)
+        euclidean=a.euclidean,muon_lr=a.muon_lr,parity_steps=a.parity_steps,resident_forward=resident,spv_forward=spv)
     # All parity payloads retained (one uninterrupted and two split files).
     # One active nonanchor and publication allowance per arm; conservative.
     counts=sum(planned_payload_budget(len(v["spec"]["campaign_milestones"]),1,max_bytes,0)["max_simultaneous_payloads"]+3
@@ -191,8 +205,8 @@ def run(a):
         # experimental arm cannot block the primary competency trajectory.
         import subprocess
         failures=[];failed=set();completed=set();progress={}
-        independent_forward=any(strict_json((root/f"{label}.json").read_bytes()).get("resident_forward") is not None
-            for label in m["arms"])
+        independent_forward=any(any(strict_json((root/f"{label}.json").read_bytes()).get(k) is not None
+            for k in ("resident_forward","spv_forward")) for label in m["arms"])
         while True:
             for label,v in m["arms"].items():
                 if label in failed or label in completed:continue
@@ -200,6 +214,22 @@ def run(a):
                     if label in ("fisher_joint","adaptive_euclidean"):
                         source_gate(root,m,"adaptive",("tests.test_x369_adaptive_forward","tests.test_x369_route_geometry384"))
                     out=root/f"parity_{label}";sp=root/f"{label}.json";rp=out/"result.json"
+                    if label=="spv_adaptive":
+                        import sys
+                        source_gate(root,m,"spv",("tests.test_x369_spv_model",))
+                        proof=root/"spv_source_admission"
+                        receipt=proof/"preflight_000000_spv_model.json"
+                        if not receipt.exists():
+                            subprocess.run([sys.executable,"-m","scripts.x369_geometric_p0","preflight",
+                                "--spec",str(sp),"--output",str(proof),"--method","adaptive_unified","--objective","ar",
+                                "--prefix",str(m["prefix"]),"--rounds",str(m["rounds"]),"--sigma",str(m["sigma"]),
+                                "--eval-rows",str(m["eval_rows"]),"--preflight-case","spv_model"],cwd=ROOT,
+                                check=True,timeout=m["timeout"])
+                        q=strict_json(receipt.read_bytes());reg=strict_json((proof/"registration.json").read_bytes())
+                        require(reg["spec"]==strict_json(sp.read_bytes()) and q["registration_sha256"]==sha(proof/"registration.json")
+                            and q["model_before_sha256"]==reg["initial_model_sha256"] and q["result"]["passed"] is True
+                            and q["result"]["route_ids_exact"] is True and q["result"]["signs_exact"] is True
+                            and q["result"]["replay_bitwise"] is True,"whole resident actual source admission")
                     if not rp.exists():
                         parity(SimpleNamespace(spec=sp,output=out,method=v["arm"].split("_",1)[1],objective="ar",
                             steps=v["parity_steps"],split=v["parity_steps"]//2,prefix=m["prefix"],rounds=m["rounds"],
@@ -250,6 +280,8 @@ def main():
     q.add_argument("--eval-batch",type=int,help="explicit AR dev batch within shard")
     q.add_argument("--min-training-tok-s",type=float,default=100.,
         help="actual first registered training chunk must pay this engineering floor")
+    q.add_argument("--spv-core-root",type=Path);q.add_argument("--spv-core-head")
+    q.add_argument("--spv-device-index",type=int,default=0);q.add_argument("--spv-allocation-mib",type=int,default=2048)
     q.add_argument("--resident-forward",action="store_true",help="opt-in native HIP graph recurrence for forward-only arms")
     q.add_argument("--resident-tile",type=int,help="optional reusable graph tile; exact live history across tiles")
     q.add_argument("--select-execution",action="store_true",
