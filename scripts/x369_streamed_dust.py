@@ -94,3 +94,45 @@ def step(model,linear,ids,*,lr,**kw):
     linear.weight.add_(dw,alpha=-lr)
     if linear.bias is not None:linear.bias.add_(db,alpha=-lr)
     return q
+
+
+@torch.no_grad()
+def admit_streamed(model,linear,ids,*,k,gamma,sigma,tile,generator,antithetic,
+                   max_state_bytes,max_cache_bytes):
+    """Actual registered source-window guard, paid before any update."""
+    import time
+    from scripts.compare_c2_forward_only_optimizer import batch_loss,probe_source_future
+    tic=time.perf_counter()
+    B,N=ids.shape;T=N-1;D=linear.out_features
+    z=torch.randn((k//2 if antithetic else k,B,T,D),generator=generator,
+        device=ids.device,dtype=linear.weight.dtype)
+    probes=torch.cat((z,-z),0) if antithetic else z
+    captured=[];noise=[None]
+    def before(_m,args):
+        if not captured:captured.append(args[0].detach().clone())
+    def after(_m,args,out):return out if noise[0] is None else out+sigma*noise[0]
+    hi=linear.register_forward_pre_hook(before);ho=linear.register_forward_hook(after)
+    try:
+        baseline=batch_loss(model,ids);ls=[]
+        for j in range(k):
+            noise[0]=torch.cat((probes[j],torch.zeros_like(probes[j,:,:1])),1)
+            ls.append(batch_loss(model,ids))
+    finally:hi.remove();ho.remove()
+    losses=torch.stack(ls);future=probe_source_future(losses-losses.mean(0,keepdim=True),gamma)
+    g=(future[...,None]*probes).mean(0)/sigma
+    expected_w=torch.einsum("btd,bth->dh",g,captured[0][:,:-1])/(B*T)
+    expected_b=g.mean((0,1));observed=[]
+    w,b,q=streamed_credit(model,linear,ids,k=k,gamma=gamma,sigma=sigma,tile=tile,generator=None,
+        antithetic=antithetic,max_state_bytes=max_state_bytes,max_cache_bytes=max_cache_bytes,
+        probes=probes,observe=lambda a,n,l:observed.append(l.clone()))
+    tol=(2e-9,2e-8) if w.dtype==torch.float64 else (5e-5,5e-3)
+    errs={}
+    for name,v,r in (("losses",torch.cat(observed,2),torch.cat((baseline[None],losses),0)),
+                     ("weight_credit",w,expected_w),("bias_credit",b,expected_b)):
+        torch.testing.assert_close(v,r,atol=tol[0],rtol=tol[1],equal_nan=False,msg=name)
+        errs[name]=float((v-r).abs().max())
+    if ids.device.type=="cuda":torch.cuda.synchronize(ids.device)
+    return dict(passed=True,source_population=k,source_target_tokens=B*T,
+        atol=tol[0],rtol=tol[1],max_abs=errs,elapsed_seconds=time.perf_counter()-tic,
+        original_full_probe_forwards=k+1,streamed=q,backward_calls=0,
+        same_probe_values=True,source_written_weights_unchanged=True)
