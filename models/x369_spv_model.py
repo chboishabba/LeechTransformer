@@ -39,7 +39,7 @@ def fingerprint(t):
 
 class ResidentAR:
     def __init__(self,model,B,T,p):
-        if (model.training or model.cfg.attention_mode!="kv" or model.resonator is not None
+        if (model.training or model.cfg.attention_mode!="kv"
                 or not 1<=T<=min(model.cfg.block_size,512) or B<1):
             raise ValueError("ordinary original KV AR source domain")
         self.model=model;self.B=B;self.T=T;self.N=B*T
@@ -81,7 +81,7 @@ class ResidentAR:
         return self.bank(n,[m.weight,m.bias],lambda:np.concatenate([cpu_array(m.weight),cpu_array(m.bias)]))
 
     def stage(self,shader,ports,groups,push):
-        self.stages.append(self.core.Stage(shader,tuple(self.core.Port(n,a) for n,a in ports),(groups,1,1),push))
+        self.stages.append(self.core.Stage(shader,tuple(self.core.Port(n,a) for n,a in ports),groups if isinstance(groups,tuple) else (groups,1,1),push))
 
     def op(self,op,a,w,c,b,N,I,O,*,flags=0,scale=1.,extra=0):
         # Distinct initialized dummy ports for unused bindings. The shader
@@ -89,8 +89,9 @@ class ResidentAR:
         used={n for n in (a,w,c,b) if n is not None}
         dummy=iter(n for n in self.dummies if n not in used)
         a,w,b=(next(dummy) if n is None else n for n in (a,w,b))
+        g=(N*O+63)//64;gx=min(g,int(self.s.limits.maxComputeWorkGroupCount[0]))
         self.stage("x369_model_ops",[(a,"r"),(w,"r"),(c,"w"),(b,"r")],
-            (N*O+63)//64,struct.pack("<6IfI",op,N,I,O,0,flags,scale,extra))
+            (gx,(g+gx-1)//gx,1),struct.pack("<6IfI",op,N,I,O,0,flags,scale,extra))
 
     def affine(self,a,c,n,m,gelu=False):
         w=self.linear_bank(n,m);self.buf(c,(self.N,m.out_features))
@@ -139,7 +140,7 @@ class ResidentAR:
                 e=b.even_student
                 if len(e)!=3 or not isinstance(e[1],nn.GELU) or e[1].approximate!="none":raise ValueError("original even channel")
                 self.buf("even_input",(N,D));self.op(4,n2,None,"even_input",None,N,D,D)
-                a=self.affine("even_input",pre+"even_hidden",pre+"even0",e[0],True)
+                a=self.affine("even_input","even_hidden",pre+"even0",e[0],True)
                 a=self.affine(a,"even_output",pre+"even1",e[2])
                 self.buf("student",(N,D));self.op(3,delta,None,"student",a,N,D,D,scale=b.even_output_scale)
                 delta="student"
