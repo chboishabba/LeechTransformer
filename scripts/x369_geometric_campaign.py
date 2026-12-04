@@ -423,6 +423,7 @@ def advance(a):
         if s.get("spv_forward") is not None:
             require(registered_preflight,"whole SPIR-V requires actual registered update")
             cases.insert(0,"spv_model")
+            if s["spv_forward"]["kind"]=="resident_ar_consumer_cut_v2":cases.insert(1,"spv_local")
         root=a.output/arm;mp=root/"registration.json"
         for case in cases:
             out=root/f"preflight_{start:06d}_{case}.json"
@@ -438,6 +439,10 @@ def advance(a):
                     "whole resident model actual source parity")
                 if s["spv_forward"]["kind"]=="resident_ar_consumer_cut_v2":
                     require(q["result"]["native_head_update_verified"] and q["result"]["coordinate_patch_verified"],"resident native update and patch source admission")
+            if case=="spv_local":
+                rr=q["result"]
+                require(rr["passed"] and rr["restored_bitwise"] and (not rr["route_available"] or rr["route_cut_verified"]),
+                    "actual local native/source consumer parity")
             if case=="executor_parity":
                 require(q["result"]["passed"] is True and q["result"]["mode"]==s["recurrent_executor"]
                     and q["result"]["batch"]==s["batch"],"actual fixed executor parity")
@@ -458,10 +463,11 @@ def advance(a):
                         and v["baseline_route_guard"] is True for v in result["trace"]),
                         "actual whole resident forward update")
                     if s["spv_forward"]["kind"]=="resident_ar_consumer_cut_v2":
-                        require(len(result["trace"])>=4 and len(result["trace"])%4==0 and all(v["schedule"]=="alternating_head_consumer_cut_v2" for v in result["trace"])
+                        require(len(result["trace"])>=8 and len(result["trace"])%8==0 and all(v["schedule"]=="alternating_head_consumer_cut_v2" for v in result["trace"])
                             and any(v["native_head_updates"]>0 for v in result["trace"])
                             and any(v["native_proposal"]["kind"] in ("native","geometric") for v in result["trace"])
                             and (not result["trace"][0]["native_proposal"]["final_affine_available"] or any(v["native_proposal"]["kind"]=="retained_final_affine" for v in result["trace"]))
+                            and (not result["trace"][0]["native_proposal"]["final_route_available"] or any(v["native_proposal"]["kind"]=="retained_route_credit" for v in result["trace"]))
                             and any(v["accepted"] and v["parameter_delta_norm"]>0 for v in result["trace"]),
                             "actual accepted learning and all available consumer-cut visits")
                 minimum=s.get("min_training_tok_s")
