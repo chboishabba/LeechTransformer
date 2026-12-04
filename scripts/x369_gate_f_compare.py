@@ -51,7 +51,7 @@ def compare_reports(items,target_fraction=.1,allow_attention_change=False):
     for label,report,arm in items:
         require(label not in ids and report["heldout_opened"] is False and arm in report["match_identity"]
             and arm in report["language_quality"]["curves"],"authenticated AR comparison arm")
-        identity=dict(report["match_identity"][arm]);policies[label]=identity.pop("comparison_policy")
+        identity=dict(report["match_identity"][arm]);policies[label]=dict(identity.pop("comparison_policy"))
         attention=identity["initial_attention"]
         if allow_attention_change:identity.pop("initial_attention")
         ids[label]=identity
@@ -81,8 +81,19 @@ def compare_reports(items,target_fraction=.1,allow_attention_change=False):
         for q in curve:
             key=(q["step"],q["segment_target_tokens"],q["dev_target_tokens"])
             by.setdefault(key,{})[name]=q
-    matched=[dict(step=k[0],targets=k[1],dev_targets=k[2],arms=v)
-        for k,v in sorted(by.items()) if len(v)>1]
+    def scope_at(name,t):
+        scope=clock_scopes[name];g=scope["generation"]
+        if g is not None:
+            g=dict(g)
+            if "long_steps" in g:g["long_steps"]=[s for s in g["long_steps"] if s<=t]
+        return dict(milestones=[s for s in scope["milestones"] if s<=t],generation=g,
+            quality_version=scope["quality_version"])
+    matched=[]
+    for k,v in sorted(by.items()):
+        if len(v)<2:continue
+        scopes=[scope_at(name,k[0]) for name in v]
+        matched.append(dict(step=k[0],targets=k[1],dev_targets=k[2],arms=v,
+            same_assay_policy_through_step=all(s==scopes[0] for s in scopes)))
     target=-math.log1p(-target_fraction)
     crossings={}
     for name,c in curves.items():
