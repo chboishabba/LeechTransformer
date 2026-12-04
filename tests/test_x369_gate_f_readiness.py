@@ -65,6 +65,49 @@ class GateFReadiness(unittest.TestCase):
             self.assertEqual(retire(root,reg,4,sha,strict_json,durable_receipt),[1,3])
             self.assertEqual(chain(root,reg)[0],4)
 
+    def test_100_publications_bounded_live_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);anchors=[16,32,64,100]
+            reg=dict(spec={"checkpoint_retention":dict(kind="milestone_latest_v1",
+                anchors=anchors,reserve_bytes=0,max_checkpoint_bytes=10000)},
+                schedule=list(range(1,101)),initial_model_sha256="initial",method="adamw")
+            durable_receipt(root/"registration.json",reg);rh=sha(root/"registration.json")
+            peak=0
+            for t in reg["schedule"]:
+                cp=root/f"step_{t:06d}.pt";cp.write_bytes(bytes([t])*100)
+                durable_receipt(root/f"receipt_{t:06d}.json",dict(registration_sha256=rh,
+                    step=t,start_step=t-1,checkpoint_sha256=sha(cp),
+                    before_model_sha256="initial" if t==1 else str(t-1),model_sha256=str(t),
+                    trace=[dict(step=j) for j in range(1,t+1)]))
+                peak=max(peak,len(list(root.glob("step_*.pt"))))
+                retire(root,reg,t,sha,strict_json,durable_receipt)
+                m={};self.assertEqual(chain(root,reg,m)[0],t)
+                self.assertEqual(m["checkpoint_hash_visits"],
+                    sum(j<=t for j in anchors)+int(t not in anchors))
+            self.assertEqual(len(list(root.glob("receipt_*.json"))),100)
+            self.assertEqual(m["retired_payloads"],96)
+            self.assertEqual(peak,5)
+
+    def test_failed_attempts_paid_and_unclosed_clock_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/"runtime").mkdir();arm="ar_adamw"
+            reg=dict(schedule=[2,4],milestones=[0,4])
+            arms={arm:dict(development=[dict(identity=dict(step=t,objective="ar")) for t in (0,4)],
+                missing_generation=[],missing_assays=[])}
+            events=[(0,"quality_eval_v2","complete",1),(2,"train","timeout",5),
+                    (2,"train","complete",3),(4,"train","complete",4),(4,"quality_eval_v2","complete",2)]
+            for i,(step,action,status,sec) in enumerate(events):
+                q=dict(campaign_sha256="x",arm=arm,target_step=step,action=action)
+                stem=root/"runtime"/f"attempt_{i:08d}"
+                durable_receipt(Path(str(stem)+"_start.json"),q)
+                durable_receipt(Path(str(stem)+"_finish.json"),dict(q,status=status,elapsed_seconds=sec))
+            c=milestone_clock(root,"x",reg,arms)["arms"][arm]
+            self.assertTrue(c[1]["complete"]);self.assertEqual(c[1]["observed_child_seconds"],15)
+            self.assertEqual(c[1]["by_action"]["train"],12)
+            (root/"runtime"/"attempt_00000003_finish.json").unlink()
+            c=milestone_clock(root,"x",reg,arms)["arms"][arm]
+            self.assertFalse(c[1]["complete"]);self.assertEqual(c[1]["unclosed_attempts"],1)
+
     def test_payload_bits_and_sampling(self):
         x=dict(model_state_dict={"x":torch.tensor([0.,-0.])},
             optimizer_state_dict={"step":torch.tensor(1.)},rng_state={"s":torch.arange(4)},
