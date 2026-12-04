@@ -17,13 +17,17 @@ from models.x369_spv_recurrence import core_module,layout,packed_weights,ROOT
 def policy(spec):
     p=spec.get("spv_forward")
     if p is None:return None
-    if (not isinstance(p,dict) or set(p)!={"kind","core_root","core_head","device_index","allocation_bytes","combined_budget_bytes"}
+    keys={"kind","core_root","core_head","device_index","allocation_bytes","combined_budget_bytes"}
+    if isinstance(p,dict) and p.get("kind")=="resident_ar_consumer_cut_v2":keys.add("tile_tokens")
+    if (not isinstance(p,dict) or set(p)!=keys
         or p["kind"] not in ("resident_ar_v1","resident_ar_consumer_cut_v2") or not isinstance(p["core_root"],str)
         or not Path(p["core_root"]).is_absolute() or not isinstance(p["core_head"],str)
         or len(p["core_head"])!=40 or type(p["device_index"]) is not int or p["device_index"]<0
         or type(p["allocation_bytes"]) is not int or p["allocation_bytes"]<=0
         or type(p["combined_budget_bytes"]) is not int or p["combined_budget_bytes"]<p["allocation_bytes"]):
         raise ValueError("explicit pinned resident AR policy")
+    if p["kind"]=="resident_ar_consumer_cut_v2" and (type(p["tile_tokens"]) is not int or not 1<=p["tile_tokens"]<=512):
+        raise ValueError("explicit bounded recurrent critical-path tile")
     return p
 
 def cpu_array(t):
@@ -44,7 +48,7 @@ class ResidentAR:
                 or not 1<=T<=min(model.cfg.block_size,512) or B<1):
             raise ValueError("ordinary original KV AR source domain")
         self.model=model;self.B=B;self.T=T;self.N=B*T
-        self.kind=p["kind"];self.pending_cut=None;self.head_updates={};self.native_head_updates=0
+        self.kind=p["kind"];self.tile_tokens=p.get("tile_tokens");self.pending_cut=None;self.head_updates={};self.native_head_updates=0
         self.D=model.cfg.d_model;self.V=model.cfg.vocab_size;self.H=model.cfg.n_heads
         if self.D%24 or self.D//self.H%24:raise ValueError("source Leech head chart")
         self.core=core_module(p["core_root"],p["core_head"])
@@ -169,7 +173,10 @@ class ResidentAR:
             # Short submissions prevent one long recurrent command from
             # monopolizing the display GPU. Full history and trace offsets
             # are retained; no host state copy between tiles.
-            tile=min(T,max(1,32//B)*2)
+            # Independent sequence workgroups run in parallel. Bound the
+            # serial path length explicitly, not aggregate B*T work;
+            # actual segment admission still refuses slow submissions.
+            tile=min(T,self.tile_tokens) if self.tile_tokens is not None else min(T,max(1,32//B)*2)
             for lo in range(0,T,tile):
                 self.stage("x369_live_c3_factored",[(n2,"r"),(p,"r"),(h,"rw"),
                     ("expert","rw"),(obs,"rw"),(pull,"r"),(route_pull,"r")],B,
@@ -341,6 +348,9 @@ class ResidentAR:
         """
         if self.kind!="resident_ar_consumer_cut_v2" or not self.valid:
             raise ValueError("admitted resident consumer-cut baseline")
+        x,y,*_=problem
+        if (x.detach().cpu().numpy().tobytes(),y.detach().cpu().numpy().tobytes())!=self.input_key or self.pending_cut is not None:
+            raise ValueError("exact resident head consumer input")
         m=self.model;p=m.head.weight;emb=m.tok_emb.weight
         if m.head.bias is not None or not math.isfinite(lr) or lr<=0:
             raise ValueError("bias-free actual head update")
@@ -400,6 +410,7 @@ class ResidentAR:
             submissions=self.submissions,wall_seconds=self.wall_seconds,allocated_bytes=self.s.allocated,
             executed_segments=self.executed_segments,reused_segments=self.reused_segments,
             cache_hits=self.cache_hits,max_submit_seconds=self.max_submit_seconds,native_head_updates=self.native_head_updates,
+            recurrent_tile_tokens=self.tile_tokens,
             device=self.s.device_info,combined_peak_bytes=self.combined_peak,
             combined_budget_bytes=self.combined_budget,whole_model_spv=True,intermediate_host_transfers=0,
             backward_calls=0,weight_revision_owner="exclusive source tensor copy/add",kernel_stages=len(self.stages))
