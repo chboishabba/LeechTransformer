@@ -65,6 +65,13 @@ def prepare(a):
     require(8<a.long_tokens<=256 and a.checkpoint_mib>0 and a.reserve_gib>=0
         and 0<a.timeout<=90 and a.prefix>=0 and a.rounds>0 and a.eval_rows>0
         and math.isfinite(a.sigma) and a.sigma>0,"registered run policy")
+    if a.batch is not None:
+        require(type(a.batch) is int and a.batch>0,"explicit batch size")
+        s["batch"]=a.batch
+    s["recurrent_executor"]=a.executor
+    require(math.isfinite(a.min_training_tok_s) and a.min_training_tok_s>0,
+        "positive throughput admission floor")
+    s["min_training_tok_s"]=a.min_training_tok_s
     max_bytes=a.checkpoint_mib*1024**2;reserve=a.reserve_gib*1024**3
     variants=arm_specs(s,a.chunk,a.baseline_steps,a.repair_steps,max_bytes,reserve,
         euclidean=a.euclidean,muon_lr=a.muon_lr,parity_steps=a.parity_steps)
@@ -126,7 +133,7 @@ def run(a):
         m=load(root)
         source_gate(root,m,"common",("tests.test_x369_gate_f_readiness",
             "tests.test_x369_gate_f","tests.test_x369_campaign_reporting",
-            "tests.test_x369_runtime_metrics"))
+            "tests.test_x369_runtime_metrics","tests.test_x369_fixed_recurrent_executor"))
         # Actual input audit before any native training. Every arm has
         # the same source assets; audit the baseline only.
         audit_path=root/"input_audit.json"
@@ -192,6 +199,10 @@ def main():
     q=s.add_parser("prepare")
     q.add_argument("--spec",type=Path,required=True);q.add_argument("--output",type=Path,required=True)
     q.add_argument("--chunk",type=int,required=True);q.add_argument("--checkpoint-mib",type=int,required=True)
+    q.add_argument("--executor",choices=("source","packed_bmm","masked_linear"),default="packed_bmm")
+    q.add_argument("--batch",type=int,help="explicit same-batch fresh registration across arms")
+    q.add_argument("--min-training-tok-s",type=float,default=100.,
+        help="actual first registered training chunk must pay this engineering floor")
     q.add_argument("--reserve-gib",type=int,default=4);q.add_argument("--baseline-steps",type=int,default=1000)
     q.add_argument("--repair-steps",type=int,default=256);q.add_argument("--euclidean",action="store_true")
     q.add_argument("--muon-lr",type=float);q.add_argument("--parity-steps",type=int,default=2)
