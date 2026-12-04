@@ -91,7 +91,7 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                 if spv is not None:
                     candidate=dict(spv)
                     if tile is not None:candidate["tile_tokens"]=tile
-                    spec.update(spv_forward=candidate,joint_secant=True)
+                    spec.update(spv_forward=candidate,joint_secant=candidate["kind"]=="resident_ar_v1")
                 if sp.exists():require(strict_json(sp.read_bytes())==spec,"candidate spec changed")
                 else:exclusive_json(sp,spec)
                 proof=None
@@ -102,7 +102,7 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                         continue
                     rr,_=receipt(sp,d,"spv_model")
                     require(rr["result"]["passed"] and rr["result"]["retained_suffix_bitwise"]
-                        and (spv["kind"]!="resident_ar_consumer_cut_v2" or rr["result"]["native_head_update_verified"]),"resident suffix and head ownership admission")
+                        and (spv["kind"]!="resident_ar_consumer_cut_v2" or (rr["result"]["native_head_update_verified"] and rr["result"]["coordinate_patch_verified"])),"resident suffix and head ownership admission")
                 a=child(label,"registered_update",sp,d)
                 q=dict(label=label,batch=batch,mode=mode,spv_tile_tokens=tile,attempt=a,eligible=False,spv_source_attempt=proof)
                 if a["status"]=="complete":
