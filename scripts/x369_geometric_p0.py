@@ -420,13 +420,14 @@ def main_run(a):
         before=model_digest(model)
         result=actual_model_parity(model,problem(ids,reg,s["seed"]+1),
             core_root=a.spv_core_root,core_head=a.spv_core_head,device_index=a.spv_device_index,
-            cap=a.spv_cap_mib*1024**2,tile=a.spv_tile)
+            cap=a.spv_cap_mib*1024**2,tile=a.spv_tile,layer=a.spv_layer)
         require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"SPIR-V source changed")
         q=dict(case="spv_recurrence",objective=a.objective,method=a.method,step=step,
             registration_sha256=file_sha256(mp),model_before_sha256=before,
             disposable_model_after_sha256=model_digest(model),checkpoint_written=False,
             release_admitted=False,result=result,row_indices=rows)
-        exclusive_json(d/f"preflight_{step:06d}_spv_recurrence.json",q)
+        suffix="" if a.spv_layer is None else f"_layer{a.spv_layer:03d}"
+        exclusive_json(d/f"preflight_{step:06d}_spv_recurrence{suffix}.json",q)
         print(json.dumps(q,allow_nan=False))
     elif a.action=="preflight" and a.preflight_case=="executor_parity":
         require(step==start==0 and recurrent_executor!="source","fresh fixed executor parity")
@@ -1038,7 +1039,7 @@ def main():
     p.add_argument("--preflight-case",choices=("forward","cache","memory","update","registered_update","executor_parity","spv_recurrence"),default="forward")
     p.add_argument("--spv-core-root",type=Path);p.add_argument("--spv-core-head")
     p.add_argument("--spv-device-index",type=int,default=0);p.add_argument("--spv-cap-mib",type=int,default=2048)
-    p.add_argument("--spv-tile",type=int,default=7)
+    p.add_argument("--spv-tile",type=int,default=7);p.add_argument("--spv-layer",type=int)
     p.add_argument("--fibre-tokens",type=int,default=17);p.add_argument("--fibre-block",type=int,default=4)
     p.add_argument("--fibre-max-nodes",type=int,default=64)
     p.add_argument("--fibre-tolerance",type=float,default=.02)
