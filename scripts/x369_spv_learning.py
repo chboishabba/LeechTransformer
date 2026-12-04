@@ -113,6 +113,30 @@ def source_cut(model,p):
         else:return 0
     return min(cuts)
 
+def mismatch_details(source,routes,native):
+    """Diagnose exact discrete mismatches; a small gap is not a waiver."""
+    obj,ce,n=source
+    details=dict(source_objective=float(obj),native_objective=native["objective"],
+        source_ce=float(ce),native_ce=native["ce"],source_targets=n,native_targets=native["targets"],
+        source_layers=len(routes),native_layers=len(native["routes"]),layers=[])
+    gaps=native.get("route_gaps",[])
+    for j,((ids,signs),(a,b)) in enumerate(zip(routes,native["routes"])):
+        if ids.shape!=a.shape or signs.shape!=b.shape:
+            details["layers"].append(dict(layer=j,shape_mismatch=True));continue
+        bad_id=(ids!=a).any(axis=-1);bad_sign=(signs!=b).any(axis=-1)
+        bad=bad_id|bad_sign
+        if not bad.any():continue
+        i,t=map(int,np.argwhere(bad)[0])
+        gap=float(gaps[j][i,t]) if j<len(gaps) else None
+        details["layers"].append(dict(layer=j,route_sites=int(bad_id.sum()),sign_sites=int(bad_sign.sum()),
+            first_row=i,first_site=t,source_ids=ids[i,t].tolist(),native_ids=a[i,t].tolist(),
+            source_signs=signs[i,t].tolist(),native_signs=b[i,t].tolist(),native_score_gap=gap))
+    return details
+
+def require_baseline(source,routes,native):
+    if not matches(source,routes,native):
+        raise ValueError("native baseline source route/sign/objective mismatch: "+repr(mismatch_details(source,routes,native)))
+
 def matches(source,routes,native):
     obj,ce,n=source
     return (n==native["targets"] and len(routes)==len(native["routes"])
@@ -129,7 +153,7 @@ def step(backend,model,problem,t,lr,sigma,*,coupled=True):
     before=backend.receipt();tic=time.perf_counter()
     retained={};source,routes=source_observe(model,problem,retained=retained);base,ce,n=source
     r=backend.run(problem)
-    if not matches(source,routes,r):raise ValueError("native baseline source route/sign/objective mismatch")
+    require_baseline(source,routes,r)
     source_calls=1
     # Alternating original head sufficient-statistic and full active
     # parameter-family visits. All source proposals use same actual rows.
@@ -210,7 +234,7 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
     affine_visit=has_affine and t%4==2
     retained={"want_final_affine":affine_visit,"want_final_route":route_visit};source,routes=source_observe(model,problem,retained=retained)
     base,ce,n=source;native=backend.run(problem)
-    if not matches(source,routes,native):raise ValueError("native baseline source route/sign/objective mismatch")
+    require_baseline(source,routes,native)
     calls=1;accepted=False;winning_guard=None;reopened_blocks=0;trials=[];credit=None
     if t%2:
         name="head.weight";p=model.head.weight;kind="native_head_credit";count=1
