@@ -176,5 +176,15 @@ class WholeSPV(unittest.TestCase):
         self.assertFalse(matches(source,[(ids,sign)],dict(native,objective=2.1)))
         self.assertFalse(matches(source,[(ids,sign)],dict(native,routes=[(ids[...,::-1],sign)])))
         self.assertFalse(matches(source,[(ids,sign)],dict(native,routes=[(ids,-sign)])))
+        from scripts.x369_spv_learning import mismatch_details,require_baseline
+        wrong=dict(native,routes=[(ids[...,::-1],-sign)],route_gaps=[np.array([[1.e-7]],dtype=np.float32)])
+        detail=mismatch_details(source,[(ids,sign)],wrong)["layers"][0]
+        self.assertEqual((detail["layer"],detail["first_row"],detail["first_site"]),(0,0,0))
+        self.assertEqual((detail["route_sites"],detail["sign_sites"]),(1,1))
+        self.assertEqual(detail["source_ids"],[0,1]);self.assertEqual(detail["native_ids"],[1,0])
+        self.assertAlmostEqual(detail["native_score_gap"],1.e-7)
+        with self.assertRaisesRegex(ValueError,"native_score_gap"):require_baseline(source,[(ids,sign)],wrong)
+        require_baseline(source,[(ids,sign)],native)
+
 
 if __name__=="__main__":unittest.main()
