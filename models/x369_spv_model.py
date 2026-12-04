@@ -483,7 +483,28 @@ def admit(backend,problem):
     finally:p[0].copy_(old)
     restored=backend.run(problem,full=True)["readout"]
     if any(o[n].tobytes()!=restored[n].tobytes() for n in o):raise ValueError("layer source restoration differs")
+    native_head_verified=False
+    if backend.kind=="resident_ar_consumer_cut_v2":
+        p=m.head.weight;old=p.clone();before_uploads=backend.revision_uploads
+        # Compare the actual resident candidate to the original native
+        # credit rule, then verify candidate/source and full suffix replay.
+        grad,_=backend.head_credit(problem)
+        lr=.001
+        try:
+            receipt=backend.head_propose(problem,lr)
+            compare("resident_head_candidate",p,old-lr*grad)
+            changed=backend.run(problem,full=True)
+            current,ordered=source_observe(m,problem)
+            if not matches(current,ordered,changed):raise ValueError("resident head candidate source mismatch")
+            full=backend.run(problem,full=True,force=True)
+            if backend.revision_uploads!=before_uploads or any(
+                changed["readout"][n].tobytes()!=full["readout"][n].tobytes() for n in changed["readout"]):
+                raise ValueError("resident head candidate ownership or replay")
+            native_head_verified=True
+        finally:p.copy_(old)
+        restored=backend.run(problem,full=True)["readout"]
+        if any(o[n].tobytes()!=restored[n].tobytes() for n in o):raise ValueError("resident head rollback")
     if model_digest(m)!=before:raise ValueError("admission mutated original source")
     return dict(passed=True,source_model_sha256=before,max_abs=errors,route_ids_exact=True,
-        signs_exact=True,replay_bitwise=True,retained_suffix_bitwise=True,retained_source_guard_bitwise=True,registered_source_guard_verified=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
+        signs_exact=True,replay_bitwise=True,native_head_update_verified=native_head_verified,retained_suffix_bitwise=True,retained_source_guard_bitwise=True,registered_source_guard_verified=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
         native=backend.receipt(),atol=5e-4,rtol=2e-3)
