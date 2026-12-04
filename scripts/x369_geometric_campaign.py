@@ -22,6 +22,9 @@ def prepare(a):
     Use x369_p0_stability first for a receipt-bound committed parent.
     """
     s=strict_json(a.spec.read_bytes())
+    parent=getattr(a,"warm_parent_run",None);t=getattr(a,"warm_parent_step",None)
+    require((parent is None)==(t is None),"explicit warm parent and step")
+    require(parent is None or a.corpus is not None,"warm parent expansion requires admitted replacement corpus; same rule uses extend")
     probe="""import json,sys
 from pathlib import Path
 from scripts.x369_p0_active import admission
@@ -34,6 +37,32 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
     q=subprocess.run([sys.executable,"-c",probe,str(a.spec.resolve())],cwd=a.old_checkout.resolve(),
         capture_output=True,text=True,check=True,timeout=90)
     assets=json.loads(q.stdout)
+    warm_parent=None
+    if parent is not None:
+        parent=parent.resolve(strict=True)
+        mp=parent/"registration.json"
+        old=strict_json(mp.read_bytes())
+        require(old["spec"]==s and type(t) is int and t in old["schedule"],"explicit committed warm parent")
+        parent_probe="""import json,sys
+from pathlib import Path
+from scripts.x369_geometric_p0 import chain
+from scripts.x369_source_acceptance import source_identity
+from scripts.x369_corpus_admission import strict_json,require
+p=Path(sys.argv[1]);d=Path(sys.argv[2]);s=strict_json(p.read_bytes());r=strict_json((d/'registration.json').read_bytes())
+require(r['spec']==s and source_identity(Path.cwd(),s['source_head'])==r['source'],'parent source')
+end,_=chain(d,r)
+print(json.dumps(dict(end=end)))
+"""
+        with run_lock(parent):
+            z=subprocess.run([sys.executable,"-c",parent_probe,str(a.spec.resolve()),str(parent)],
+                cwd=a.old_checkout.resolve(),capture_output=True,text=True,check=True,timeout=90)
+            require(t<=json.loads(z.stdout)["end"],"committed warm parent cursor")
+            cp=parent/f"step_{t:06d}.pt";rp=parent/f"receipt_{t:06d}.json"
+            receipt=strict_json(rp.read_bytes());h=sha(cp)
+            require(receipt["checkpoint_sha256"]==h and receipt["registration_sha256"]==sha(mp),"warm parent bytes")
+            warm_parent=dict(run=str(parent),step=t,arm=old["objective"]+"_"+old["method"],
+                registration_sha256=sha(mp),receipt_sha256=sha(rp),checkpoint_sha256=h,
+                model_sha256=receipt["model_sha256"])
     require(s["initialization"]=="warm" and s.get("train_scope","all_active")=="all_active",
             "explicit all-active warm spec")
     source_identity(ROOT,a.source_head)
@@ -50,6 +79,9 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
         require(new.get("stream_training_window") is not None,"hybrid needs stream window")
         new["moment_retrieval"]=policy(dict(catalog=a.moment_catalog,mix=a.moment_mix,temperature=a.moment_temperature))
     for k,p in assets.items():new[k]=dict(s[k],path=p)
+    if warm_parent is not None:
+        new["teacher"]=dict(path=str(parent/f"step_{t:06d}.pt"),sha256=warm_parent["checkpoint_sha256"])
+        new["config"]=None
     if "paired_training" in s:
         p=(a.spec.resolve().parent/s["paired_training"]["path"]).resolve(strict=True)
         require(sha(p)==s["paired_training"]["sha256"],"paired corpus bytes")
@@ -91,7 +123,7 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
     exclusive_json(a.output/"spec.json",new)
     exclusive_json(a.output/"lineage.json",dict(old_spec_sha256=sha(a.spec),
         old_source_head=s["source_head"],new_source_head=a.source_head,
-        warm_asset_sha256=s["teacher"]["sha256"],old_run_changed=False,corpus=corpus,
+        warm_asset_sha256=new["teacher"]["sha256"],warm_parent=warm_parent,old_run_changed=False,corpus=corpus,
         optimizer_reset=True,release_admitted=False))
     print(json.dumps(dict(spec=str(a.output/"spec.json"),source=a.source_head)))
 
@@ -599,6 +631,7 @@ def main():
     z.add_argument("--source-head",required=True);z.add_argument("--steps",type=int,default=20)
     z.add_argument("--chunk-steps",type=int,default=1)
     z.add_argument("--corpus",type=Path);z.add_argument("--corpus-sha256")
+    z.add_argument("--warm-parent-run",type=Path);z.add_argument("--warm-parent-step",type=int)
     z.add_argument("--evaluation-plan",type=Path);z.add_argument("--evaluation-plan-sha256")
     z.add_argument("--route-metric",choices=("source_euclidean","fisher384","fisher_hyperfabric"))
     z.add_argument("--hyperfabric-residual",choices=("pair","e8"))
