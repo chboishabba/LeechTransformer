@@ -98,7 +98,7 @@ def prepare(a):
         require(a.spv_core_root is not None and a.spv_core_head is not None
             and a.spv_allocation_mib>0 and resident is None and (a.select_execution or a.batch is not None),
             "pinned SPIR-V source, explicit or measured batch and budget")
-        spv=policy({"spv_forward":dict(kind="resident_ar_v1",
+        spv=policy({"spv_forward":dict(kind="resident_ar_consumer_cut_v2",
             core_root=str(a.spv_core_root.resolve(strict=True)),core_head=a.spv_core_head,
             device_index=a.spv_device_index,allocation_bytes=a.spv_allocation_mib*1024**2,
             combined_budget_bytes=a.gpu_reserved_cap_mib*1024**2)})
