@@ -45,12 +45,52 @@ def plan(sizes,steps,chunk,free,reserve=4*1024**3,margin=1.25):
         observed_size_chain_work=chain_work(sizes,count),
         planning_size_chain_work=chain_work(per_arm,count))
 
+def codec_probe(path,expected,base=None,base_expected=None,chunk=1024*1024):
+    """Read-only bounded byte codec measurement. No .pt mutation or new
+    storage authority. Independent zlib frames (+8 byte frame length)
+    model exact bytes, including optimizer/RNG and serialization metadata.
+    XOR is optional and only on equal-length actual checkpoints.
+    """
+    import hashlib,time,zlib,numpy as np
+    require(type(chunk) is int and chunk>0,"codec chunk")
+    from contextlib import nullcontext
+    if base is not None:
+        require(base_expected is not None and base.stat().st_size==path.stat().st_size,"codec base")
+    raw=hashlib.sha256();reopened=hashlib.sha256();prior=hashlib.sha256()
+    xor_open=hashlib.sha256();n=full=delta=frames=0;full_enc=full_dec=xor_enc=xor_dec=0.
+    with path.open("rb") as src,(base.open("rb") if base is not None else nullcontext()) as parent:
+        while True:
+            b=src.read(chunk)
+            if not b:break
+            n+=len(b);frames+=1;raw.update(b)
+            t=time.perf_counter();c=zlib.compress(b,level=1);full_enc+=time.perf_counter()-t
+            full+=len(c)+8
+            t=time.perf_counter();r=zlib.decompress(c);full_dec+=time.perf_counter()-t
+            require(r==b,"full codec replay");reopened.update(r)
+            if parent is not None:
+                p=parent.read(len(b));require(len(p)==len(b),"codec base extent");prior.update(p)
+                t=time.perf_counter()
+                x=np.bitwise_xor(np.frombuffer(b,dtype=np.uint8),np.frombuffer(p,dtype=np.uint8)).tobytes()
+                c=zlib.compress(x,level=1);xor_enc+=time.perf_counter()-t;delta+=len(c)+8
+                t=time.perf_counter();x=zlib.decompress(c)
+                r=np.bitwise_xor(np.frombuffer(x,dtype=np.uint8),np.frombuffer(p,dtype=np.uint8)).tobytes()
+                xor_dec+=time.perf_counter()-t
+                require(r==b,"delta codec replay");xor_open.update(r)
+        if parent is not None:require(not parent.read(1),"codec base trailing bytes")
+    require(n>0 and raw.hexdigest()==expected==reopened.hexdigest(),"codec checkpoint identity")
+    if base is not None:require(prior.hexdigest()==base_expected and xor_open.hexdigest()==expected,"codec delta identity")
+    return dict(raw_bytes=n,frames=frames,full_frame_bytes=full,full_encode_seconds=full_enc,full_decode_seconds=full_dec,
+        xor_frame_bytes=None if base is None else delta,xor_encode_seconds=None if base is None else xor_enc,
+        xor_decode_seconds=None if base is None else xor_dec,chunk_bytes=chunk,checkpoint_sha256=expected,
+        base_sha256=base_expected,byte_roundtrip=True,archive_header_bytes_excluded=True,storage_changed=False)
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--parent-run",type=Path,action="append",required=True)
     p.add_argument("--destination",type=Path,required=True)
     p.add_argument("--steps",type=int,default=1000);p.add_argument("--chunk-steps",type=int,default=2)
     p.add_argument("--reserve-gib",type=int,default=4);p.add_argument("--margin",type=float,default=1.25)
+    p.add_argument("--probe-codec",action="store_true",help="read-only actual parent byte roundtrip and compression estimate")
     a=p.parse_args();sizes=[];parents=[]
     for root in a.parent_run:
         root=root.resolve(strict=True)
@@ -59,6 +99,14 @@ def main():
             require(q is not None and end==r["schedule"][-1],"completed parent chain")
             cp=root/f"step_{end:06d}.pt"
             sizes.append(cp.stat().st_size);parents.append(dict(run=str(root),step=end,checkpoint_sha256=q["checkpoint_sha256"]))
+            if a.probe_codec:
+                previous=r["schedule"][-2] if len(r["schedule"])>1 else None
+                base=None if previous is None else root/f"step_{previous:06d}.pt"
+                digest=None
+                if base is not None:
+                    if base.stat().st_size!=cp.stat().st_size:base=None
+                    else:digest=strict_json((root/f"receipt_{previous:06d}.json").read_bytes())["checkpoint_sha256"]
+                parents[-1]["codec_probe"]=codec_probe(cp,q["checkpoint_sha256"],base,digest)
     d=a.destination.resolve()
     while not d.exists():d=d.parent
     result=plan(sizes,a.steps,a.chunk_steps,shutil.disk_usage(d).free,a.reserve_gib*1024**3,a.margin)
