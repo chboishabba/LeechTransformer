@@ -1,0 +1,79 @@
+"""CPU plan/ownership regressions; physical native parity is a separate child."""
+import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
+import numpy as np
+import torch
+from models.x369_spv_model import ResidentAR,policy,fingerprint
+from scripts.x369_spv_learning import matches
+from tests.test_x369_geometric_p0 import fixture
+
+class FakeStream:
+    def __init__(self):
+        self.slots={};self.allocated=0;self.device_info={}
+        self.limits=SimpleNamespace(maxComputeWorkGroupCount=[65535,65535,65535])
+        self.initialized=set()
+    def buffer(self,n,shape,dtype):
+        self.slots[n]=(None,None,tuple(shape),np.dtype(dtype),int(np.prod(shape))*np.dtype(dtype).itemsize)
+    def record(self,stages,uploads=(),downloads=()):
+        stages=tuple(stages);known=set(uploads);required=set()
+        for stage in stages:
+            names=[p.name for p in stage.ports]
+            assert len(set(names))==len(names)
+            for p in stage.ports:
+                assert p.name in self.slots
+                if p.access in ("r","rw") and p.name not in known:required.add(p.name)
+            known.update(p.name for p in stage.ports if p.access in ("w","rw"))
+        required.update(n for n in downloads if n not in known)
+        def run(inputs=None):
+            inputs={} if inputs is None else inputs
+            assert set(inputs)==set(uploads)
+            assert required<=self.initialized
+            self.initialized.update(known)
+            return {},dict(upload_bytes=sum(self.slots[n][-1] for n in uploads))
+        return SimpleNamespace(run=run,stages=stages,required=required)
+
+class WholeSPV(unittest.TestCase):
+    def test_policy(self):
+        p=dict(kind="resident_ar_v1",core_root="/tmp/core",core_head="a"*40,
+            device_index=0,allocation_bytes=1024)
+        self.assertEqual(policy(dict(spv_forward=p)),p)
+        for bad in (dict(p,allocation_bytes=0),dict(p,core_root="relative"),dict(p,kind="auto")):
+            with self.assertRaises(ValueError):policy(dict(spv_forward=bad))
+
+    def test_plan_actual_model_and_live_revisions(self):
+        m=fixture().eval()
+        a=ResidentAR.__new__(ResidentAR)
+        a.model=m;a.B=2;a.T=3;a.N=6;a.D=m.cfg.d_model;a.V=m.cfg.vocab_size;a.H=m.cfg.n_heads
+        a.s=FakeStream();a.core=SimpleNamespace(
+            Port=lambda n,v:SimpleNamespace(name=n,access=v),
+            Stage=lambda shader,ports,groups,push:SimpleNamespace(shader=shader,ports=ports,groups=groups,push=push))
+        a.banks={};a.stages=[];a.observations=[];a.signatures={};a.weight_hashes={}
+        a.revision_uploads=a.revision_bytes=a.submissions=0
+        # Only the planner is under test; no CPU model substitution for
+        # shader execution. Recurrent ABI pack has separate native parity.
+        def pack(t):return t.detach().float().contiguous().numpy().reshape(-1)
+        with patch("models.x369_spv_model.cpu_array",pack),patch("models.x369_spv_model.packed_weights",lambda moe:np.ones(7,dtype=np.float32)):
+            a.build();a.bind()
+            first=a.revision_uploads
+            self.assertGreater(first,0)
+            a.bind();self.assertEqual(a.revision_uploads,first)
+            with torch.no_grad():m.head.weight.add_(.001)
+            a.bind();self.assertGreater(a.revision_uploads,first)
+        shaders=[s.shader for s in a.run_program.stages]
+        self.assertEqual(shaders.count("x369_live_c3_recurrence"),len(m.blocks))
+        self.assertEqual(shaders.count("x369_causal_attention"),len(m.blocks))
+        self.assertEqual(shaders[-1],"x369_loss_readout")
+        self.assertTrue(a.run_program.required<=a.s.initialized)
+        self.assertEqual(len(a.observations),len(m.blocks))
+
+    def test_source_route_and_objective_guard(self):
+        ids=np.array([[[0,1]]]);sign=np.array([[[1.,-1.]]])
+        source=(torch.tensor(2.),torch.tensor(1.9),1)
+        native=dict(objective=2.,ce=1.9,targets=1,routes=[(ids.copy(),sign.copy())])
+        self.assertTrue(matches(source,[(ids,sign)],native))
+        self.assertFalse(matches(source,[(ids,sign)],dict(native,objective=2.1)))
+        self.assertFalse(matches(source,[(ids,sign)],dict(native,routes=[(ids[...,::-1],sign)])))
+        self.assertFalse(matches(source,[(ids,sign)],dict(native,routes=[(ids,-sign)])))
+
+if __name__=="__main__":unittest.main()
