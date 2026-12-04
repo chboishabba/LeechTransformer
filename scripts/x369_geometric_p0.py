@@ -213,7 +213,17 @@ def main_run(a):
         model,weld=transplant_hyperfabric(model,kind,probe,"cuda:0")
         transfer.update(weld)
     from models.x369_fibre_attention import attention_mode,moment_feature
-    selected_attention={"adaptive_fibre":"fibre","adaptive_moment":"moment369"}.get(a.method,"kv")
+    # New independent control; legacy registrations retain their old rule.
+    adamw_fibre=s.get("adamw_fibre",False)
+    sparse_credit=s.get("sparse_credit")
+    require(type(adamw_fibre) is bool and (not adamw_fibre or a.method=="adamw"),"explicit fibre AdamW control")
+    require(sparse_credit is None or (adamw_fibre and isinstance(sparse_credit,dict)
+        and set(sparse_credit)=={"max_nodes","output_tolerance","mass_tolerance"}
+        and type(sparse_credit["max_nodes"]) is int and sparse_credit["max_nodes"]>=1
+        and all(type(sparse_credit[k]) in (int,float) and math.isfinite(sparse_credit[k])
+            and sparse_credit[k]>=0 for k in ("output_tolerance","mass_tolerance"))
+        and sparse_credit["mass_tolerance"]<1 and a.objective=="ar"),"registered sparse credit policy")
+    selected_attention={"adaptive_fibre":"fibre","adaptive_moment":"moment369"}.get(a.method,"fibre" if adamw_fibre else "kv")
     require(model.cfg.attention_mode=="kv" or model.cfg.attention_mode==selected_attention,"explicit attention checkpoint/method mismatch")
     if selected_attention!="kv":
         require("continuation" not in s,"new attention rule requires fresh warm registration")
@@ -422,11 +432,20 @@ def main_run(a):
                     raise ValueError("federated schedule requires final even affine")
                 q=geometric_step(model,pr,t,s["learning_rate"],a.sigma)
             else:
-                opt.zero_grad(set_to_none=True);v,ce,n=forward(model,pr)
+                opt.zero_grad(set_to_none=True)
+                credit_receipt=None
+                if sparse_credit is None:v,ce,n=forward(model,pr)
+                else:
+                    from models.x369_sparse_credit import attach_sparse_credit
+                    with attach_sparse_credit(model,sparse_credit["max_nodes"],
+                            sparse_credit["output_tolerance"],sparse_credit["mass_tolerance"]) as owners:
+                        v,ce,n=forward(model,pr)
+                    credit_receipt=[o.receipt() for o in owners]
                 require(bool(torch.isfinite(v)),"nonfinite objective");v.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(),s["grad_clip"],error_if_nonfinite=True)
                 opt.step()
                 q=dict(train_ce_before=float(ce.detach()),target_tokens=n,backward_calls=1)
+                if credit_receipt is not None:q.update(sparse_credit=credit_receipt,development_consumer="dense_fibre")
             torch.cuda.synchronize();secs=time.perf_counter()-tic
             require(all(bool(torch.isfinite(p).all()) for p in model.parameters()),"nonfinite model")
             q.update(step=t,row_indices=rows,seconds=secs,tokens_per_second=q["target_tokens"]/max(secs,1e-12),
