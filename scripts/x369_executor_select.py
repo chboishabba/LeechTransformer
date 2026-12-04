@@ -14,7 +14,7 @@ from scripts.x369_p0_learner import run_lock
 ROOT=Path(__file__).resolve().parents[1]
 
 def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budget,
-                     gpu_reserved_cap,prefix,rounds,sigma,eval_rows,resident_forward=None):
+                     gpu_reserved_cap,prefix,rounds,sigma,eval_rows,resident_forward=None,spv_forward=None):
     from models.x369_fixed_recurrent_executor import MODES
     require(batches and len(batches)==len(set(batches)) and all(type(b) is int and b>=1 for b in batches)
         and modes and len(modes)==len(set(modes)) and all(m in MODES for m in modes)
@@ -24,7 +24,10 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
     require("continuation" not in base,"fresh warm execution selection")
     from models.x369_resident_forward import policy
     resident=policy({"resident_forward":resident_forward})
-    method="adamw" if resident is None else "adaptive_unified"
+    from models.x369_spv_model import policy as spv_policy
+    spv=spv_policy({"spv_forward":spv_forward})
+    require(spv is None or resident is None,"one resident backend per candidate")
+    method="adamw" if resident is None and spv is None else "adaptive_unified"
     require(resident is None or "source" not in modes,"resident selection needs fixed executor")
     source_identity(ROOT,base["source_head"])
     root=Path(root).resolve()
@@ -33,7 +36,7 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
         plan=dict(schema="x369.execution-selection.v1",base=base,batches=list(batches),modes=list(modes),
             chunk=chunk,minimum=minimum,timeout=timeout,clock_budget=clock_budget,
             gpu_reserved_cap=gpu_reserved_cap,prefix=prefix,rounds=rounds,sigma=sigma,eval_rows=eval_rows,
-            method=method,resident_forward=resident)
+            method=method,resident_forward=resident,spv_forward=spv)
         pp=root/"plan.json"
         if pp.exists():require(strict_json(pp.read_bytes())==plan,"execution probe plan changed")
         else:exclusive_json(pp,plan)
@@ -77,16 +80,25 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                 label=f"b{batch}_{mode}";sp=root/f"{label}.json";d=root/label
                 spec=copy.deepcopy(base)
                 for k in ("checkpoint_retention","campaign_milestones","min_training_tok_s","joint_secant",
-                          "optimizer_control","adamw_fibre","sparse_credit","resident_forward"):
+                          "optimizer_control","adamw_fibre","sparse_credit","resident_forward","spv_forward"):
                     spec.pop(k,None)
                 spec.update(steps=chunk,chunk_steps=chunk,batch=batch,recurrent_executor=mode,
                     route_metric="source_euclidean")
                 if resident is not None:
                     spec.update(resident_forward=resident,route_metric="fisher384",joint_secant=True)
+                if spv is not None:spec.update(spv_forward=spv,joint_secant=True)
                 if sp.exists():require(strict_json(sp.read_bytes())==spec,"candidate spec changed")
                 else:exclusive_json(sp,spec)
+                proof=None
+                if spv is not None:
+                    proof=child(label,"spv_model",sp,d)
+                    if proof["status"]!="complete":
+                        candidates.append(dict(label=label,batch=batch,mode=mode,parity_attempt=proof,eligible=False))
+                        continue
+                    rr,_=receipt(sp,d,"spv_model")
+                    require(rr["result"]["passed"] and rr["result"]["retained_suffix_bitwise"],"resident suffix admission")
                 a=child(label,"registered_update",sp,d)
-                q=dict(label=label,batch=batch,mode=mode,attempt=a,eligible=False)
+                q=dict(label=label,batch=batch,mode=mode,attempt=a,eligible=False,spv_source_attempt=proof)
                 if a["status"]=="complete":
                     r,reg=receipt(sp,d,"registered_update")
                     model=reg["initial_model_sha256"]
@@ -103,6 +115,9 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                             "actual resident candidate execution")
                     secs=sum(v["seconds"] for v in trace);tokens=sum(v["target_tokens"] for v in trace)
                     reserved=max(v["peak_reserved_bytes"] for v in trace)
+                    if spv is not None:
+                        require(all(v["backward_calls"]==0 and v["native_executed_segments"]>0 for v in trace),"actual native updates")
+                        reserved=max(reserved,max(v["spv_forward"]["combined_peak_bytes"] for v in trace))
                     rate=tokens/max(secs,1e-12)
                     q.update(target_tokens=tokens,inner_seconds=secs,target_tokens_per_second=rate,
                         peak_reserved_bytes=reserved,initial_model_sha256=model,
@@ -114,7 +129,7 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
         selected=None
         for q in ranked:
             label=q["label"];sp=root/f"{label}.json";d=root/label
-            if q["mode"]!="source":
+            if q["mode"]!="source" and spv is None:
                 a=child(label,"executor_parity",sp,d);q["parity_attempt"]=a
                 if a["status"]!="complete":continue
                 r,_=receipt(sp,d,"executor_parity")
@@ -124,7 +139,7 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                 q["parity_receipt_sha256"]=a["receipt_sha256"]
             selected=q;break
         report=dict(schema="x369.execution-selection.report.v1",plan_sha256=sha(pp),candidates=candidates,
-            selected=selected,method=method,resident_forward=resident,selection_basis="actual target throughput subject to reserved VRAM, child clock and numerical parity",
+            selected=selected,method=method,resident_forward=resident,spv_forward=spv,selection_basis="actual target throughput subject to reserved VRAM, child clock and numerical parity",
             model_selection_used=False,checkpoint_publication_clock_measured=False,
             sustained_throughput_certified=False,release_admitted=False)
         out=root/"result.json"
