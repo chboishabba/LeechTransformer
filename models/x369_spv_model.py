@@ -18,7 +18,9 @@ def policy(spec):
     p=spec.get("spv_forward")
     if p is None:return None
     keys={"kind","core_root","core_head","device_index","allocation_bytes","combined_budget_bytes"}
-    if isinstance(p,dict) and p.get("kind")=="resident_ar_consumer_cut_v2":keys.add("tile_tokens")
+    if isinstance(p,dict) and p.get("kind")=="resident_ar_consumer_cut_v2":
+        keys.add("tile_tokens")
+        if "port_mode" in p:keys.add("port_mode")
     if (not isinstance(p,dict) or set(p)!=keys
         or p["kind"] not in ("resident_ar_v1","resident_ar_consumer_cut_v2") or not isinstance(p["core_root"],str)
         or not Path(p["core_root"]).is_absolute() or not isinstance(p["core_head"],str)
@@ -28,6 +30,7 @@ def policy(spec):
         raise ValueError("explicit pinned resident AR policy")
     if p["kind"]=="resident_ar_consumer_cut_v2" and (type(p["tile_tokens"]) is not int or not 1<=p["tile_tokens"]<=512):
         raise ValueError("explicit bounded recurrent critical-path tile")
+    if p.get("port_mode","serial") not in ("serial","parallel2"):raise ValueError("explicit selected-port mode")
     return p
 
 def cpu_array(t):
@@ -48,7 +51,7 @@ class ResidentAR:
                 or not 1<=T<=min(model.cfg.block_size,512) or B<1):
             raise ValueError("ordinary original KV AR source domain")
         self.model=model;self.B=B;self.T=T;self.N=B*T
-        self.kind=p["kind"];self.tile_tokens=p.get("tile_tokens");self.pending_cut=None;self.head_updates={};self.native_head_updates=0
+        self.kind=p["kind"];self.tile_tokens=p.get("tile_tokens");self.port_mode=p.get("port_mode","serial");self.pending_cut=None;self.head_updates={};self.native_head_updates=0
         self.D=model.cfg.d_model;self.V=model.cfg.vocab_size;self.H=model.cfg.n_heads
         if self.D%24 or self.D//self.H%24:raise ValueError("source Leech head chart")
         self.core=core_module(p["core_root"],p["core_head"])
@@ -195,9 +198,15 @@ class ResidentAR:
             tile=min(T,self.tile_tokens) if self.tile_tokens is not None else min(T,max(1,32//B)*2)
             for lo in range(0,T,tile):
                 ports=[(n2,"r"),(p,"r"),(h,"rw"),(expert,"rw"),(obs,"rw"),(pull,"r"),(route_pull,"r")]
-                if retain_route:ports.append((retained,"rw"))
-                self.stage("x369_live_c3_retained" if retain_route else "x369_live_c3_factored",ports,B,
-                    struct.pack("<7If2I",B,T,D,E,K,W,R,cap,lo,min(tile,T-lo)))
+                parallel=getattr(self,"port_mode","serial")=="parallel2" and K==2
+                if parallel:
+                    ports.append((retained if retain_route else self.dummies[0],"rw"))
+                    self.stage("x369_live_c3_parallel2",ports,B,
+                        struct.pack("<7If3I",B,T,D,E,K,W,R,cap,lo,min(tile,T-lo),int(retain_route)))
+                else:
+                    if retain_route:ports.append((retained,"rw"))
+                    self.stage("x369_live_c3_retained" if retain_route else "x369_live_c3_factored",ports,B,
+                        struct.pack("<7If2I",B,T,D,E,K,W,R,cap,lo,min(tile,T-lo)))
                 self.cut()
             self.observations.append((h,obs,K))
             delta=expert
@@ -512,7 +521,7 @@ class ResidentAR:
             submissions=self.submissions,wall_seconds=self.wall_seconds,allocated_bytes=self.s.allocated,
             executed_segments=self.executed_segments,reused_segments=self.reused_segments,
             cache_hits=self.cache_hits,max_submit_seconds=self.max_submit_seconds,native_head_updates=self.native_head_updates,
-            recurrent_tile_tokens=self.tile_tokens,coordinate_patches=self.coordinate_patches,
+            recurrent_tile_tokens=self.tile_tokens,selected_port_mode=self.port_mode,coordinate_patches=self.coordinate_patches,
             retained_route_calls=self.route_cut_calls,retained_route_refusals=self.route_cut_refusals,
             retained_host_bank_bytes=sum(a.nbytes for a in self.bank_bytes.values()),
             device=self.s.device_info,combined_peak_bytes=self.combined_peak,
