@@ -36,7 +36,7 @@ class FakeStream:
 class WholeSPV(unittest.TestCase):
     def test_policy(self):
         p=dict(kind="resident_ar_v1",core_root="/tmp/core",core_head="a"*40,
-            device_index=0,allocation_bytes=1024)
+            device_index=0,allocation_bytes=1024,combined_budget_bytes=2048)
         self.assertEqual(policy(dict(spv_forward=p)),p)
         for bad in (dict(p,allocation_bytes=0),dict(p,core_root="relative"),dict(p,kind="auto")):
             with self.assertRaises(ValueError):policy(dict(spv_forward=bad))
