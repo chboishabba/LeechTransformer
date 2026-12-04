@@ -1,5 +1,5 @@
 import unittest
-from scripts.x369_gate_f_disk_plan import plan,chain_work
+from scripts.x369_gate_f_disk_plan import plan,chain_work,cadence_options
 from scripts.x369_geometric_campaign import family_learning_summary
 
 class GateF(unittest.TestCase):
@@ -21,6 +21,17 @@ class GateF(unittest.TestCase):
         q=plan([100],1000,2,100000)
         self.assertEqual(q["observed_size_chain_work"]["training_child_prior_checkpoint_hashes_per_arm"],124750)
         self.assertEqual(q["planning_size_chain_work"]["training_child_nominal_hash_bytes"],[15593750])
+
+    def test_cadence_alternatives_and_missing_clock(self):
+        o=dict(max_step_seconds=2.,audit_seconds_per_checkpoint=.5,max_publish_seconds=3.)
+        q=cadence_options([100],100,[2,10,50],2500,[o],reserve=0,margin=1.)
+        self.assertEqual([v["checkpoints_per_arm"] for v in q["options"]],[50,10,2])
+        self.assertEqual([v["estimated_disk_fits"] for v in q["options"]],[False,True,True])
+        self.assertEqual([v["nominal_last_child_seconds"][0] for v in q["options"]],[31.5,27.5,103.5])
+        self.assertEqual([v["partial_clock_estimate_fits"] for v in q["options"]],[True,True,False])
+        self.assertTrue(all(not v["timeout_fit_certified"] for v in q["options"]))
+        bad=cadence_options([100],100,[10],2500,[{}],reserve=0)
+        self.assertIsNone(bad["options"][0]["partial_clock_estimate_fits"])
 
     def test_signed_family_yield_and_missing_metrics(self):
         q=family_learning_summary([
