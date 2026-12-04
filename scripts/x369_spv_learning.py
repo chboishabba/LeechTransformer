@@ -22,6 +22,8 @@ def source_observe(model,problem,*,literal=False,retained=None,start=0):
             b=model.blocks[-1]
             hooks.append(b.even_student[-1].register_forward_pre_hook(lambda _,a:retained.setdefault("affine_inputs",[]).append(a[0].detach())))
             hooks.append(b.register_forward_hook(lambda _,a,o:retained.setdefault("affine_raw",[]).append(o[0].detach())))
+            hooks.append(b.attn.register_forward_hook(lambda _,a,o:retained.setdefault("affine_attention",[]).append(o[0].detach())))
+            hooks.append(b.moe.register_forward_hook(lambda _,a,o:retained.setdefault("affine_expert",[]).append(o[0].detach())))
         for b in model.blocks:
             hooks.append(b.register_forward_pre_hook(lambda _,a:boundaries.append(a[0].detach().clone())))
     for b in model.blocks[start:]:
@@ -47,13 +49,32 @@ def source_observe(model,problem,*,literal=False,retained=None,start=0):
             if len(boundaries)!=len(model.blocks):raise ValueError("source boundary coverage")
             retained.update(boundaries=boundaries,hidden=h.detach().clone(),routes=out)
             if retained.get("want_final_affine"):
-                if len(retained.get("affine_inputs",[]))!=1 or len(retained.get("affine_raw",[]))!=1:
+                if any(len(retained.get(k,[]))!=1 for k in ("affine_inputs","affine_raw","affine_attention","affine_expert")):
                     raise ValueError("literal final affine source observation")
                 retained["affine_logits"]=z.detach()
         return obj,out
     finally:
         for hook in hooks:hook.remove()
         for b,mode in zip(model.blocks,modes):b.moe._fixed_executor=mode
+
+@torch.no_grad()
+def source_final_even(model,problem,retained,p):
+    """Actual final affine consumer, with the original two additions.
+    Only an exclusive final linear weight/bias revision is admitted.
+    """
+    from scripts.x369_geometric_learning import loss
+    b=model.blocks[-1];linear=b.even_student[-1]
+    aliases=[n for n,q in model.named_parameters(remove_duplicate=False)
+        if q.untyped_storage().data_ptr()==p.untyped_storage().data_ptr()]
+    expected=f"blocks.{len(model.blocks)-1}.even_student.{len(b.even_student)-1}."+("weight" if p is linear.weight else "bias")
+    if (not retained.get("want_final_affine") or aliases!=[expected]
+        or not (p is linear.weight or p is linear.bias)):
+        return None
+    residual=retained["boundaries"][-1]+retained["affine_attention"][0]
+    delta=retained["affine_expert"][0]+b.even_output_scale*linear(retained["affine_inputs"][0])
+    raw=residual+delta
+    h=model.final_norm(raw);z=model.head(h)
+    return loss(model,h,z,problem[1],None),retained["routes"]
 
 def source_cut(model,p):
     # A complete source suffix is valid only if every alias starts at or
@@ -204,8 +225,12 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
             v=r["objective"]
             trial=dict(sign=signed,changed=True,native_objective=v,status="native_nonimproving",resident_coordinate_patch=sparse)
             if math.isfinite(v) and v<native["objective"]:
-                current,ordered=source_observe(model,problem,retained=retained if cut else None,start=cut)
-                calls+=1;reopened_blocks+=len(model.blocks)-cut
+                local=source_final_even(model,problem,retained,p) if affine_visit else None
+                if local is not None:current,ordered=local
+                else:
+                    current,ordered=source_observe(model,problem,retained=retained if cut else None,start=cut)
+                    reopened_blocks+=len(model.blocks)-cut
+                calls+=1
                 actual,actual_ce,nn=current
                 if nn!=n:raise ValueError("source target coverage changed")
                 winning_guard=matches(current,ordered,r)
