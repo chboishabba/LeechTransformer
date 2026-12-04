@@ -53,6 +53,8 @@ class ResidentAR:
         self.combined_budget=p["combined_budget_bytes"];self.device=model.head.weight.device
         self.combined_peak=0
         self.calls=0;self.revision_uploads=0;self.revision_bytes=0;self.submissions=0;self.wall_seconds=0.
+        self.cuts=[];self.bank_phase={};self.valid=False;self.input_key=None
+        self.executed_segments=0;self.reused_segments=0;self.cache_hits=0;self.max_submit_seconds=0.
         try:
             self.build();self.check_budget()
         except BaseException:self.s.close();raise
@@ -79,6 +81,7 @@ class ResidentAR:
         a=pack()
         self.buf(n,a.shape)
         self.banks[n]=(tuple(tensors),pack)
+        self.bank_phase[n]=len(self.cuts)
         return n
 
     def linear_bank(self,n,m):
@@ -93,6 +96,9 @@ class ResidentAR:
 
     def stage(self,shader,ports,groups,push):
         self.stages.append(self.core.Stage(shader,tuple(self.core.Port(n,a) for n,a in ports),groups if isinstance(groups,tuple) else (groups,1,1),push))
+
+    def cut(self):
+        if not self.cuts or self.cuts[-1]!=len(self.stages):self.cuts.append(len(self.stages))
 
     def op(self,op,a,w,c,b,N,I,O,*,flags=0,scale=1.,extra=0):
         # Distinct initialized dummy ports for unused bindings. The shader
@@ -120,13 +126,13 @@ class ResidentAR:
         m=self.model;B,T,N,D,V,H=self.B,self.T,self.N,self.D,self.V,self.H
         self.dummies=[self.buf("dummy"+str(i),(1,)) for i in range(3)]
         self.buf("tokens",(B,T),np.uint32);self.buf("targets",(B,T),np.uint32)
-        self.buf("state0",(N,D));self.buf("state1",(N,D))
+        self.buf("state0",(N,D))
         emb=self.bank("embedding",[m.tok_emb.weight,m.pos_emb],
             lambda:np.concatenate([cpu_array(m.tok_emb.weight),cpu_array(m.pos_emb)]))
         g=(N*D+63)//64;gx=min(g,int(self.s.limits.maxComputeWorkGroupCount[0]))
         self.stage("x369_embedding",[("tokens","r"),(emb,"r"),("state0","w")],
             (gx,(g+gx-1)//gx,1),struct.pack("<4I",N,D,V,T))
-        x="state0"
+        self.cut();x="state0"
         for j,b in enumerate(m.blocks):
             pre="l"+str(j)+"_";moe=b.moe
             if moe is None:raise ValueError("actual recurrent source required")
@@ -147,8 +153,23 @@ class ResidentAR:
             h=self.buf(pre+"history",(B,E,D));obs=self.buf(pre+"obs",(B,T,3*K+2),np.uint32)
             self.op(6,None,None,h,None,B*E,D,D)
             self.buf("expert",(N,D))
-            self.stage("x369_live_c3_recurrence",[(n2,"r"),(p,"r"),(h,"rw"),("expert","w"),(obs,"w")],
-                B,struct.pack("<7If",B,T,D,E,K,W,R,cap))
+            # Input-only expert projections in parallel across rows and
+            # expert banks; independent live histories stay on device.
+            rows=R or D;pull=self.buf("pullback",(N,E,W+rows))
+            self.stage("x369_recurrent_input_pullback",[(n2,"r"),(p,"r"),(pull,"w")],
+                ((W+rows+7)//8,(N+7)//8,E),struct.pack("<5I",N,D,E,W,R))
+            self.op(6,None,None,"expert",None,N,D,D)
+            self.op(6,None,None,obs,None,N,3*K+2,3*K+2)
+            self.cut()
+            # Short submissions prevent one long recurrent command from
+            # monopolizing the display GPU. Full history and trace offsets
+            # are retained; no host state copy between tiles.
+            tile=min(T,max(1,32//B)*2)
+            for lo in range(0,T,tile):
+                self.stage("x369_live_c3_factored",[(n2,"r"),(p,"r"),(h,"rw"),
+                    ("expert","rw"),(obs,"rw"),(pull,"r")],B,
+                    struct.pack("<7If2I",B,T,D,E,K,W,R,cap,lo,min(tile,T-lo)))
+                self.cut()
             self.observations.append((h,obs,K))
             delta="expert"
             if b.even_student is not None:
@@ -161,10 +182,11 @@ class ResidentAR:
                 delta="student"
             # kwargs(model) selects the teacher-erased student when guarded.
             # Unconditional residual is exactly source for ordinary AR.
-            target="state1" if x=="state0" else "state0"
+            target=self.buf("state"+str(j+1),(N,D))
             self.op(3,"residual",None,target,delta,N,D,D);x=target
-        self.norm(x,"hidden","final_norm_bank",m.final_norm)
-        self.affine("hidden","logits","head_bank",m.head)
+            self.cut()
+        self.norm(x,"hidden","final_norm_bank",m.final_norm);self.cut()
+        self.affine("hidden","logits","head_bank",m.head);self.cut()
         basis=self.bank("basis",[m.resonance_loss_fn.basis],lambda:cpu_array(F.normalize(m.resonance_loss_fn.basis,dim=-1)))
         self.buf("stats",(N,2))
         self.stage("x369_loss_readout",[("logits","r"),("hidden","r"),("targets","r"),(basis,"r"),("stats","w")],
@@ -172,7 +194,10 @@ class ResidentAR:
         # Read compact loss and route evidence only in production. Complete
         # hidden/logits/history are a separate admission-only boundary.
         base=("stats",)+tuple(o for h,o,k in self.observations)
-        self.run_program=self.s.record(self.stages,uploads=("tokens","targets"),downloads=base)
+        self.cut()
+        self.input_program=self.s.record((),uploads=("tokens","targets"))
+        self.segments=[self.s.record(self.stages[lo:hi]) for lo,hi in zip([0]+self.cuts[:-1],self.cuts)]
+        self.read_program=self.s.record((),downloads=base)
         self.full_program=self.s.record((),downloads=("hidden","logits")+tuple(h for h,o,k in self.observations))
         self.buf("head_credit",(D,V))
         self.buf("ce_residual",(N,V))
@@ -189,18 +214,24 @@ class ResidentAR:
         self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
 
     def bind(self):
+        earliest=len(self.segments)
+        signatures={n:tuple(fingerprint(t) for t in ts) for n,(ts,_) in self.banks.items()}
+        dirty_storage={t.untyped_storage().data_ptr() for n,(ts,_) in self.banks.items()
+            if self.signatures.get(n)!=signatures[n] for t in ts}
         for n,(ts,pack) in self.banks.items():
-            sig=tuple(fingerprint(t) for t in ts)
-            if self.signatures.get(n)==sig:continue
+            sig=signatures[n]
+            if not any(t.untyped_storage().data_ptr() in dirty_storage for t in ts):continue
             a=pack();digest=hashlib.sha256(a.tobytes()).hexdigest()
             if self.weight_hashes.get(n)!=digest:
                 _,q=self.loaders[n].run({n:a})
                 self.revision_uploads+=1;self.revision_bytes+=q["upload_bytes"];self.submissions+=1
                 self.weight_hashes[n]=digest
+                earliest=min(earliest,self.bank_phase[n])
             self.signatures[n]=sig
+        return earliest
 
     @torch.no_grad()
-    def run(self,problem,*,full=False):
+    def run(self,problem,*,full=False,force=False):
         tic=time.perf_counter()
         x,y,attn,mask,prefix=problem
         if any(v is not None for v in (attn,mask,prefix)) or x.shape!=(self.B,self.T) or y.shape!=x.shape:
@@ -208,9 +239,28 @@ class ResidentAR:
         if self.model.training:raise ValueError("eval source only")
         a=x.detach().cpu().numpy();b=y.detach().cpu().numpy()
         if np.any(a<0) or np.any(a>=self.V) or np.any(b<0) or np.any(b>=self.V):raise ValueError("source token range")
-        self.bind();self.check_budget()
-        out,q=self.run_program.run({"tokens":a.astype(np.uint32),"targets":b.astype(np.uint32)})
-        self.submissions+=1;self.calls+=1
+        key=(a.tobytes(),b.tobytes());fresh=key!=self.input_key
+        was_valid=self.valid;self.valid=False
+        earliest=self.bind();self.check_budget()
+        if force or fresh or not was_valid:earliest=0
+        self.calls+=1
+        receipts=[]
+        if fresh or not was_valid:
+            _,r=self.input_program.run({"tokens":a.astype(np.uint32),"targets":b.astype(np.uint32)})
+            receipts.append(r)
+        for program in self.segments[earliest:]:
+            _,r=program.run();receipts.append(r)
+        self.executed_segments+=len(self.segments)-earliest
+        self.reused_segments+=earliest
+        if earliest==len(self.segments):self.cache_hits+=1
+        out,r=self.read_program.run();receipts.append(r)
+        self.submissions+=len(receipts)
+        self.max_submit_seconds=max(self.max_submit_seconds,max(q["submit_to_fence_seconds"] for q in receipts))
+        q=dict(queue_submits=len(receipts),dispatches=sum(v["dispatches"] for v in receipts),
+            upload_bytes=sum(v["upload_bytes"] for v in receipts),download_bytes=sum(v["download_bytes"] for v in receipts),
+            submit_to_fence_seconds=sum(v["submit_to_fence_seconds"] for v in receipts),
+            max_submit_seconds=max(v["submit_to_fence_seconds"] for v in receipts),
+            reused_segments=earliest,executed_segments=len(self.segments)-earliest,segments=receipts)
         stats=out["stats"]
         if not np.isfinite(stats).all():raise ValueError("nonfinite native objective")
         for h,o,k in self.observations:
@@ -220,15 +270,21 @@ class ResidentAR:
         result=dict(objective=float(obj),ce=float(ce),targets=self.N,receipt=q,
             routes=[(out[o][...,:k].copy(),out[o][...,k:2*k].copy().view(np.float32))
                 for h,o,k in self.observations])
-        self.last=result
         if full:
             extra,r=self.full_program.run();out.update(extra);self.submissions+=1
             result["readout"]=out;result["full_receipt"]=r
         self.wall_seconds+=time.perf_counter()-tic
+        self.last=result;self.input_key=key;self.valid=True
         return result
 
     def head_credit(self,problem):
-        r=self.run(problem)
+        # The baseline already produced resident logits/hidden/stats.
+        # Reopen only if exact tokens or source revision changed.
+        x,y,*_=problem
+        key=(x.detach().cpu().numpy().tobytes(),y.detach().cpu().numpy().tobytes())
+        same=self.valid and key==self.input_key and all(self.signatures.get(n)==tuple(fingerprint(t) for t in ts)
+            for n,(ts,_) in self.banks.items())
+        if not same:self.run(problem)
         tic=time.perf_counter()
         a,q=self.credit_program.run();self.submissions+=1
         g=a["head_credit"]
@@ -250,6 +306,8 @@ class ResidentAR:
     def receipt(self):
         return dict(calls=self.calls,revision_uploads=self.revision_uploads,revision_bytes=self.revision_bytes,
             submissions=self.submissions,wall_seconds=self.wall_seconds,allocated_bytes=self.s.allocated,
+            executed_segments=self.executed_segments,reused_segments=self.reused_segments,
+            cache_hits=self.cache_hits,max_submit_seconds=self.max_submit_seconds,
             device=self.s.device_info,combined_peak_bytes=self.combined_peak,
             combined_budget_bytes=self.combined_budget,whole_model_spv=True,intermediate_host_transfers=0,
             backward_calls=0,weight_revision_owner="exclusive source tensor copy/add",kernel_stages=len(self.stages))
@@ -305,6 +363,9 @@ def admit(backend,problem):
             raise ValueError("whole native live head revision not observed")
     finally:p[0,d].copy_(old)
     repeated=backend.run(problem,full=True)["readout"]
+    forced=backend.run(problem,full=True,force=True)["readout"]
+    if any(repeated[n].tobytes()!=forced[n].tobytes() for n in repeated):
+        raise ValueError("retained suffix differs from full resident replay")
     if backend.weight_hashes["head_bank"]!=revision or any(o[n].tobytes()!=repeated[n].tobytes() for n in o):
         raise ValueError("resident program replay bytes changed")
     if model_digest(m)!=before:raise ValueError("admission mutated original source")
