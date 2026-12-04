@@ -1,0 +1,86 @@
+"""Actual native executor admission on the registered warm language batch.
+
+Comparisons are numerical (not legacy bitwise claims) with exact ordered
+route IDs, signs, absent-gradient topology, and native source digest.
+No optimizer updates, no holdout, no CPU model fallback.
+"""
+import time,torch
+from models.x369_fixed_recurrent_executor import set_mode,begin_activity,finish_activity
+from scripts.x369_geometric_learning import kwargs,loss
+from scripts.x369_source_acceptance import model_digest
+from scripts.train_lila_dense_gpu_smoke import _capture_rng,_restore_rng
+
+def compare_tensor(a,b,*,name,exact=False):
+    if a.shape!=b.shape or a.dtype!=b.dtype:raise ValueError("executor layout "+name)
+    if exact:
+        if not torch.equal(a,b):raise ValueError("executor discrete route differs "+name)
+        return 0.
+    # Native output and gradient measurements; not a rounding enclosure.
+    if not a.is_floating_point():raise ValueError("expected floating comparison")
+    tol=(2e-10,2e-9) if a.dtype==torch.float64 else (2e-5,3e-4)
+    torch.testing.assert_close(a,b,atol=tol[0],rtol=tol[1],equal_nan=False,msg=name)
+    return float((a-b).abs().max()) if a.numel() else 0.
+
+def executor_parity(model,problem,mode):
+    if model.training or mode=="source" or problem[2:]!=(None,None,None):
+        raise ValueError("fresh ordinary AR executor parity")
+    x,y,_,_,_=problem
+    before=model_digest(model);rng=_capture_rng()
+    params=list(model.named_parameters())
+    def run(policy):
+        set_mode(model,policy);model.zero_grad(set_to_none=True);_restore_rng(rng)
+        records=[];hooks=[]
+        def save(_m,_a,out):
+            records.append(tuple(v.detach().clone() for v in out))
+        for b in model.blocks:hooks.append(b.moe.register_forward_hook(save))
+        try:
+            if policy!="source":begin_activity(model)
+            torch.cuda.synchronize();torch.cuda.reset_peak_memory_stats();tic=time.perf_counter()
+            z,h,_,_=model(x,**kwargs(model))
+            v,ce,n=loss(model,h,z,y,None)
+            torch.cuda.synchronize();fwd=time.perf_counter()-tic
+            tic=time.perf_counter();v.backward()
+            activity=None if policy=="source" else finish_activity(model)
+            torch.cuda.synchronize();bwd=time.perf_counter()-tic
+            peak=torch.cuda.max_memory_allocated()
+            # Host copies are comparison evidence only, after measured span.
+            grads={k:None if p.grad is None else p.grad.detach().cpu().clone() for k,p in params}
+            return dict(records=[tuple(t.cpu() for t in r) for r in records],
+                logits=z.detach().cpu(),hidden=h.detach().cpu(),objective=v.detach().cpu(),
+                ce=ce.detach().cpu(),targets=n,grads=grads,forward_seconds=fwd,backward_seconds=bwd,
+                peak_bytes=peak,activity=activity)
+        finally:
+            for hook in hooks:hook.remove()
+            model.zero_grad(set_to_none=True)
+    try:
+        old=run("source");new=run(mode)
+        if len(old["records"])!=len(model.blocks) or len(new["records"])!=len(old["records"]):
+            raise ValueError("executor layer coverage")
+        maxima={};layers=[]
+        for key in ("logits","hidden","objective","ce"):
+            maxima[key]=compare_tensor(old[key],new[key],name=key)
+        for i,(a,b) in enumerate(zip(old["records"],new["records"])):
+            errors={}
+            for j,name in enumerate(("output","history","route_ids","signs","weights")):
+                errors[name]=compare_tensor(a[j],b[j],name=f"layer {i} {name}",exact=j in (2,3))
+            layers.append(dict(layer=i,max_abs=errors,ordered_ids_exact=True,signs_exact=True))
+        if old["targets"]!=new["targets"]:raise ValueError("target coverage")
+        gradient_max=0.;present=0;absent=0
+        for key in old["grads"]:
+            a,b=old["grads"][key],new["grads"][key]
+            if (a is None)!=(b is None):raise ValueError("absent gradient changed: "+key)
+            if a is None:absent+=1;continue
+            present+=1;gradient_max=max(gradient_max,compare_tensor(a,b,name="gradient "+key))
+        def clock(q):
+            secs=q["forward_seconds"]+q["backward_seconds"]
+            return dict(forward_seconds=q["forward_seconds"],backward_seconds=q["backward_seconds"],
+                instrumented_forward_backward_target_tokens_per_second=q["targets"]/max(secs,1e-12),
+                peak_gpu_bytes=q["peak_bytes"])
+        return dict(passed=True,mode=mode,target_tokens=old["targets"],batch=x.shape[0],
+            context=x.shape[1],layers=layers,max_abs=maxima,gradient_max_abs=gradient_max,
+            gradient_present=present,gradient_absent=absent,source=clock(old),fixed=clock(new),
+            activity=new["activity"],optimizer_step_measured=False,legacy_bitwise_claim=False,
+            scope="actual warm batch; instrumented forward/backward only; separate registered update measures optimizer")
+    finally:
+        set_mode(model,mode);model.zero_grad(set_to_none=True);_restore_rng(rng)
+        if model_digest(model)!=before:raise ValueError("disposable parity mutated source")
