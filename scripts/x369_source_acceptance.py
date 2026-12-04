@@ -41,10 +41,12 @@ def source_identity(root, expected):
     def git(*args):
         return subprocess.check_output(('git','-C',str(root),*args),text=True).strip()
     head=git('rev-parse','HEAD')
-    if head!=expected or git('status','--porcelain','--untracked-files=no','--','models','scripts'):
+    roots=('models','scripts','spv/comp')
+    if head!=expected or git('status','--porcelain','--untracked-files=no','--',*roots):
         raise ValueError('source revision mismatch or tracked source dirty')
-    tracked={p for p in git('ls-files','-z','--','models','scripts').split('\0') if p.endswith('.py')}
-    actual={str(p.relative_to(root)) for d in ('models','scripts') for p in (root/d).rglob('*.py')}
+    tracked={p for p in git('ls-files','-z','--',*roots).split('\0') if p.endswith(('.py','.comp'))}
+    actual={str(p.relative_to(root)) for d,ext in (('models','*.py'),('scripts','*.py'),('spv/comp','*.comp'))
+        for p in (root/d).rglob(ext)}
     if actual!=tracked or any((root/p).is_symlink() for p in tracked):
         raise ValueError('untracked, missing or symlinked Python source')
     files={p:digest((root/p).read_bytes()) for p in sorted(tracked)}
