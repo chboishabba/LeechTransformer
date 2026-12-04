@@ -86,6 +86,10 @@ print(json.dumps(dict(end=end)))
             reserve_bytes=a.reserve_gib*1024**3,max_checkpoint_bytes=max_bytes*1024**2)
     else:require(max_bytes is None,"checkpoint limit requires explicit milestone retention")
     if a.route_metric is not None:new["route_metric"]=a.route_metric
+    if getattr(a,"recurrent_executor",None) is not None:new["recurrent_executor"]=a.recurrent_executor
+    if getattr(a,"batch",None) is not None:
+        require(type(a.batch) is int and a.batch>0,"explicit fresh batch")
+        new["batch"]=a.batch
     # These are fresh optimizer/attention experiments, not same-rule
     # continuations. Keep each variant in a separate campaign spec.
     if getattr(a,"adamw_fibre",False):new["adamw_fibre"]=True
@@ -410,6 +414,9 @@ def advance(a):
         if not (a.preflight or baseline_only or registered_preflight) or progress(arm)!=start:return
         cases=["forward","cache","registered_update" if registered_preflight else "update"]
         if arm=="ar_adaptive_moment":cases.append("memory")
+        if s.get("recurrent_executor","source")!="source":
+            require(registered_preflight,"fixed executor requires actual registered update preflight")
+            cases.insert(0,"executor_parity")
         root=a.output/arm;mp=root/"registration.json"
         for case in cases:
             out=root/f"preflight_{start:06d}_{case}.json"
@@ -418,12 +425,26 @@ def advance(a):
             require(q["case"]==case and q["step"]==start and q["registration_sha256"]==sha(mp)
                 and q["model_before_sha256"]==reg["initial_model_sha256"] and q["checkpoint_written"] is False,
                 "preflight receipt identity")
+            if case=="executor_parity":
+                require(q["result"]["passed"] is True and q["result"]["mode"]==s["recurrent_executor"]
+                    and q["result"]["batch"]==s["batch"],"actual fixed executor parity")
             if case=="registered_update":
                 result=q["result"]
                 require(q["method"]==arm.split("_",1)[1] and result["actual_registered_dispatch"] is True
                     and result["first_chunk_end"]==schedule[0]
                     and [v["step"] for v in result["trace"]]==list(range(start+1,schedule[0]+1)),
                     "registered preflight dispatch and chunk")
+                minimum=s.get("min_training_tok_s")
+                if minimum is not None:
+                    require(type(minimum) in (int,float) and math.isfinite(minimum) and minimum>0,
+                        "positive registered throughput threshold")
+                    tokens=sum(v["target_tokens"] for v in result["trace"])
+                    secs=sum(v["seconds"] for v in result["trace"])
+                    measured=tokens/max(secs,1e-12)
+                    print(json.dumps(dict(status="throughput_admission",arm=arm,
+                        measured_target_tokens_per_second=measured,minimum=minimum,
+                        passed=measured>=minimum,scope="actual disposable first registered chunk inner training")),flush=True)
+                    require(measured>=minimum,"registered first-chunk throughput below floor; no sustained launch")
         print(json.dumps(dict(status="preflight_complete",arm=arm,cases=cases,step=start)),flush=True)
     def evaluate(arm,step):
         if step not in milestones:return
@@ -700,7 +721,7 @@ def report(a,*,emit=True):
                 assets={k:s[k]["sha256"] for k in ("teacher","tokenizer","train_ids","dev_ids","config","paired_training","plato_keys")
                     if s.get(k) is not None},
                 settings={k:s.get(k) for k in ("seed","batch","grad_clip","lambda_geo","mode",
-                    "train_scope","use_resonator","hyperfabric_residual","stream_training_window",
+                    "train_scope","use_resonator","hyperfabric_residual","stream_training_window","recurrent_executor",
                     "moment_feature","moment_retrieval")},
                 evaluation_plan_sha256=s.get("evaluation_plan",{}).get("sha256") if s.get("evaluation_plan") else None,
                 comparison_policy=dict(method=m["method"],learning_rate=s["learning_rate"],sigma=m["sigma"],
@@ -791,6 +812,8 @@ def main():
     z.add_argument("--route-metric",choices=("source_euclidean","fisher384","fisher_hyperfabric"))
     z.add_argument("--hyperfabric-residual",choices=("pair","e8"))
     z.add_argument("--adamw-fibre",action="store_true")
+    z.add_argument("--recurrent-executor",choices=("source","packed_bmm","masked_linear"))
+    z.add_argument("--batch",type=int)
     z.add_argument("--joint-secant",action="store_true")
     z.add_argument("--muon-lr",type=float)
     z.add_argument("--sparse-max-nodes",type=int)
