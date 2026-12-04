@@ -21,15 +21,19 @@ def _bitwise(a,b):
 def policy(spec):
     p=spec.get("resident_forward")
     if p is None:return None
-    if (not isinstance(p,dict) or set(p)!={"kind","reserved_cap_bytes"}
+    if (not isinstance(p,dict) or set(p) not in ({"kind","reserved_cap_bytes"},{"kind","reserved_cap_bytes","tile_tokens"})
         or p["kind"]!="hip_graph_v1" or type(p["reserved_cap_bytes"]) is not int
-        or p["reserved_cap_bytes"]<=0):
+        or p["reserved_cap_bytes"]<=0
+        or (p.get("tile_tokens") is not None and (type(p["tile_tokens"]) is not int or p["tile_tokens"]<1))):
         raise ValueError("explicit native forward graph policy")
     return p
 
 class ResidentRecurrence:
-    def __init__(self,owner,batch,context,cap):
+    def __init__(self,owner,batch,context,cap,tile=None):
         self.owner=owner;self.shape=(batch,context,owner.d_model);self.cap=cap
+        self.tile=context if tile is None else tile
+        if not 1<=self.tile<=context:raise ValueError("resident tile within registered context")
+        self.eager_tail=0
         self.graph=None;self.signature=None;self.inputs=None;self.outputs=None
         self.captures=0;self.replays=0;self.eager_observed=0;self.eager_shape=0
         self.capture_seconds=0.;self.capture_reserved_bytes=None
@@ -67,6 +71,21 @@ class ResidentRecurrence:
         if (x.device.type!="cuda" or h.device!=x.device or not torch.version.hip
             or m.hyperfabric_residual is not None or m.route_geometry!="c2_c3_residual"):
             raise ValueError("native HIP coherent C3 resident execution required")
+        # Concatenate only the actual downstream layer readouts. The
+        # complete live expert history crosses every tile boundary on
+        # device, never reset or inferred from a lossy summary.
+        if self.tile==self.shape[1]:return self.replay_tile(x,h,mode)
+        parts=[]
+        for lo in range(0,x.shape[1],self.tile):
+            z=x[:,lo:lo+self.tile]
+            if z.shape[1]==self.tile:q=self.replay_tile(z,h,mode)
+            else:
+                self.eager_tail+=1;q=fixed_forward(m,z,h,False,mode)
+            h=q[1];parts.append(q)
+        return (torch.cat([q[0] for q in parts],1),h,
+            *(torch.cat([q[i] for q in parts],1) for i in (2,3,4)))
+
+    def replay_tile(self,x,h,mode):
         signature=self.signature_for(x,h,mode)
         if self.graph is None:
             self.capture(x,h,mode,signature)
@@ -112,15 +131,16 @@ class ResidentRecurrence:
         return dict(captures=self.captures,replays=self.replays,
             eager_observer_calls=self.eager_observed,eager_shape_calls=self.eager_shape,
             capture_seconds=self.capture_seconds,capture_reserved_bytes=self.capture_reserved_bytes,
-            registered_shape=list(self.shape),backward_tape=False,
+            registered_shape=list(self.shape),tile_tokens=self.tile,eager_tail_calls=self.eager_tail,
+            complete_history_carried=True,backward_tape=False,
             internal_device_kernels_fused=False,static_output_alias_escaped=False)
 
-def attach(model,batch,context,cap):
+def attach(model,batch,context,cap,tile=None):
     for b in model.blocks:
         m=b.moe
         if m is None or hasattr(m,"_resident_recurrence"):
             raise ValueError("one resident owner per original recurrent layer")
-        m._resident_recurrence=ResidentRecurrence(m,batch,context,cap)
+        m._resident_recurrence=ResidentRecurrence(m,batch,context,cap,tile)
 
 def owners(model):
     return [b.moe._resident_recurrence for b in model.blocks
