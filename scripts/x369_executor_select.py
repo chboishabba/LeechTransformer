@@ -1,0 +1,123 @@
+"""Gate F throughput admission using actual disposable native learning.
+
+No score-based model selection, no CPU model fallback, no heldout.
+All candidate specifications bind the same original warm bytes and
+deterministic sampler. Every candidate child retains the <=90s deadline.
+"""
+import copy,json,math,subprocess,sys,time
+from pathlib import Path
+from scripts.x369_corpus_admission import require,strict_json
+from scripts.gfx803_moe_gpu_gate import file_sha256 as sha
+from scripts.run_x369_ordered_campaign import exclusive_json
+from scripts.x369_source_acceptance import source_identity
+from scripts.x369_p0_learner import run_lock
+ROOT=Path(__file__).resolve().parents[1]
+
+def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budget,
+                     gpu_reserved_cap,prefix,rounds,sigma,eval_rows):
+    from models.x369_fixed_recurrent_executor import MODES
+    require(batches and len(batches)==len(set(batches)) and all(type(b) is int and b>=1 for b in batches)
+        and modes and len(modes)==len(set(modes)) and all(m in MODES for m in modes)
+        and type(chunk) is int and chunk>=1 and math.isfinite(minimum) and minimum>0
+        and 0<clock_budget<=timeout<=90 and type(gpu_reserved_cap) is int and gpu_reserved_cap>0,
+        "explicit execution selection budget")
+    require("continuation" not in base,"fresh warm execution selection")
+    source_identity(ROOT,base["source_head"])
+    root=Path(root).resolve()
+    with run_lock(root):
+        root.mkdir(parents=True,exist_ok=True)
+        plan=dict(schema="x369.execution-selection.v1",base=base,batches=list(batches),modes=list(modes),
+            chunk=chunk,minimum=minimum,timeout=timeout,clock_budget=clock_budget,
+            gpu_reserved_cap=gpu_reserved_cap,prefix=prefix,rounds=rounds,sigma=sigma,eval_rows=eval_rows)
+        pp=root/"plan.json"
+        if pp.exists():require(strict_json(pp.read_bytes())==plan,"execution probe plan changed")
+        else:exclusive_json(pp,plan)
+        def child(label,case,sp,d):
+            # The existing learner owns the actual optimizer, source
+            # loading, forward/backward, sampler and receipt publication.
+            # One immutable outcome per case; no hidden retry.
+            out=root/f"{label}_{case}_attempt.json"
+            rp=d/f"preflight_000000_{case}.json"
+            if out.exists():
+                q=strict_json(out.read_bytes())
+                require(q["spec_sha256"]==sha(sp) and q["case"]==case,"attempt identity")
+                if q["status"]=="complete":
+                    require(rp.is_file() and q["receipt_sha256"]==sha(rp),"attempt receipt changed")
+                return q
+            cmd=[sys.executable,"-m","scripts.x369_geometric_p0","preflight",
+                 "--spec",str(sp),"--output",str(d),"--method","adamw","--objective","ar",
+                 "--prefix",str(prefix),"--rounds",str(rounds),"--sigma",str(sigma),
+                 "--eval-rows",str(eval_rows),"--preflight-case",case]
+            tic=time.perf_counter();status="complete";error=None
+            try:subprocess.run(cmd,cwd=ROOT,check=True,timeout=timeout)
+            except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+                status="timeout" if isinstance(exc,subprocess.TimeoutExpired) else "failed"
+                error=type(exc).__name__
+            elapsed=time.perf_counter()-tic
+            if status=="complete":require(rp.is_file(),"complete probe needs receipt")
+            q=dict(case=case,status=status,error=error,elapsed_seconds=elapsed,spec_sha256=sha(sp),
+                receipt_sha256=sha(rp) if status=="complete" else None)
+            exclusive_json(out,q);return q
+        def receipt(sp,d,case):
+            rp=d/f"preflight_000000_{case}.json";mp=d/"registration.json"
+            q=strict_json(rp.read_bytes());reg=strict_json(mp.read_bytes())
+            require(reg["spec"]==strict_json(sp.read_bytes()) and q["registration_sha256"]==sha(mp)
+                and q["model_before_sha256"]==reg["initial_model_sha256"] and q["case"]==case
+                and q["step"]==0 and q["method"]=="adamw" and q["checkpoint_written"] is False,
+                "actual execution probe registration")
+            return q,reg
+        candidates=[];initial=None
+        for batch in batches:
+            for mode in modes:
+                label=f"b{batch}_{mode}";sp=root/f"{label}.json";d=root/label
+                spec=copy.deepcopy(base)
+                for k in ("checkpoint_retention","campaign_milestones","min_training_tok_s","joint_secant",
+                          "optimizer_control","adamw_fibre","sparse_credit"):
+                    spec.pop(k,None)
+                spec.update(steps=chunk,chunk_steps=chunk,batch=batch,recurrent_executor=mode,
+                    route_metric="source_euclidean")
+                if sp.exists():require(strict_json(sp.read_bytes())==spec,"candidate spec changed")
+                else:exclusive_json(sp,spec)
+                a=child(label,"registered_update",sp,d)
+                q=dict(label=label,batch=batch,mode=mode,attempt=a,eligible=False)
+                if a["status"]=="complete":
+                    r,reg=receipt(sp,d,"registered_update")
+                    model=reg["initial_model_sha256"]
+                    if initial is None:initial=model
+                    require(initial==model,"execution candidates must share actual initial model")
+                    trace=r["result"]["trace"]
+                    require(r["result"]["actual_registered_dispatch"] is True
+                        and r["result"]["first_chunk_end"]==chunk
+                        and [v["step"] for v in trace]==list(range(1,chunk+1)),
+                        "complete actual candidate chunk")
+                    secs=sum(v["seconds"] for v in trace);tokens=sum(v["target_tokens"] for v in trace)
+                    reserved=max(v["peak_reserved_bytes"] for v in trace)
+                    rate=tokens/max(secs,1e-12)
+                    q.update(target_tokens=tokens,inner_seconds=secs,target_tokens_per_second=rate,
+                        peak_reserved_bytes=reserved,initial_model_sha256=model,
+                        eligible=rate>=minimum and reserved<=gpu_reserved_cap and a["elapsed_seconds"]<=clock_budget)
+                candidates.append(q)
+                print(json.dumps(dict(status="execution_candidate",**q),allow_nan=False),flush=True)
+        ranked=sorted((q for q in candidates if q["eligible"]),
+            key=lambda q:(-q["target_tokens_per_second"],q["peak_reserved_bytes"],q["label"]))
+        selected=None
+        for q in ranked:
+            label=q["label"];sp=root/f"{label}.json";d=root/label
+            if q["mode"]!="source":
+                a=child(label,"executor_parity",sp,d);q["parity_attempt"]=a
+                if a["status"]!="complete":continue
+                r,_=receipt(sp,d,"executor_parity")
+                require(r["result"]["passed"] is True and r["result"]["mode"]==q["mode"]
+                    and r["result"]["batch"]==q["batch"],"actual execution parity")
+                q["parity_receipt_sha256"]=a["receipt_sha256"]
+            selected=q;break
+        report=dict(schema="x369.execution-selection.report.v1",plan_sha256=sha(pp),candidates=candidates,
+            selected=selected,selection_basis="actual target throughput subject to reserved VRAM, child clock and numerical parity",
+            model_selection_used=False,checkpoint_publication_clock_measured=False,
+            sustained_throughput_certified=False,release_admitted=False)
+        out=root/"result.json"
+        if out.exists():require(strict_json(out.read_bytes())==report,"execution result changed")
+        else:exclusive_json(out,report)
+        source_identity(ROOT,base["source_head"])
+        require(selected is not None,"no admitted execution candidate; no sustained run prepared")
+        return report
