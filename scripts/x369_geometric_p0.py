@@ -418,20 +418,20 @@ def main_run(a):
     if resident is not None:
         from models.x369_resident_forward import attach
         attach(model,s["batch"],tr.shape[1]-1,resident["reserved_cap_bytes"],resident.get("tile_tokens"))
-    if a.action=="preflight" and a.preflight_case=="spv_model":
+    if a.action=="preflight" and a.preflight_case in ("spv_model","spv_local"):
         require(step==start==0 and spv is not None,"fresh whole resident source admission")
-        from models.x369_spv_model import ResidentAR,admit
+        from models.x369_spv_model import ResidentAR,admit,admit_local
         rows=deterministic_indices(len(tr),s["batch"],1,s["seed"])
         ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
         before=model_digest(model);pr=problem(ids,reg,s["seed"]+1)
         with ResidentAR(model,s["batch"],pr[0].shape[1],spv) as backend:
-            result=admit(backend,pr)
+            result=(admit_local if a.preflight_case=="spv_local" else admit)(backend,pr)
         require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"SPIR-V source changed")
-        q=dict(case="spv_model",objective=a.objective,method=a.method,step=step,
+        q=dict(case=a.preflight_case,objective=a.objective,method=a.method,step=step,
             registration_sha256=file_sha256(mp),model_before_sha256=before,
             disposable_model_after_sha256=model_digest(model),checkpoint_written=False,
             release_admitted=False,result=result,row_indices=rows)
-        exclusive_json(d/f"preflight_{step:06d}_spv_model.json",q)
+        exclusive_json(d/f"preflight_{step:06d}_{a.preflight_case}.json",q)
         print(json.dumps(q,allow_nan=False))
     elif a.action=="preflight" and a.preflight_case=="spv_recurrence":
         require(step==start==0 and a.objective=="ar" and resident is None
@@ -1081,7 +1081,7 @@ def main():
     p.add_argument("--fine-archive",type=Path)
     p.add_argument("--kv-archive",type=Path);p.add_argument("--kv-anchor-every",type=int,default=4)
     p.add_argument("--kv-fit",type=Path);p.add_argument("--kv-fit-sha256");p.add_argument("--kv-fit-rows",type=int,default=2)
-    p.add_argument("--preflight-case",choices=("forward","cache","memory","update","registered_update","executor_parity","spv_recurrence","spv_model"),default="forward")
+    p.add_argument("--preflight-case",choices=("forward","cache","memory","update","registered_update","executor_parity","spv_recurrence","spv_model","spv_local"),default="forward")
     p.add_argument("--spv-core-root",type=Path);p.add_argument("--spv-core-head")
     p.add_argument("--spv-device-index",type=int,default=0);p.add_argument("--spv-cap-mib",type=int,default=2048)
     p.add_argument("--spv-tile",type=int,default=7);p.add_argument("--spv-layer",type=int)
