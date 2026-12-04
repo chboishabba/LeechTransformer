@@ -542,7 +542,7 @@ def admit(backend,problem):
     if backend.weight_hashes["head_bank"]!=revision or any(o[n].tobytes()!=repeated[n].tobytes() for n in o):
         raise ValueError("resident program replay bytes changed")
     # Also reopen a genuine interior layer revision (not merely head).
-    j=len(m.blocks)-1;p=m.blocks[j].ln2.bias;old=p[0].clone()
+    j=len(m.blocks)-1;p=m.blocks[j].ln2.bias;old=p[0].clone();coordinate_patch_verified=False
     try:
         p[0].add_(.001)
         current,ordered=source_observe(m,problem)
@@ -551,7 +551,18 @@ def admit(backend,problem):
         if current[2]!=reopened[2] or not all(torch.equal(a,b) for a,b in zip(current[:2],reopened[:2])) or any(
                 not np.array_equal(a,b) or not np.array_equal(c,d) for (a,c),(b,d) in zip(ordered,reopened_routes)):
             raise ValueError("retained source layer guard differs")
-        inc=backend.run(problem,full=True);complete=backend.run(problem,full=True,force=True)
+        if backend.kind=="resident_ar_consumer_cut_v2":
+            bytes_before=backend.revision_bytes
+            if not backend.patch_coordinate(p,0) or backend.revision_bytes-bytes_before!=8:
+                raise ValueError("actual one-word revision did not use literal patch")
+        inc=backend.run(problem,full=True)
+        if backend.kind=="resident_ar_consumer_cut_v2":
+            bank=f"l{j}_ln2";digest=backend.weight_hashes[bank]
+            backend.signatures.pop(bank);backend.weight_hashes.pop(bank)
+        complete=backend.run(problem,full=True,force=True)
+        if backend.kind=="resident_ar_consumer_cut_v2":
+            if backend.weight_hashes[bank]!=digest:raise ValueError("literal patch differs from independent full pack")
+            coordinate_patch_verified=True
         if not matches(current,ordered,inc) or any(inc["readout"][n].tobytes()!=complete["readout"][n].tobytes() for n in inc["readout"]):
             raise ValueError("retained native layer suffix differs")
     finally:p[0].copy_(old)
@@ -580,5 +591,5 @@ def admit(backend,problem):
         if any(o[n].tobytes()!=restored[n].tobytes() for n in o):raise ValueError("resident head rollback")
     if model_digest(m)!=before:raise ValueError("admission mutated original source")
     return dict(passed=True,source_model_sha256=before,max_abs=errors,route_ids_exact=True,
-        signs_exact=True,replay_bitwise=True,native_head_update_verified=native_head_verified,retained_suffix_bitwise=True,retained_source_guard_bitwise=True,registered_source_guard_verified=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
+        signs_exact=True,replay_bitwise=True,native_head_update_verified=native_head_verified,coordinate_patch_verified=coordinate_patch_verified,retained_suffix_bitwise=True,retained_source_guard_bitwise=True,registered_source_guard_verified=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
         native=backend.receipt(),atol=5e-4,rtol=2e-3)
