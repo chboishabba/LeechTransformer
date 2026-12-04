@@ -59,7 +59,12 @@ def arm_specs(base,chunk,baseline_steps,repair_steps,checkpoint_bytes,reserve_by
 
 def prepare(a):
     from scripts.x369_p0_active import admission
-    s=strict_json(a.spec.read_bytes());source_identity(ROOT,s["source_head"])
+    s=strict_json(a.spec.read_bytes())
+    rebind=getattr(a,"rebind_source_head",None)
+    if rebind is not None:
+        require(s["initialization"]=="warm" and "continuation" not in s,"explicit fresh warm source rebind only")
+        s["source_head"]=rebind
+    source_identity(ROOT,s["source_head"])
     # The common spec is prepared by the existing receipt-bound warm corpus
     # owner. Here we rebind exact bytes for child specs in other directories.
     paths=admission(s,a.spec.resolve().parent)
@@ -91,7 +96,7 @@ def prepare(a):
     if a.spv_core_root is not None or a.spv_core_head is not None:
         from models.x369_spv_model import policy
         require(a.spv_core_root is not None and a.spv_core_head is not None
-            and a.spv_allocation_mib>0 and resident is None and not a.select_execution,
+            and a.spv_allocation_mib>0 and resident is None and not a.select_execution and a.batch is not None,
             "pinned SPIR-V source, explicit batch and budget; no unrelated HIP/AdamW selection")
         spv=policy({"spv_forward":dict(kind="resident_ar_v1",
             core_root=str(a.spv_core_root.resolve(strict=True)),core_head=a.spv_core_head,
@@ -136,7 +141,7 @@ def prepare(a):
             entries[label]=dict(arm=v["arm"],spec_sha256=sha(sp),long_steps=v["long_steps"],
                 parity_steps=v["parity_steps"])
         exclusive_json(root/"gate_f.json",dict(schema="x369.gate-f-run.v1",source_head=s["source_head"],
-            common_spec_sha256=sha(a.spec),arms=entries,prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,
+            common_spec_sha256=sha(a.spec),explicit_fresh_source_rebind=rebind,arms=entries,prefix=a.prefix,rounds=a.rounds,sigma=a.sigma,
             eval_rows=a.eval_rows,timeout=a.timeout,long_tokens=a.long_tokens,
             payload_allowance_bytes=need,checkpoint_retention_explicit=True,
             execution_selection=selection,heldout_opened=False))
@@ -274,6 +279,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest="action",required=True)
     q=s.add_parser("prepare")
     q.add_argument("--spec",type=Path,required=True);q.add_argument("--output",type=Path,required=True)
+    q.add_argument("--rebind-source-head",help="explicit fresh registration of existing admitted warm assets at clean new source head")
     q.add_argument("--chunk",type=int,required=True);q.add_argument("--checkpoint-mib",type=int,required=True)
     q.add_argument("--executor",choices=("source","packed_bmm","masked_linear","factored_bmm"),default="factored_bmm")
     q.add_argument("--batch",type=int,help="explicit same-batch fresh registration across arms")
