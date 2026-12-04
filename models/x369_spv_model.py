@@ -134,6 +134,7 @@ class ResidentAR:
             (gx,(g+gx-1)//gx,1),struct.pack("<4I",N,D,V,T))
         self.cut();x="state0"
         for j,b in enumerate(m.blocks):
+            layer_phase=len(self.cuts)
             pre="l"+str(j)+"_";moe=b.moe
             if moe is None:raise ValueError("actual recurrent source required")
             D0,E,K,W,R,cap=layout(moe)
@@ -185,6 +186,11 @@ class ResidentAR:
             target=self.buf("state"+str(j+1),(N,D))
             self.op(3,"residual",None,target,delta,N,D,D);x=target
             self.cut()
+            # Only complete layer boundaries survive later layers. Local
+            # scratch is overwritten; never reopen an interior segment
+            # from an earlier layer even for an even/readout-only change.
+            for name in self.banks:
+                if name.startswith(pre):self.bank_phase[name]=layer_phase
         self.norm(x,"hidden","final_norm_bank",m.final_norm);self.cut()
         self.affine("hidden","logits","head_bank",m.head);self.cut()
         basis=self.bank("basis",[m.resonance_loss_fn.basis],lambda:cpu_array(F.normalize(m.resonance_loss_fn.basis,dim=-1)))
@@ -210,7 +216,7 @@ class ResidentAR:
             ((V+7)//8,(D+7)//8,1),struct.pack("<4If",D,V,N,4,1./N))
         self.credit_program=self.s.record((residual,credit),downloads=("head_credit",))
         self.init_program=self.s.record((),uploads=tuple(self.dummies))
-        self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies})
+        self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies});self.submissions+=1
         self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
 
     def bind(self):
@@ -287,6 +293,7 @@ class ResidentAR:
         if not same:self.run(problem)
         tic=time.perf_counter()
         a,q=self.credit_program.run();self.submissions+=1
+        self.max_submit_seconds=max(self.max_submit_seconds,q["submit_to_fence_seconds"])
         g=a["head_credit"]
         if not np.isfinite(g).all():raise ValueError("finite native head credit")
         out=torch.from_numpy(g.T.copy()).to(problem[0].device)
