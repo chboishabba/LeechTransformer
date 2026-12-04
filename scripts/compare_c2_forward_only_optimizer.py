@@ -158,6 +158,10 @@ def run(a):
         a.sigma<=0 or a.lr<=0 or a.max_rows<2):
         raise ValueError("invalid matched training budget")
     if a.output.exists():raise FileExistsError("refuse overwrite comparison")
+    producer_tile=getattr(a,"producer_tile",None)
+    if producer_tile is not None and (producer_tile<1 or getattr(a,"credit_chunk",None) is not None
+        or a.credit_state_mib<1 or a.cache_mib<1):
+        raise ValueError("streamed producer owns credit tile and explicit live-state budgets")
     receipt=json.loads(a.curriculum_receipt.read_text())
     for file,key in ((a.teacher,"source_teacher_sha256"),
                      (a.train_ids,"train_ids_sha256"),
@@ -201,7 +205,7 @@ def run(a):
         baseline=student_rollout_cross_entropy(
             model,dev,batch=a.batch,device=a.device)
         trace=[]
-        calls=0;backs=0
+        calls=0;backs=0;target_evaluations=0;input_evaluations=0
         for step in range(a.steps):
             ids=torch.as_tensor(
                 fit[order[step*a.batch:(step+1)*a.batch]],
@@ -212,10 +216,19 @@ def run(a):
                 result=spsa_step(model,linear,ids,lr=a.lr,
                      sigma=a.sigma,k=a.probes,generator=generator)
             else:
-                result=dust_step(model,linear,ids,lr=a.lr,
-                    sigma=a.sigma,k=a.probes,gamma=a.gamma,
-                    antithetic=(method=="dust_antithetic"),generator=generator,credit_chunk=getattr(a,"credit_chunk",None))
+                if producer_tile is None:
+                    result=dust_step(model,linear,ids,lr=a.lr,
+                        sigma=a.sigma,k=a.probes,gamma=a.gamma,
+                        antithetic=(method=="dust_antithetic"),generator=generator,credit_chunk=getattr(a,"credit_chunk",None))
+                else:
+                    from scripts.x369_streamed_dust import step as streamed_step
+                    result=streamed_step(model,linear,ids,lr=a.lr,sigma=a.sigma,k=a.probes,
+                        gamma=a.gamma,antithetic=(method=="dust_antithetic"),generator=generator,
+                        tile=producer_tile,max_state_bytes=a.credit_state_mib*1024**2,
+                        max_cache_bytes=a.cache_mib*1024**2)
             calls+=result["forward_calls"];backs+=result["backward_calls"]
+            target_evaluations+=result.get("probe_target_token_evaluations",result["forward_calls"]*a.batch*(fit.shape[1]-1))
+            input_evaluations+=result.get("probe_input_token_evaluations",result["forward_calls"]*a.batch*fit.shape[1])
             torch.cuda.synchronize(a.device)
             trace.append({"step":step+1,**result,
                 "elapsed_seconds":time.perf_counter()-start})
@@ -228,10 +241,11 @@ def run(a):
             "development_ce_improvement":baseline-final,
             "steps":a.steps,"train_forward_calls":calls,
             "train_backward_calls":backs,
-            "train_input_token_evaluations":calls*a.batch*fit.shape[1],
-            "train_target_token_evaluations":calls*a.batch*(fit.shape[1]-1),
+            "train_input_token_evaluations":input_evaluations,
+            "train_target_token_evaluations":target_evaluations,
             "total_elapsed_including_dev_seconds":seconds,
-            "developer_note":"Uses full-model forward per activation probe; caches not yet implemented",
+            "developer_note":("complete population causal tiles, exact KV/history retained"
+                if producer_tile is not None and method.startswith("dust") else "full-model forward per probe"),
             "pytorch_gpu_peak_allocated_bytes":torch.cuda.max_memory_allocated(a.device),
             "trace":trace})
         model=model.to("cpu")
@@ -242,7 +256,8 @@ def run(a):
             "layer":a.layer,"steps_per_arm":a.steps,
             "source_fit_rows":len(fit),"source_dev_rows":len(dev),
             "probes":a.probes,"sigma":a.sigma,"gamma":a.gamma,
-            "learning_rate":a.lr,"credit_chunk":getattr(a,"credit_chunk",None),"all_arms_same_initial_checkpoint":True,
+            "learning_rate":a.lr,"credit_chunk":getattr(a,"credit_chunk",None),
+            "producer_tile":producer_tile,"all_arms_same_initial_checkpoint":True,
             "all_arms_same_fit_batches":True,"heldout_scored":False,
             "trained_parameter_scope":"even_student_final_linear_weight_and_bias_only",
             "source_dust_kind":"restricted_activation_credit_not_full_attention_or_temporal_dust",
@@ -270,6 +285,8 @@ def main():
     p.add_argument("--sigma",type=float,default=.01)
     p.add_argument("--gamma",type=float,default=0.)
     p.add_argument("--credit-chunk",type=int,help="explicit causal tiled temporal credit; full probe producer unchanged")
+    p.add_argument("--producer-tile",type=int,help="complete population forward tiles with retained KV/history and causal credit")
+    p.add_argument("--credit-state-mib",type=int,default=256);p.add_argument("--cache-mib",type=int,default=1024)
     p.add_argument("--lr",type=float,default=1e-4)
     p.add_argument("--seed",type=int,default=41)
     p.add_argument("--device",default="cuda")
