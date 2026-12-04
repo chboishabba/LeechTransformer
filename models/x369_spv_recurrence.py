@@ -42,13 +42,14 @@ def layout(m):
         raise ValueError("source history cap")
     return D,E,K,W,R,cap
 
-def packed_weights(m):
+def packed_layout(m):
+    """Single source ABI owner: ordered original tensor, transposed flag."""
     D,E,K,W,R,cap=layout(m)
     tensors=[]
     def add(p,shape,transpose=False):
         if tuple(p.shape)!=shape or p.dtype!=torch.float32 or p.device.type!="cuda":
             raise ValueError("actual native FP32 weight ABI")
-        tensors.append((p.detach().T if transpose else p.detach()).reshape(-1))
+        tensors.append((p,transpose))
     def linear(p,i,o,bias=True,transpose=True):
         if not isinstance(p,nn.Linear) or (p.bias is not None)!=bias:
             raise ValueError("original affine owner")
@@ -63,7 +64,12 @@ def packed_weights(m):
         if R:
             linear(t[0],3*D,R,False);linear(t[1],R,D)
         else:linear(t,3*D,D)
-    w=torch.cat(tensors).cpu().numpy()
+    return tuple(tensors)
+
+def packed_weights(m):
+    D,E,K,W,R,cap=layout(m)
+    w=torch.cat([(p.detach().T if transpose else p.detach()).reshape(-1)
+        for p,transpose in packed_layout(m)]).cpu().numpy()
     expected=6*D+1+E+E*(W*2*D+W+D*W+D+(D*3*D+D if not R else R*3*D+D*R+D))
     if w.size!=expected or not np.isfinite(w).all():raise ValueError("complete finite source ABI")
     return w
