@@ -31,6 +31,59 @@ class RuntimeMetrics(unittest.TestCase):
             self.assertEqual(q["child_hwm_peak_observed_bytes"],456*1024)
             self.assertIsNone(q["device_energy_sampled_estimate_joules"])
             self.assertFalse(q["process_energy_attributed"])
+    def fake_card(self,sys,card="card1"):
+        dev=sys/card/"device";hw=dev/"hwmon"/"hwmon3"
+        hw.mkdir(parents=True);(dev/"vendor").write_text("0x1002")
+        return hw
+
+    def test_polaris_input_power_and_sampled_energy(self):
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);hw=self.fake_card(root)
+            power=hw/"power1_input";power.write_text("45199000")
+            (hw/"power1_label").write_text("PPT")
+            c=ChildMonitor(42,sysroot=root,procroot=root/"proc")
+            self.assertEqual(c.power_path,power)
+            with patch("scripts.x369_runtime_metrics.time.monotonic",side_effect=[10.,10.5,11.]):
+                c.sample();power.write_text("50000000");c.sample()
+                power.write_text("40000000");c.sample()
+            # Finish without introducing real-time thread samples.
+            c.thread=type("FinishedThread",(),{"join":lambda self:None})()
+            q=c.finish()
+            self.assertEqual(q["power_sensor_kind"],"instantaneous_input")
+            self.assertEqual(q["device_power_samples"],3)
+            self.assertAlmostEqual(q["device_power_sampled_span_seconds"],1.)
+            self.assertAlmostEqual(q["device_energy_sampled_estimate_joules"],46.29975)
+            self.assertAlmostEqual(q["device_power_mean_watts"],46.29975)
+            self.assertFalse(q["process_energy_attributed"])
+            self.assertFalse(q["energy_full_interval_measured"])
+
+    def test_average_preferred_and_ambiguity_not_guessed(self):
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);hw=self.fake_card(root)
+            (hw/"power1_input").write_text("45000000")
+            avg=hw/"power1_average";avg.write_text("40000000")
+            self.assertEqual(ChildMonitor(42,sysroot=root).power_path,avg)
+            other=hw.parent/"hwmon4";other.mkdir()
+            (other/"power1_average").write_text("30000000")
+            self.assertIsNone(ChildMonitor(42,sysroot=root).power_path)
+            avg.unlink();(other/"power1_average").unlink()
+            (other/"power1_input").write_text("30000000")
+            self.assertIsNone(ChildMonitor(42,sysroot=root).power_path)
+            (other/"power1_input").unlink()
+            self.fake_card(root,"card2")
+            self.assertIsNone(ChildMonitor(42,sysroot=root).power_path)
+
+    def test_invalid_and_single_power_read_no_energy(self):
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);hw=self.fake_card(root);p=hw/"power1_input"
+            p.write_text("-1");c=ChildMonitor(42,sysroot=root,procroot=root/"proc")
+            c.sample();p.write_text("invalid");c.sample()
+            p.write_text("0");c.sample()
+            c.thread=type("FinishedThread",(),{"join":lambda self:None})()
+            q=c.finish();self.assertEqual(q["device_power_samples"],1)
+            self.assertIsNone(q["device_energy_sampled_estimate_joules"])
+            self.assertIsNone(q["device_power_mean_watts"])
+
     def test_retention_best_prior_and_baseline(self):
         p=[dict(identity=dict(step=i,ids_sha256="fixture"),target_tokens=10,ce_nats=ce,top1_accuracy=a)
             for i,(ce,a) in enumerate([(3.,.2),(2.,.5),(2.5,.3)])]
