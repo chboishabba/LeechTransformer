@@ -1,7 +1,7 @@
 #version 450
 // Original C2/C3 HistoryOrbitMoE selected port, inference/no-grad only.
-// Source layout: E expert banks, [W,2D] -> GELU -> [D,W],
-// transition [R,3D] -> [D,R] or direct [D,3D]. No time approximation.
+// Packed affine banks are input-major (transpose of original Linear weights),
+// so neighbouring output lanes read neighbouring addresses. No time approximation.
 // One workgroup per independent sequence, cooperative selected FFN.
 layout(local_size_x=64) in;
 layout(std430,binding=0) readonly buffer X { float x[]; };
@@ -124,10 +124,9 @@ void main(){
             barrier();
             for(uint j=l;j<p.W;j+=64u){
                 float v=0.0;
-                uint row=a0+j*2*p.D;
                 for(uint i=0;i<p.D;i++){
-                    v+=weights[row+i]*(orient*x[xi+i]);
-                    v+=weights[row+p.D+i]*(orient*h[hi+i]);
+                    v+=weights[a0+i*p.W+j]*(orient*x[xi+i]);
+                    v+=weights[a0+(p.D+i)*p.W+j]*(orient*h[hi+i]);
                 }
                 hidden[j]=gelu(v+weights[b0+j]);
                 if(bad(hidden[j]))atomicOr(fault,8u);
@@ -135,7 +134,7 @@ void main(){
             barrier();
             for(uint j=l;j<p.D;j+=64u){
                 float v=0.0;
-                for(uint i=0;i<p.W;i++)v+=weights[a1+j*p.W+i]*hidden[i];
+                for(uint i=0;i<p.W;i++)v+=weights[a1+i*p.D+j]*hidden[i];
                 yc[j]=v+weights[b1+j];
                 if(bad(yc[j]))atomicOr(fault,8u);
                 y[xi+j]+=orient*yc[j]*mixture[slot];
@@ -143,11 +142,11 @@ void main(){
             sync_state();
             uint rows=p.R==0u?p.D:p.R;
             for(uint j=l;j<rows;j+=64u){
-                uint row=tr+j*3*p.D;float v=0.0;
+                float v=0.0;
                 for(uint i=0;i<p.D;i++){
-                    v+=weights[row+i]*(orient*h[hi+i]);
-                    v+=weights[row+p.D+i]*(orient*x[xi+i]);
-                    v+=weights[row+2*p.D+i]*yc[i];
+                    v+=weights[tr+i*rows+j]*(orient*h[hi+i]);
+                    v+=weights[tr+(p.D+i)*rows+j]*(orient*x[xi+i]);
+                    v+=weights[tr+(2*p.D+i)*rows+j]*yc[i];
                 }
                 if(p.R==0u)hc[j]=orient*(v+weights[tr+p.D*3*p.D+j]);
                 else low[j]=v;
@@ -157,7 +156,7 @@ void main(){
                 uint a2=tr+p.R*3*p.D;
                 for(uint j=l;j<p.D;j+=64u){
                     float v=0.0;
-                    for(uint i=0;i<p.R;i++)v+=weights[a2+j*p.R+i]*low[i];
+                    for(uint i=0;i<p.R;i++)v+=weights[a2+i*p.D+j]*low[i];
                     hc[j]=orient*(v+weights[a2+p.D*p.R+j]);
                 }
             }
