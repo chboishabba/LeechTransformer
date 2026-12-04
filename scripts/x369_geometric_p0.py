@@ -148,7 +148,7 @@ def continuation(s,src,gpu,mode,model,args):
     require(os.get("route_metric","source_euclidean")==s.get("route_metric","source_euclidean"),"continuation metric")
     require(os.get("hyperfabric_residual")==s.get("hyperfabric_residual"),"continuation residual")
     for k,default in (("optimizer_control",None),("joint_secant",False),
-                      ("adamw_fibre",False),("sparse_credit",None),("moment_feature",None),("recurrent_executor","source")):
+                      ("adamw_fibre",False),("sparse_credit",None),("moment_feature",None),("recurrent_executor","source"),("eval_batch",1)):
         require(os.get(k,default)==s.get(k,default),"continuation learning rule "+k)
     if any(s.get(k) for k in ("optimizer_control","joint_secant","adamw_fibre","sparse_credit")) or args.method in ("adaptive_fibre","adaptive_moment"):
         require(old["source"]==src,"new optimizer/attention continuation requires identical learning source")
@@ -179,8 +179,10 @@ def problem(ids,reg,seed):
 def evaluate(model,dev,reg,device,start,end,*,quality=False,extended=False):
     total=0;sum_ce=0.;correct=0;stats=[]
     if extended and not quality:raise ValueError("extended AR quality")
-    for i in range(start,end):
-        ids=torch.as_tensor(dev[i:i+1].copy(),device=device,dtype=torch.long)
+    batch=reg["spec"].get("eval_batch",1) if reg["objective"]=="ar" else 1
+    require(type(batch) is int and batch>=1,"registered evaluation batch")
+    for i in range(start,end,batch):
+        ids=torch.as_tensor(dev[i:min(i+batch,end)].copy(),device=device,dtype=torch.long)
         pr=problem(ids,reg,reg["spec"]["seed"]+1000003+i)
         if quality:
             from scripts.x369_geometric_learning import loss
@@ -245,6 +247,8 @@ def main_run(a):
         validation_out=data_validation)
     require(a.rounds>=1 and a.sigma>0 and math.isfinite(a.sigma)
             and 1<=a.eval_rows<=128 and 0<=a.prefix<tr.shape[1],"objective budget")
+    eval_batch=s.get("eval_batch",1)
+    require(type(eval_batch) is int and 1<=eval_batch<=a.eval_rows,"explicit dev batch within shard")
     probe=torch.as_tensor(tr[:1,:min(8,tr.shape[1])].copy(),dtype=torch.long)
     model,transfer=transplant(donor,a.geometry,probe,"cuda:0");del donor
     kind=s.get("hyperfabric_residual")
