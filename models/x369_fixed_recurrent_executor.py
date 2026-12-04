@@ -8,7 +8,16 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-MODES=("source","packed_bmm","masked_linear")
+MODES=("source","packed_bmm","masked_linear","factored_bmm")
+
+def weighted_selected(values,weights):
+    # For k<=2 the original expert-ID order has the same real sum as
+    # score-slot order; numerical legacy equivalence is separately gated.
+    # Keep this exact same arithmetic for fresh and retained replay.
+    contribution=values*weights[...,None]
+    if values.shape[1]==1:return contribution[:,0]
+    if values.shape[1]==2:return contribution[:,0]+contribution[:,1]
+    raise ValueError("small selected contraction")
 
 def mix_dense(y,ids,weights):
     # Source expert-ID accumulation, no selected-port nonzero or host read.
@@ -23,6 +32,7 @@ def mix_selected(owner,x,ids,weights,values):
     # Retained local consumers must use the exact SAME reduction as their
     # corresponding native executor, not a different arithmetic order.
     if getattr(owner,"_fixed_executor","source")!="source":
+        if ids.shape[1]<=2:return weighted_selected(values,weights)
         dense=x.new_zeros(x.shape[0],owner.num_experts,owner.d_model).scatter(
             1,ids[...,None].expand_as(values),values)
         return mix_dense(dense,ids,weights)
@@ -49,7 +59,46 @@ class PackedPorts:
             raise ValueError("original exact-form GELU required")
         self.groups=groups
         self.banks=[(torch.stack([p.weight for p in g]),
-            None if g[0].bias is None else torch.stack([p.bias for p in g])) for g in groups] if mode=="packed_bmm" else None
+            None if g[0].bias is None else torch.stack([p.bias for p in g])) for g in groups] if mode!="masked_linear" else None
+
+    def prepare(self,tokens):
+        """Pull the input-only affine terms back to the common token chart.
+
+        For source sign s, A(sx,sh)+b = s(A_x x+A_h h)+b.
+        For transition T(sh,sx,y_c)+c, T_x x is input-only; the
+        history/output joint contraction stays live and serial.
+        The live parameter stack and input contractions are scoped to
+        ONE forward/candidate; no stale reuse across optimizer updates.
+        """
+        if self.mode!="factored_bmm":return
+        B,T,D=tokens.shape;E=self.owner.num_experts
+        x=tokens.reshape(B*T,D)[None].expand(E,-1,-1)
+        first,b=self.banks[0];transition,c=self.banks[2]
+        def projected(w):
+            return torch.bmm(x,w.transpose(1,2)).transpose(0,1).reshape(B,T,E,w.shape[1])
+        self.input_first=projected(first[...,:D])
+        self.input_transition=projected(transition[...,D:2*D])
+        self.history_first=first[...,D:]
+        self.history_output_transition=torch.cat((transition[...,:D],transition[...,2*D:]),-1)
+        self.first_bias=b;self.transition_bias=c
+        self.site=0
+
+    @staticmethod
+    def product(z,w):
+        return torch.bmm(z.transpose(0,1),w.transpose(1,2)).transpose(0,1)
+
+    def contracted_ports(self,x,history,sign):
+        if not hasattr(self,"input_first"):
+            self.prepare(x[:,None,:])
+        j=self.site
+        p=sign*(self.input_first[:,j]+self.product(history,self.history_first))
+        if self.first_bias is not None:p=p+self.first_bias
+        yc=self.linear(1,F.gelu(p))
+        hc=self.product(torch.cat((sign*history,yc),-1),self.history_output_transition)
+        hc=hc+sign*self.input_transition[:,j]
+        if self.transition_bias is not None:hc=hc+self.transition_bias
+        if self.owner.transition_rank is not None:hc=self.linear(3,hc)
+        return yc,hc
 
     def linear(self,i,z):
         # z=[B,E,I], each expert owns its own matrix.
@@ -77,19 +126,22 @@ class PackedPorts:
             sign=torch.where(score>=0,torch.ones_like(score),-torch.ones_like(score))
         if train_sign:
             soft=torch.tanh(score/m.temperature);sign=sign.detach()+(soft-soft.detach())
-        cx,ch=sign*raw,sign*history
-        yc=self.linear(1,F.gelu(self.linear(0,torch.cat((cx,ch),-1))))
-        hc=self.linear(2,torch.cat((ch,cx,yc),-1))
-        if m.transition_rank is not None:hc=self.linear(3,hc)
+        if self.mode=="factored_bmm":yc,hc=self.contracted_ports(x,history,sign)
+        else:
+            cx,ch=sign*raw,sign*history
+            yc=self.linear(1,F.gelu(self.linear(0,torch.cat((cx,ch),-1))))
+            hc=self.linear(2,torch.cat((ch,cx,yc),-1))
+            if m.transition_rank is not None:hc=self.linear(3,hc)
         y=sign*yc;updated=m.cap_history(sign*hc)
         next_h=torch.where(active[...,None],updated,history)
         # Preserve source expert-ID reduction ordering, including untouched
         # inactive rows. Static small expert loop, no device-dependent branch.
-        result=mix_dense(y,ids,weights)
         gather=ids[...,None].expand(-1,-1,m.d_model)
+        selected=y.gather(1,gather)
+        result=weighted_selected(selected,weights) if m.top_k<=2 else mix_dense(y,ids,weights)
         signs=sign.squeeze(-1).gather(1,ids).detach()
         observer=getattr(m,"_selected_credit_observer",None)
-        if observer is not None:observer(x,history,ids,weights,y.gather(1,gather),next_h)
+        if observer is not None:observer(x,history,ids,weights,selected,next_h)
         return result,next_h,ids,signs,weights,active
 
 def fixed_forward(owner,tokens,history,train_sign,mode):
@@ -99,6 +151,7 @@ def fixed_forward(owner,tokens,history,train_sign,mode):
         raise ValueError("nested or incompatible fixed expert port")
     owner._active_fixed_ports=ports
     try:
+        ports.prepare(tokens)
         # Input-only C3 features are independent of the recursively
         # evolving expert histories. Use original pointwise constructors,
         # retain native shared score projection and native top-k authority.
@@ -111,6 +164,7 @@ def fixed_forward(owner,tokens,history,train_sign,mode):
         for t in range(tokens.shape[1]):
             # Preserve original step observer/replay monkeypatch owners.
             x=tokens[:,t]
+            if mode=="factored_bmm":ports.site=t
             if prepared is not None:
                 owner._fixed_route_site=(x,*(v[:,t] for v in prepared))
             y,history,i,s,w=owner.step(x,history,train_sign)
