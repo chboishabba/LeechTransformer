@@ -148,7 +148,7 @@ def continuation(s,src,gpu,mode,model,args):
     require(os.get("route_metric","source_euclidean")==s.get("route_metric","source_euclidean"),"continuation metric")
     require(os.get("hyperfabric_residual")==s.get("hyperfabric_residual"),"continuation residual")
     for k,default in (("optimizer_control",None),("joint_secant",False),
-                      ("adamw_fibre",False),("sparse_credit",None),("moment_feature",None),("recurrent_executor","source"),("eval_batch",1),("resident_forward",None)):
+                      ("adamw_fibre",False),("sparse_credit",None),("moment_feature",None),("recurrent_executor","source"),("eval_batch",1),("resident_forward",None),("spv_forward",None)):
         require(os.get(k,default)==s.get(k,default),"continuation learning rule "+k)
     if any(s.get(k) for k in ("optimizer_control","joint_secant","adamw_fibre","sparse_credit")) or args.method in ("adaptive_fibre","adaptive_moment"):
         require(old["source"]==src,"new optimizer/attention continuation requires identical learning source")
@@ -292,6 +292,14 @@ def main_run(a):
         require(a.objective=="ar" and a.method in ("adaptive","adaptive_unified")
             and recurrent_executor!="source" and torch.version.hip,
             "resident graph is explicit forward-only native AR")
+    from models.x369_spv_model import policy as spv_policy
+    spv=spv_policy(s)
+    if spv is not None:
+        require(a.objective=="ar" and a.method=="adaptive_unified" and resident is None
+            and kind is None and sparse_credit is None and s.get("paired_training") is None
+            and s.get("stream_training_window") is None and s.get("use_resonator",False) is False
+            and model.cfg.attention_mode=="kv" and route_metric=="source_euclidean",
+            "explicit resident AR alternating head/full adaptive schedule")
     from scripts.x369_paired_learning import admit_pair_data,check_pair_bytes
     paired=admit_pair_data(s,spec.parent,model)
     require(a.method!="adaptive_paired" or paired is not None,"paired arm needs explicit reviewed corpus")
@@ -410,7 +418,22 @@ def main_run(a):
     if resident is not None:
         from models.x369_resident_forward import attach
         attach(model,s["batch"],tr.shape[1]-1,resident["reserved_cap_bytes"],resident.get("tile_tokens"))
-    if a.action=="preflight" and a.preflight_case=="spv_recurrence":
+    if a.action=="preflight" and a.preflight_case=="spv_model":
+        require(step==start==0 and spv is not None,"fresh whole resident source admission")
+        from models.x369_spv_model import ResidentAR,admit
+        rows=deterministic_indices(len(tr),s["batch"],1,s["seed"])
+        ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
+        before=model_digest(model);pr=problem(ids,reg,s["seed"]+1)
+        with ResidentAR(model,s["batch"],pr[0].shape[1],spv) as backend:
+            result=admit(backend,pr)
+        require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"SPIR-V source changed")
+        q=dict(case="spv_model",objective=a.objective,method=a.method,step=step,
+            registration_sha256=file_sha256(mp),model_before_sha256=before,
+            disposable_model_after_sha256=model_digest(model),checkpoint_written=False,
+            release_admitted=False,result=result,row_indices=rows)
+        exclusive_json(d/f"preflight_{step:06d}_spv_model.json",q)
+        print(json.dumps(q,allow_nan=False))
+    elif a.action=="preflight" and a.preflight_case=="spv_recurrence":
         require(step==start==0 and a.objective=="ar" and resident is None
             and a.spv_core_root is not None and a.spv_core_head is not None
             and a.spv_cap_mib>0 and a.spv_tile>0,"fresh explicit DASHICORE source admission")
@@ -491,13 +514,22 @@ def main_run(a):
             admit_space(d,reg)
         before=model_digest(model);torch.cuda.reset_peak_memory_stats()
         before_revision=source_revision(model) if process_mode else None
+        backend=None;spv_setup=0.
+        if spv is not None:
+            from models.x369_spv_model import ResidentAR
+            setup_start=time.perf_counter()
+            backend=ResidentAR(model,s["batch"],tr.shape[1]-1,spv)
+            spv_setup=time.perf_counter()-setup_start
         for t in range(step+1,end+1):
             rows=deterministic_indices(len(tr),s["batch"],t,s["seed"])
             ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
             pr=problem(ids,reg,s["seed"]+t)
             torch.cuda.synchronize();torch.cuda.reset_peak_memory_stats()
             allocated_before=torch.cuda.memory_allocated();tic=time.perf_counter()
-            if a.method=="process_federated" and t%4==2:
+            if backend is not None:
+                from scripts.x369_spv_learning import step as resident_step
+                q=resident_step(backend,model,pr,t,s["learning_rate"],a.sigma,coupled=joint_secant)
+            elif a.method=="process_federated" and t%4==2:
                 from scripts.x369_process_owner_learning import process_owned_step
                 layer=len(model.blocks)-1-((t//4)%len(model.blocks))
                 q=process_owned_step(model,pr,training_groups,layer,t,a.sigma)
@@ -580,6 +612,13 @@ def main_run(a):
                 if activity is not None:q.update(fixed_executor_activity=activity)
                 if credit_receipt is not None:q.update(sparse_credit=credit_receipt,development_consumer="dense_fibre")
             torch.cuda.synchronize();secs=time.perf_counter()-tic
+            if backend is not None:
+                q["resident_setup_seconds"]=spv_setup if t==step+1 else 0.
+                secs+=q["resident_setup_seconds"]
+                if t==end:
+                    close_start=time.perf_counter();backend.close()
+                    q["resident_close_seconds"]=time.perf_counter()-close_start
+                    secs+=q["resident_close_seconds"]
             if resident is not None:
                 from models.x369_resident_forward import receipt as resident_receipt
                 q["resident_forward"]=resident_receipt(model)
@@ -1036,7 +1075,7 @@ def main():
     p.add_argument("--fine-archive",type=Path)
     p.add_argument("--kv-archive",type=Path);p.add_argument("--kv-anchor-every",type=int,default=4)
     p.add_argument("--kv-fit",type=Path);p.add_argument("--kv-fit-sha256");p.add_argument("--kv-fit-rows",type=int,default=2)
-    p.add_argument("--preflight-case",choices=("forward","cache","memory","update","registered_update","executor_parity","spv_recurrence"),default="forward")
+    p.add_argument("--preflight-case",choices=("forward","cache","memory","update","registered_update","executor_parity","spv_recurrence","spv_model"),default="forward")
     p.add_argument("--spv-core-root",type=Path);p.add_argument("--spv-core-head")
     p.add_argument("--spv-device-index",type=int,default=0);p.add_argument("--spv-cap-mib",type=int,default=2048)
     p.add_argument("--spv-tile",type=int,default=7);p.add_argument("--spv-layer",type=int)
