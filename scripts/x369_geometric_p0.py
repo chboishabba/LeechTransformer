@@ -413,7 +413,11 @@ def main_run(a):
         elif saved:require(saved["optimizer_state_dict"] is None,"unexpected reverse optimizer state")
         end=next(t for t in reg["schedule"] if t>step);trace=[] if saved is None else list(saved["trace"])
         if retention is not None and not registered_probe:
-            from scripts.x369_checkpoint_retention import admit_space
+            from scripts.x369_checkpoint_retention import admit_space,retire
+            from scripts.x369_process_owner_learning import durable_receipt
+            # Recover a crash after successor publication but before
+            # retirement; chain has already validated every retained byte.
+            if last is not None:retire(d,reg,step,file_sha256,strict_json,durable_receipt)
             admit_space(d,reg)
         before=model_digest(model);torch.cuda.reset_peak_memory_stats()
         before_revision=source_revision(model) if process_mode else None
