@@ -12,6 +12,7 @@ layout(std430,binding=3) coherent buffer Y { float y[]; };
 // weights, minimum score gap and numerical fault flag (uint bits).
 layout(std430,binding=4) writeonly buffer Obs { uint obs[]; };
 layout(std430,binding=5) readonly buffer Pullback { float input_affine[]; };
+layout(std430,binding=6) readonly buffer RouterPullback { float router_input[]; };
 layout(push_constant) uniform Params {
     uint B; uint T; uint D; uint E; uint K; uint W; uint R; float cap;
     uint start; uint count;
@@ -52,26 +53,13 @@ void main(){
         barrier();
         if(l<p.E){
             uint e=l,hi=hb(e);
-            float base=0.0,c3=0.0;
+            uint rp=(b*p.T+t)*(p.D+2u);
+            float base=router_input[rp+p.D]+weights[eb+e];
             for(uint j=0;j<p.D;j++){
-                base+=weights[j]*abs(x[xi+j]);
                 base+=weights[p.D+j]*abs(h[hi+j]);
+                base+=router_input[rp+j]*h[hi+j];
             }
-            for(uint j=0;j<p.D;j+=3){
-                // rotate3 = (a,b,c)->(b,c,a), then original unary/directed charts.
-                float a=x[xi+j+1],bb=x[xi+j+2],c=x[xi+j];
-                float A=h[hi+j],B=h[hi+j+1],C=h[hi+j+2];
-                float dc=(a+bb+c)*0.5773502691896258;
-                float re=(2.0*a-bb-c)*0.4082482904638631;
-                float im=(bb-c)*0.7071067811865475;
-                c3+=weights[cb+j]*abs(dc);
-                c3+=weights[cb+j+1]*(re*re+im*im);
-                c3+=weights[cb+j+2]*abs(a*bb*c);
-                c3+=weights[cb+p.D+j]*(a*A+bb*B+c*C);
-                c3+=weights[cb+p.D+j+1]*(a*B+bb*C+c*A);
-                c3+=weights[cb+p.D+j+2]*(a*C+bb*A+c*B);
-            }
-            score[e]=base+weights[rb]+weights[eb+e]+c3;
+            score[e]=base;
             if(bad(score[e]))atomicOr(fault,1u);
         }
         barrier();
@@ -110,9 +98,8 @@ void main(){
             uint rows=p.R==0u?p.D:p.R;
             uint pull=((b*p.T+t)*p.E+e)*(p.W+rows);
             if(l==0u){
-                float z=0.0;float fallback=0.0;
+                float z=router_input[(b*p.T+t)*(p.D+2u)+p.D+1u];float fallback=0.0;
                 for(uint j=0;j<p.D;j++){
-                    z+=weights[ob+j]*x[xi+j];
                     if(fallback==0.0&&x[xi+j]!=0.0)fallback=sign(x[xi+j]);
                 }
                 for(uint j=0;j<p.D;j++){
