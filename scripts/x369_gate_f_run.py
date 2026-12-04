@@ -138,30 +138,39 @@ def run(a):
         # Each arm pays its own resume gate before training. A failed
         # experimental arm cannot block the primary competency trajectory.
         import subprocess
-        failures=[]
-        for label,v in m["arms"].items():
-            try:
-                if label in ("fisher_joint","adaptive_euclidean"):
-                    source_gate(root,m,"adaptive",("tests.test_x369_adaptive_forward","tests.test_x369_route_geometry384"))
-                out=root/f"parity_{label}";sp=root/f"{label}.json";rp=out/"result.json"
-                if not rp.exists():
-                    parity(SimpleNamespace(spec=sp,output=out,method=v["arm"].split("_",1)[1],objective="ar",
-                        steps=v["parity_steps"],split=v["parity_steps"]//2,prefix=m["prefix"],rounds=m["rounds"],
-                        sigma=m["sigma"],eval_rows=m["eval_rows"],timeout=m["timeout"]))
-                r=strict_json(rp.read_bytes())
-                require(r["passed"] is True and r["plan"]["spec_sha256"]==v["spec_sha256"]
-                    and r["plan"]["source_head"]==m["source_head"],"native parity admission")
-                cap=strict_json(sp.read_bytes())["checkpoint_retention"]["max_checkpoint_bytes"]
-                require(all(p.stat().st_size<=cap for p in out.glob("*/step_*.pt")),
-                    "actual parity payload exceeds registered checkpoint allowance")
-                advance(args_for(root,m,label,v,a.chunks))
-            except (ValueError,RuntimeError,subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
-                failure=dict(status="arm_unpaid",arm=label,error_type=type(exc).__name__,error=str(exc)[:2000])
-                print(json.dumps(failure,allow_nan=False),flush=True)
-                if label=="adamw":raise
-                failures.append(failure)
-        print(json.dumps(dict(status="partial" if failures else "advanced",failed_arms=failures,
-            release_admitted=False),allow_nan=False),flush=True)
+        failures=[];failed=set();completed=set();progress={}
+        while True:
+            for label,v in m["arms"].items():
+                if label in failed or label in completed:continue
+                try:
+                    if label in ("fisher_joint","adaptive_euclidean"):
+                        source_gate(root,m,"adaptive",("tests.test_x369_adaptive_forward","tests.test_x369_route_geometry384"))
+                    out=root/f"parity_{label}";sp=root/f"{label}.json";rp=out/"result.json"
+                    if not rp.exists():
+                        parity(SimpleNamespace(spec=sp,output=out,method=v["arm"].split("_",1)[1],objective="ar",
+                            steps=v["parity_steps"],split=v["parity_steps"]//2,prefix=m["prefix"],rounds=m["rounds"],
+                            sigma=m["sigma"],eval_rows=m["eval_rows"],timeout=m["timeout"]))
+                    r=strict_json(rp.read_bytes())
+                    require(r["passed"] is True and r["plan"]["spec_sha256"]==v["spec_sha256"]
+                        and r["plan"]["source_head"]==m["source_head"],"native parity admission")
+                    cap=strict_json(sp.read_bytes())["checkpoint_retention"]["max_checkpoint_bytes"]
+                    require(all(p.stat().st_size<=cap for p in out.glob("*/step_*.pt")),
+                        "actual parity payload exceeds registered checkpoint allowance")
+                    advance(args_for(root,m,label,v,a.chunks))
+                    d=root/label/v["arm"];reg=strict_json((d/"registration.json").read_bytes())
+                    cursor=chain(d,reg)[0];progress[label]=cursor
+                    if cursor==reg["schedule"][-1]:completed.add(label)
+                except (ValueError,RuntimeError,subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+                    failure=dict(status="arm_unpaid",arm=label,error_type=type(exc).__name__,error=str(exc)[:2000])
+                    print(json.dumps(failure,allow_nan=False),flush=True)
+                    if label=="adamw":raise
+                    failures.append(failure);failed.add(label)
+
+            print(json.dumps(dict(status="gate_f_round",progress=progress,
+                completed=sorted(completed),failed=sorted(failed)),flush=True))
+            if not getattr(a,"until_complete",False) or len(completed|failed)==len(m["arms"]):break
+        print(json.dumps(dict(status="partial" if failures else "complete" if len(completed)==len(m["arms"]) else "advanced",
+            progress=progress,failed_arms=failures,release_admitted=False),allow_nan=False),flush=True)
 
 def compare(a):
     from scripts.x369_gate_f_compare import compare_reports
@@ -188,7 +197,7 @@ def main():
     q.add_argument("--prefix",type=int,default=32);q.add_argument("--rounds",type=int,default=4)
     q.add_argument("--sigma",type=float,default=.001);q.add_argument("--eval-rows",type=int,default=4)
     q.add_argument("--timeout",type=float,default=90);q.add_argument("--long-tokens",type=int,default=64)
-    q=s.add_parser("advance");q.add_argument("--output",type=Path,required=True);q.add_argument("--chunks",type=int,default=32)
+    q=s.add_parser("advance");q.add_argument("--output",type=Path,required=True);q.add_argument("--chunks",type=int,default=32);q.add_argument("--until-complete",action="store_true")
     q=s.add_parser("compare");q.add_argument("--output",type=Path,required=True);q.add_argument("--target-fraction",type=float,default=.1)
     a=p.parse_args();{"prepare":prepare,"advance":run,"compare":compare}[a.action](a)
 if __name__=="__main__":main()
