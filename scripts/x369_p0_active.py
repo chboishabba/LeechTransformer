@@ -146,14 +146,37 @@ def admission(s,base):
     require(s["train_ids"]["sha256"]!=s["dev_ids"]["sha256"],"same training and development bytes")
     return p
 
-def validate_data(model,p,s):
+def validate_data(model,p,s,*,prior_validation=None,validation_out=None):
+    """Memory-map source rows; exact isolation, no hash collision assumption.
+    A previous registered validation may be reused ONLY by a caller that
+    has just independently rehashed the actual input assets and matched
+    the original registered spec/source. No cached asset hash shortcut.
+    """
     import sentencepiece as spm
     tok=spm.SentencePieceProcessor(model_file=str(p["tokenizer"]))
     require(tok.get_piece_size()==model.cfg.vocab_size,"tokenizer vocab")
-    tr=np.load(p["train_ids"],allow_pickle=False);dev=np.load(p["dev_ids"],allow_pickle=False)
-    validate_tokens(tr,model,s["batch"]);validate_tokens(dev,model,1)
-    require(tr.shape[1]==dev.shape[1] and not ({tuple(x) for x in tr}&{tuple(x) for x in dev}),
+    tr=np.load(p["train_ids"],mmap_mode="r",allow_pickle=False)
+    dev=np.load(p["dev_ids"],mmap_mode="r",allow_pickle=False)
+    require(all(x.ndim==2 and np.issubdtype(x.dtype,np.integer)
+        and 2<=x.shape[1]<=model.cfg.block_size for x in (tr,dev))
+        and len(tr)>=s["batch"] and len(dev)>=1 and tr.shape[1]==dev.shape[1],
+        "checkpoint-compatible token row shape")
+    witness=dict(schema="x369.exact-window-validation.v1",
+        assets={k:s[k]["sha256"] for k in ("train_ids","dev_ids","tokenizer")},
+        train_shape=list(tr.shape),dev_shape=list(dev.shape),train_dtype=str(tr.dtype),
+        dev_dtype=str(dev.dtype),batch=s["batch"],vocab=model.cfg.vocab_size,
+        block_size=model.cfg.block_size,exact_window_isolation=True)
+    if prior_validation is None:
+        # Bounded temporary validation arrays; exact byte comparisons in
+        # a canonical int64 chart after original token-range validation.
+        for x in (tr,dev):
+            for i in range(0,len(x),4096):validate_tokens(x[i:i+4096],model,1)
+        small,big=(dev,tr) if len(dev)<=len(tr) else (tr,dev)
+        bank={np.asarray(row,dtype=np.int64).tobytes() for row in small}
+        require(not any(np.asarray(row,dtype=np.int64).tobytes() in bank for row in big),
             "exact window isolation")
+    else:require(prior_validation==witness,"registered data-validation identity")
+    if validation_out is not None:validation_out.update(witness)
     return tr,dev,tok
 
 def schedule(s):
