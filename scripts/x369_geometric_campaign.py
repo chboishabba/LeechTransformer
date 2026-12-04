@@ -458,11 +458,12 @@ def advance(a):
                         and v["baseline_route_guard"] is True for v in result["trace"]),
                         "actual whole resident forward update")
                     if s["spv_forward"]["kind"]=="resident_ar_consumer_cut_v2":
-                        require(len(result["trace"])>=2 and all(v["schedule"]=="alternating_head_consumer_cut_v2" for v in result["trace"])
+                        require(len(result["trace"])>=4 and len(result["trace"])%4==0 and all(v["schedule"]=="alternating_head_consumer_cut_v2" for v in result["trace"])
                             and any(v["native_head_updates"]>0 for v in result["trace"])
-                            and any(v["native_proposal"]["kind"]!="native_head_credit" for v in result["trace"])
+                            and any(v["native_proposal"]["kind"] in ("native","geometric") for v in result["trace"])
+                            and (not result["trace"][0]["native_proposal"]["final_affine_available"] or any(v["native_proposal"]["kind"]=="retained_final_affine" for v in result["trace"]))
                             and any(v["accepted"] and v["parameter_delta_norm"]>0 for v in result["trace"]),
-                            "actual accepted learning and both consumer-cut visits")
+                            "actual accepted learning and all available consumer-cut visits")
                 minimum=s.get("min_training_tok_s")
                 if minimum is not None:
                     require(type(minimum) in (int,float) and math.isfinite(minimum) and minimum>0,
