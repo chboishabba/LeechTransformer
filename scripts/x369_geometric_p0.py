@@ -148,7 +148,7 @@ def continuation(s,src,gpu,mode,model,args):
     require(os.get("route_metric","source_euclidean")==s.get("route_metric","source_euclidean"),"continuation metric")
     require(os.get("hyperfabric_residual")==s.get("hyperfabric_residual"),"continuation residual")
     for k,default in (("optimizer_control",None),("joint_secant",False),
-                      ("adamw_fibre",False),("sparse_credit",None),("moment_feature",None)):
+                      ("adamw_fibre",False),("sparse_credit",None),("moment_feature",None),("recurrent_executor","source")):
         require(os.get(k,default)==s.get(k,default),"continuation learning rule "+k)
     if any(s.get(k) for k in ("optimizer_control","joint_secant","adamw_fibre","sparse_credit")) or args.method in ("adaptive_fibre","adaptive_moment"):
         require(old["source"]==src,"new optimizer/attention continuation requires identical learning source")
@@ -273,6 +273,15 @@ def main_run(a):
         if selected_attention=="moment369":moment_feature(model,s.get("moment_feature",model.cfg.moment_feature))
         transfer.update(attention_mode=selected_attention,moment_feature=model.cfg.moment_feature,original_weight_tensors_retained=True,source_function_equivalence_claimed=False)
     model,mode=initialise(model,s);model.eval()
+    from models.x369_fixed_recurrent_executor import MODES,set_mode
+    recurrent_executor=s.get("recurrent_executor","source")
+    require(recurrent_executor in MODES,"registered recurrent executor")
+    if recurrent_executor!="source":
+        require(a.objective=="ar" and a.method in ("adamw","adaptive_unified","adaptive")
+            and kind is None and model.cfg.moe_hyperfabric_residual is None
+            and s.get("paired_training") is None and s.get("stream_training_window") is None
+            and sparse_credit is None,"fixed-shape ordinary AR owner; no unverified hybrid")
+        set_mode(model,recurrent_executor)
     from scripts.x369_paired_learning import admit_pair_data,check_pair_bytes
     paired=admit_pair_data(s,spec.parent,model)
     require(a.method!="adaptive_paired" or paired is not None,"paired arm needs explicit reviewed corpus")
@@ -495,6 +504,9 @@ def main_run(a):
                 q=geometric_step(model,pr,t,s["learning_rate"],a.sigma)
             else:
                 opt.zero_grad(set_to_none=True)
+                if recurrent_executor!="source":
+                    from models.x369_fixed_recurrent_executor import begin_activity,finish_activity
+                    begin_activity(model)
                 credit_receipt=None
                 if sparse_credit is None:v,ce,n=forward(model,pr)
                 else:
@@ -506,6 +518,7 @@ def main_run(a):
                 require(bool(torch.isfinite(v)),"nonfinite objective")
                 torch.cuda.synchronize();backward_start=time.perf_counter()
                 v.backward()
+                activity=None if recurrent_executor=="source" else finish_activity(model)
                 torch.cuda.synchronize();backward_seconds=time.perf_counter()-backward_start
                 optimizer_start=time.perf_counter()
                 torch.nn.utils.clip_grad_norm_(model.parameters(),s["grad_clip"],error_if_nonfinite=True)
@@ -513,10 +526,12 @@ def main_run(a):
                 torch.cuda.synchronize();optimizer_seconds=time.perf_counter()-optimizer_start
                 q=dict(train_ce_before=float(ce.detach()),target_tokens=n,backward_calls=1,
                     backward_seconds=backward_seconds,optimizer_seconds=optimizer_seconds)
+                if activity is not None:q.update(fixed_executor_activity=activity)
                 if credit_receipt is not None:q.update(sparse_credit=credit_receipt,development_consumer="dense_fibre")
             torch.cuda.synchronize();secs=time.perf_counter()-tic
             require(all(bool(torch.isfinite(p).all()) for p in model.parameters()),"nonfinite model")
             q.update(step=t,row_indices=rows,seconds=secs,tokens_per_second=q["target_tokens"]/max(secs,1e-12),
+                recurrent_executor=recurrent_executor,
                 peak_bytes=torch.cuda.max_memory_allocated(),allocated_before_bytes=allocated_before,
                 peak_incremental_allocated_bytes=max(0,torch.cuda.max_memory_allocated()-allocated_before),
                 peak_reserved_bytes=torch.cuda.max_memory_reserved(),
