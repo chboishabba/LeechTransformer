@@ -280,10 +280,22 @@ def admit(backend,problem):
         compare("history_"+str(j),hist[j],o[hn])
         compare("mixture_"+str(j),rows[j][4],q[...,2*k:3*k].copy().view(np.float32))
     native_g,credit=backend.head_credit(problem);compare("head_credit",g,native_g)
+    from scripts.x369_spv_learning import source_observe,matches
+    revision=backend.weight_hashes["head_bank"]
+    p=m.head.weight;d=int(h.abs().amax((0,1)).argmax());old=p[0,d].clone()
+    try:
+        p[0,d].add_(.125)
+        current,ordered=source_observe(m,problem)
+        changed=backend.run(problem,full=True)
+        if (backend.weight_hashes["head_bank"]==revision or
+            not matches(current,ordered,changed) or
+            o["logits"].tobytes()==changed["readout"]["logits"].tobytes()):
+            raise ValueError("whole native live head revision not observed")
+    finally:p[0,d].copy_(old)
     repeated=backend.run(problem,full=True)["readout"]
-    if any(o[n].tobytes()!=repeated[n].tobytes() for n in o):
+    if backend.weight_hashes["head_bank"]!=revision or any(o[n].tobytes()!=repeated[n].tobytes() for n in o):
         raise ValueError("resident program replay bytes changed")
     if model_digest(m)!=before:raise ValueError("admission mutated original source")
     return dict(passed=True,source_model_sha256=before,max_abs=errors,route_ids_exact=True,
-        signs_exact=True,replay_bitwise=True,backward_calls=0,head_credit_receipt=credit,
+        signs_exact=True,replay_bitwise=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
         native=backend.receipt(),atol=5e-4,rtol=2e-3)
