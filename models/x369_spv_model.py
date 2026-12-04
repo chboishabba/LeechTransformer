@@ -12,7 +12,7 @@ import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
-from models.x369_spv_recurrence import core_module,layout,packed_weights,ROOT
+from models.x369_spv_recurrence import core_module,layout,packed_weights,packed_layout,ROOT
 
 def policy(spec):
     p=spec.get("spv_forward")
@@ -55,6 +55,7 @@ class ResidentAR:
         self.s=self.core.ResidentStream(device_index=p["device_index"],max_allocation_bytes=p["allocation_bytes"],
             vendor_id=0x1002,shader_dir=ROOT/"spv"/"comp")
         self.banks={};self.stages=[];self.observations=[];self.signatures={};self.weight_hashes={}
+        self.bank_layouts={};self.bank_bytes={};self.patch_programs={};self.coordinate_patches=0
         self.combined_budget=p["combined_budget_bytes"];self.device=model.head.weight.device
         self.combined_peak=0
         self.calls=0;self.revision_uploads=0;self.revision_bytes=0;self.submissions=0;self.wall_seconds=0.
@@ -81,23 +82,27 @@ class ResidentAR:
             if self.s.slots[n][2]!=tuple(shape):raise ValueError("fixed resident slot shape")
         return n
 
-    def bank(self,n,tensors,pack):
+    def bank(self,n,tensors,pack,packed=None):
         if n in self.banks:raise ValueError("unique resident parameter port")
         a=pack()
         self.buf(n,a.shape)
         self.banks[n]=(tuple(tensors),pack)
         self.bank_phase[n]=len(self.cuts)
+        if packed is not None:
+            if sum(t.numel() for t,_ in packed)!=a.size:raise ValueError("literal bank packing extent")
+            self.bank_layouts[n]=tuple(packed)
         return n
 
     def linear_bank(self,n,m):
         if not isinstance(m,nn.Linear):raise ValueError("source Linear")
         ts=[m.weight]+([] if m.bias is None else [m.bias])
-        return self.bank(n,ts,lambda:np.concatenate([cpu_array(m.weight.T)]+([] if m.bias is None else [cpu_array(m.bias)])))
+        return self.bank(n,ts,lambda:np.concatenate([cpu_array(m.weight.T)]+([] if m.bias is None else [cpu_array(m.bias)])),
+            [(m.weight,True)]+([] if m.bias is None else [(m.bias,False)]))
 
     def norm_bank(self,n,m):
         if not isinstance(m,nn.LayerNorm) or tuple(m.normalized_shape)!=(self.D,) or m.weight is None or m.bias is None:
             raise ValueError("original affine LayerNorm")
-        return self.bank(n,[m.weight,m.bias],lambda:np.concatenate([cpu_array(m.weight),cpu_array(m.bias)]))
+        return self.bank(n,[m.weight,m.bias],lambda:np.concatenate([cpu_array(m.weight),cpu_array(m.bias)]),[(m.weight,False),(m.bias,False)])
 
     def stage(self,shader,ports,groups,push):
         self.stages.append(self.core.Stage(shader,tuple(self.core.Port(n,a) for n,a in ports),groups if isinstance(groups,tuple) else (groups,1,1),push))
@@ -133,7 +138,7 @@ class ResidentAR:
         self.buf("tokens",(B,T),np.uint32);self.buf("targets",(B,T),np.uint32)
         self.buf("state0",(N,D))
         emb=self.bank("embedding",[m.tok_emb.weight,m.pos_emb],
-            lambda:np.concatenate([cpu_array(m.tok_emb.weight),cpu_array(m.pos_emb)]))
+            lambda:np.concatenate([cpu_array(m.tok_emb.weight),cpu_array(m.pos_emb)]),[(m.tok_emb.weight,False),(m.pos_emb,False)])
         g=(N*D+63)//64;gx=min(g,int(self.s.limits.maxComputeWorkGroupCount[0]))
         self.stage("x369_embedding",[("tokens","r"),(emb,"r"),("state0","w")],
             (gx,(g+gx-1)//gx,1),struct.pack("<4I",N,D,V,T))
@@ -155,7 +160,8 @@ class ResidentAR:
             n2=self.norm("residual","norm2",pre+"ln2",b.ln2)
             # All active original recurrent parameters incl C3, orientation,
             # selected ports and cap. No frozen candidate map replacement.
-            p=self.bank(pre+"ports",list(moe.parameters()),lambda moe=moe:packed_weights(moe))
+            p=self.bank(pre+"ports",list(moe.parameters()),lambda moe=moe:packed_weights(moe),
+                packed_layout(moe) if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2" else None)
             h=self.buf(pre+"history",(B,E,D));obs=self.buf(pre+"obs",(B,T,3*K+2),np.uint32)
             self.op(6,None,None,h,None,B*E,D,D)
             self.buf("expert",(N,D))
@@ -232,6 +238,8 @@ class ResidentAR:
         self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies});self.submissions+=1
         self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
         self.initial_loader=self.s.record((),uploads=tuple(self.banks))
+        if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":
+            self.buf("coordinate_patch",(2,),np.uint32)
 
     def bind(self):
         earliest=len(self.segments)
@@ -241,6 +249,7 @@ class ResidentAR:
             _,q=self.initial_loader.run(values)
             self.submissions+=1;self.revision_uploads+=len(values);self.revision_bytes+=q["upload_bytes"]
             self.weight_hashes={n:hashlib.sha256(a.tobytes()).hexdigest() for n,a in values.items()}
+            if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":self.bank_bytes={n:a.copy() for n,a in values.items()}
             self.signatures=signatures
             return 0
         dirty_storage={t.untyped_storage().data_ptr() for n,(ts,_) in self.banks.items()
@@ -253,6 +262,7 @@ class ResidentAR:
                 _,q=self.loaders[n].run({n:a})
                 self.revision_uploads+=1;self.revision_bytes+=q["upload_bytes"];self.submissions+=1
                 self.weight_hashes[n]=digest
+                if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":self.bank_bytes[n]=a.copy()
                 earliest=min(earliest,self.bank_phase[n])
             self.signatures[n]=sig
         return earliest
@@ -387,14 +397,66 @@ class ResidentAR:
         p.copy_(torch.from_numpy(flat.reshape(self.D,self.V).T.copy()).to(p.device))
         # Bank bytes are the shader-produced candidate, not a new upload.
         self.weight_hashes["head_bank"]=hashlib.sha256(flat.tobytes()).hexdigest()
+        self.bank_bytes["head_bank"]=flat.copy()
         if tied:
             packed=np.concatenate([flat.reshape(self.D,self.V).T.copy().reshape(-1),cpu_array(m.pos_emb)])
             self.weight_hashes["embedding"]=hashlib.sha256(packed.tobytes()).hexdigest()
+            self.bank_bytes["embedding"]=packed.copy()
         for n in expected:self.signatures[n]=tuple(fingerprint(t) for t in self.banks[n][0])
         self.native_head_updates+=1;self.wall_seconds+=time.perf_counter()-tic
         self.check_budget()
         return dict(native_candidate=True,tied_embedding=tied,head_candidate_readback_bytes=c["download_bytes"],
             proposal_upload_bytes=0,receipts=[a,b,c])
+
+    @torch.no_grad()
+    def patch_coordinate(self,p,index):
+        """Literal one-word source replacement. Caller owns proof that
+        only this coordinate changed; all other revision identities are
+        checked here. Unknown/derived layouts use the original full bind.
+        """
+        if self.kind!="resident_ar_consumer_cut_v2" or not self.valid or self.pending_cut is not None:
+            return False
+        if not p.is_contiguous() or not 0<=index<p.numel():return False
+        storage=p.untyped_storage().data_ptr();owners=[]
+        for n,(ts,_) in self.banks.items():
+            sig=tuple(fingerprint(t) for t in ts);prev=self.signatures.get(n)
+            if prev is None:return False
+            for t,a,b in zip(ts,prev,sig):
+                if a!=b and t is not p:return False
+            if not any(t.untyped_storage().data_ptr()==storage for t in ts):continue
+            if n not in self.bank_layouts or n not in self.bank_bytes:return False
+            if any(t.untyped_storage().data_ptr()==storage and t is not p for t in ts):return False
+            offset=0;locations=[]
+            for t,tr in self.bank_layouts[n]:
+                if t is p:
+                    j=(index%t.shape[1])*t.shape[0]+index//t.shape[1] if tr else index
+                    locations.append(offset+j)
+                offset+=t.numel()
+            if len(locations)!=1:return False
+            owners.append((n,locations[0],sig))
+        if not owners:return False
+        word=p.detach().view(-1)[index:index+1].cpu().numpy().view(np.uint32)[0]
+        if not np.isfinite(np.asarray(word,dtype=np.uint32).view(np.float32)):raise ValueError("finite coordinate")
+        tic=time.perf_counter()
+        for n,j,_ in owners:
+            if n not in self.patch_programs:
+                stage=self.core.Stage("x369_bank_coordinate_patch",tuple(self.core.Port(a,b) for a,b in
+                    (("coordinate_patch","r"),(n,"rw"))),(1,1,1),b"")
+                self.patch_programs[n]=self.s.record((stage,),uploads=("coordinate_patch",))
+        self.pending_cut=min(self.bank_phase[n] for n,_,_ in owners)
+        for n,_,_ in owners:self.signatures.pop(n,None);self.weight_hashes.pop(n,None)
+        for n,j,sig in owners:
+            _,q=self.patch_programs[n].run({"coordinate_patch":np.array([j,word],dtype=np.uint32)})
+            self.submissions+=1;self.revision_uploads+=1;self.revision_bytes+=q["upload_bytes"]
+            self.coordinate_patches+=1
+            self.max_submit_seconds=max(self.max_submit_seconds,q["submit_to_fence_seconds"])
+            if q["submit_to_fence_seconds"]>.5:raise ValueError("coordinate patch exceeded submission budget")
+            self.bank_bytes[n].reshape(-1).view(np.uint32)[j]=word
+            self.weight_hashes[n]=hashlib.sha256(self.bank_bytes[n].tobytes()).hexdigest()
+            self.signatures[n]=sig
+        self.wall_seconds+=time.perf_counter()-tic
+        self.check_budget()
+        return True
 
     def objective(self,problem):
         r=self.run(problem)
@@ -410,7 +472,8 @@ class ResidentAR:
             submissions=self.submissions,wall_seconds=self.wall_seconds,allocated_bytes=self.s.allocated,
             executed_segments=self.executed_segments,reused_segments=self.reused_segments,
             cache_hits=self.cache_hits,max_submit_seconds=self.max_submit_seconds,native_head_updates=self.native_head_updates,
-            recurrent_tile_tokens=self.tile_tokens,
+            recurrent_tile_tokens=self.tile_tokens,coordinate_patches=self.coordinate_patches,
+            retained_host_bank_bytes=sum(a.nbytes for a in self.bank_bytes.values()),
             device=self.s.device_info,combined_peak_bytes=self.combined_peak,
             combined_budget_bytes=self.combined_budget,whole_model_spv=True,intermediate_host_transfers=0,
             backward_calls=0,weight_revision_owner="exclusive source tensor copy/add",kernel_stages=len(self.stages))
