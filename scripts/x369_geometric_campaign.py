@@ -812,7 +812,7 @@ def main():
     z.add_argument("--route-metric",choices=("source_euclidean","fisher384","fisher_hyperfabric"))
     z.add_argument("--hyperfabric-residual",choices=("pair","e8"))
     z.add_argument("--adamw-fibre",action="store_true")
-    z.add_argument("--recurrent-executor",choices=("source","packed_bmm","masked_linear"))
+    z.add_argument("--recurrent-executor",choices=("source","packed_bmm","masked_linear","factored_bmm"))
     z.add_argument("--batch",type=int)
     z.add_argument("--joint-secant",action="store_true")
     z.add_argument("--muon-lr",type=float)
