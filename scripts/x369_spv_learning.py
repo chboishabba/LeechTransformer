@@ -66,10 +66,12 @@ def source_observe(model,problem,*,literal=False,retained=None,start=0):
                 if len(route_sites)!=x.shape[1] or len(retained["route_raw"])!=1 or len(retained["route_attention"])!=1:
                     raise ValueError("actual complete route capture")
                 records=[];signs=rows[-1][1]
+                u=torch.stack([v[0] for v in route_sites]);hist=torch.stack([v[1] for v in route_sites])
+                ids=torch.stack([v[2] for v in route_sites])
+                selected=hist.gather(2,ids[...,None].expand(-1,-1,-1,hist.shape[-1]))
+                features=directed_trialectic_invariants(rotate3(u)[:,:,None,:].expand_as(selected),selected)
                 for i,(u,h0,ids,w,values,h1) in enumerate(route_sites):
-                    selected=h0.gather(1,ids[...,None].expand(-1,-1,h0.shape[-1]))
-                    phi=directed_trialectic_invariants(rotate3(u)[:,None,:].expand_as(selected),selected)
-                    records.append((ids,h0,h1,w,values,phi,u,signs[:,i]))
+                    records.append((ids,h0,h1,w,values,features[i],u,signs[:,i]))
                 raw=retained["route_raw"][0];residual=boundaries[-1]+retained["route_attention"][0]
                 even=None if not retained.get("route_even") else model.blocks[-1].even_output_scale*retained["route_even"][0]
                 retained["route_context"]=((raw,z,*obj,records),residual,even)
@@ -223,13 +225,11 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
         if affine_gradient.shape!=p.shape or not bool(torch.isfinite(affine_gradient).all()):raise ValueError("finite source affine credit")
         credit=dict(kind="existing_final_raw_credit",weight_gradient_norm=float(affine_gradient.norm()),additional_baseline_forwards=0)
     elif route_visit:
-        from scripts.x369_geometric_learning import final_route_credit
-        from scripts.x369_route_geometry384 import relative_design,fisher_direction
+        from scripts.x369_route_geometry384 import fisher_direction
         p=core.c3_residual_weight;name=f"blocks.{len(model.blocks)-1}.moe.c3_residual_weight"
         kind="retained_route_credit";count=1;proposals=(None,)
         observed=retained["route_context"][0]
-        g=final_route_credit(model,problem,observed,include_resonance=True)[0,p.shape[-1]//2:]
-        D,w=relative_design(observed)
+        g,D,w=relative_credit(model,problem,observed)
         # PNP batch-or-bypass: fixed bounded work, original residual
         # remains the authority. Unpaid metric uses explicitly labelled
         # analytic source direction, never claims Fisher convergence.
@@ -328,3 +328,21 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
         backward_calls=0,full_gradient_claimed=False,schedule="alternating_head_consumer_cut_v2",
         parameter_delta_norm=float((p-old).norm()),
         source_guard_seconds=time.perf_counter()-tic-(after["wall_seconds"]-before["wall_seconds"]))
+
+
+@torch.no_grad()
+def relative_credit(model,problem,observed):
+    """Same top2 selected-score differential, contracted over all sites.
+    Proposal arithmetic may regroup sums; actual source acceptance stays.
+    """
+    from scripts.x369_geometric_learning import final_raw_credit
+    raw,z,_,_,n,records=observed
+    a=final_raw_credit(model,raw,z,problem[1],None,n,include_resonance=True).transpose(0,1)
+    phi=torch.stack([r[5] for r in records]);values=torch.stack([r[4] for r in records])
+    w=torch.stack([r[3] for r in records])
+    if phi.shape[2]!=2 or values.shape[:3]!=phi.shape[:3] or a.shape[:2]!=phi.shape[:2]:
+        raise ValueError("actual top2 source credit sites")
+    D=(phi[:,:,0]-phi[:,:,1]).flatten(0,1)
+    weight=(w[:,:,0]*w[:,:,1]).flatten()
+    contrast=((values[:,:,0]-values[:,:,1])*a).sum(-1).flatten()
+    return D.T@(weight*contrast),D,weight
