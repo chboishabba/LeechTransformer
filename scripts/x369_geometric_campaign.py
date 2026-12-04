@@ -221,9 +221,20 @@ def invoke(a,arm,action,*extra):
     root=a.output/"runtime";root.mkdir(exist_ok=True)
     attempt=max([int(p.name.split("_")[1]) for p in root.glob("attempt_*_start.json")],default=-1)+1
     stem=root/f"attempt_{attempt:08d}"
+    campaign=strict_json((a.output/"campaign.json").read_bytes())
     reg_sha=sha(a.output/"campaign.json")
     event=dict(schema="x369.campaign.child.v1",campaign_sha256=reg_sha,attempt=attempt,
         arm=arm,action=action,args=list(extra),timeout_seconds=a.timeout)
+    if campaign.get("clock_version")==2:
+        # Scope each attempt to the committed milestone it was intended
+        # to advance. Failed retries pay the same target, not zero cost.
+        steps=campaign["schedule"];start=campaign["milestones"][0]
+        d=a.output/arm;at=start
+        for t in steps:
+            if not (d/f"receipt_{t:06d}.json").is_file():break
+            at=t
+        target=next((t for t in steps if t>at),at) if action=="train" else at
+        event.update(step_before=at,target_step=target)
     exclusive_json(Path(str(stem)+"_start.json"),event)
     tic=time.perf_counter();status="complete";code=0
     print(json.dumps(dict(status="child_start",**event)),flush=True)
@@ -638,7 +649,7 @@ def child_summary(root,reg_sha):
         observed_child_seconds=sum(v["seconds"] for a in by.values() for v in a.values()),
         scope="observed child wall time including load, evaluation and failed work; excludes supervisor downtime, unrecorded history and unfinished duration")
 
-def report(a):
+def report(a,*,emit=True):
     # No GPU work, no scoring-driven selection and no training changes.
     s=strict_json(a.spec.read_bytes());root=a.output.resolve()
     with run_lock(root):
@@ -647,7 +658,7 @@ def report(a):
         source_identity(ROOT,s["source_head"])
         from scripts.x369_runtime_metrics import evaluation_plan,retention_delta
         assays=evaluation_plan(s,a.spec.parent)
-        result={}
+        result={};match_ids={}
         for arm in reg["arms"]:
             d=root/arm;mp=d/"registration.json"
             if not mp.exists():
@@ -658,6 +669,20 @@ def report(a):
                 and all(m[k]==reg[k] for k in ("prefix","rounds","sigma","eval_rows")),
                 "arm registration identity")
             step,last=chain(d,m);start=segment_start(m)
+            match_ids[arm]=dict(initial_model_sha256=m["initial_model_sha256"],
+                source_head=m["source"]["head"],runtime=m["runtime"],execution=m["execution"],
+                trainable=m["trainable"],geometry=m["geometry"],objective=m["objective"],
+                prefix=m["prefix"],rounds=m["rounds"],eval_rows=m["eval_rows"],
+                start=start,initial_attention=m.get("transfer",{}).get("attention_mode","kv"),
+                assets={k:s[k]["sha256"] for k in ("teacher","tokenizer","train_ids","dev_ids")},
+                settings={k:s.get(k) for k in ("seed","batch","grad_clip","lambda_geo","mode",
+                    "train_scope","use_resonator","hyperfabric_residual","stream_training_window",
+                    "moment_feature","moment_retrieval")},
+                evaluation_plan_sha256=s.get("evaluation_plan",{}).get("sha256") if s.get("evaluation_plan") else None,
+                comparison_policy=dict(method=m["method"],learning_rate=s["learning_rate"],sigma=m["sigma"],
+                    route_metric=s.get("route_metric","source_euclidean"),joint_secant=s.get("joint_secant",False),
+                    optimizer_control=s.get("optimizer_control"),sparse_credit=s.get("sparse_credit"),
+                    checkpoint_retention=s.get("checkpoint_retention")))
             points=[];stream=[];paired=[];generations=[];missing_generation=[];checkpoints=[]
             extra={"retention":{},"competence":{}};missing_assays=[]
             for t in [start]+[v for v in m["schedule"] if v<=step]:
@@ -713,14 +738,18 @@ def report(a):
                 retention={k:retention_delta(v) for k,v in extra["retention"].items()},
                 competence=extra["competence"],missing_assays=missing_assays,evaluation_plan_registered=assays is not None)
         summary=dict(schema="x369.geometric-campaign.report.v1",campaign=reg,
-            arms=result,heldout_opened=False,release_admitted=False,
+            arms=result,match_identity=match_ids,heldout_opened=False,release_admitted=False,
             runtime=child_summary(root,sha(root/"campaign.json")))
         if reg.get("language_quality"):
             train=(a.spec.parent/s["train_ids"]["path"]).resolve(strict=True)
             require(sha(train)==s["train_ids"]["sha256"],"report train bytes")
             arr=np.load(train,mmap_mode="r",allow_pickle=False)
             summary["language_quality"]=matched_language(result,len(arr))
-        print(json.dumps(summary,allow_nan=False))
+            if reg.get("clock_version")==2:
+                from scripts.x369_gate_f_compare import milestone_clock
+                summary["milestone_clock"]=milestone_clock(root,sha(root/"campaign.json"),reg,result)
+        if emit:print(json.dumps(summary,allow_nan=False))
+        return summary
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
