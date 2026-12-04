@@ -289,6 +289,13 @@ class HistoryOrbitMoE(nn.Module):
 
     def step(self, x: torch.Tensor, history: torch.Tensor,
              train_sign: bool = False):
+        mode=getattr(self,"_fixed_executor","source")
+        if mode!="source":
+            from models.x369_fixed_recurrent_executor import PackedPorts
+            ports=getattr(self,"_active_fixed_ports",None)
+            if "local_transport" in self.__dict__:raise ValueError("fixed executor cannot bypass patched local port")
+            if ports is None:ports=PackedPorts(self,mode)
+            return ports.step(x,history,train_sign)[:5]
         ids,weights=self.select_source_experts(x,history)
         batch=x.shape[0]
         result = x.new_zeros(x.shape)
@@ -388,6 +395,10 @@ class HistoryOrbitMoE(nn.Module):
         batch = tokens.shape[0]
         if history is None:
             history = tokens.new_zeros(batch,self.num_experts,self.d_model)
+        mode=getattr(self,"_fixed_executor","source")
+        if mode!="source":
+            from models.x369_fixed_recurrent_executor import fixed_forward
+            return fixed_forward(self,tokens,history,train_sign,mode)
         outputs,expert_ids,signs,weights = [],[],[],[]
         for time in range(tokens.shape[1]):
             y,history,ids,sgn,w = self.step(tokens[:,time],history,train_sign)
