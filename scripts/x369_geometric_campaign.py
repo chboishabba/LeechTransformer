@@ -431,12 +431,18 @@ def advance(a):
             if case=="executor_parity":
                 require(q["result"]["passed"] is True and q["result"]["mode"]==s["recurrent_executor"]
                     and q["result"]["batch"]==s["batch"],"actual fixed executor parity")
+                if s.get("resident_forward") is not None:
+                    require(q["result"]["resident_forward"]["passed"] is True,"actual live resident replay parity")
             if case=="registered_update":
                 result=q["result"]
                 require(q["method"]==arm.split("_",1)[1] and result["actual_registered_dispatch"] is True
                     and result["first_chunk_end"]==schedule[0]
                     and [v["step"] for v in result["trace"]]==list(range(start+1,schedule[0]+1)),
                     "registered preflight dispatch and chunk")
+                if s.get("resident_forward") is not None:
+                    require(all(v["backward_calls"]==0 for v in result["trace"]) and
+                        any(o["replays"]>0 for v in result["trace"] for o in v["resident_forward"]),
+                        "actual registered update exercised resident forward")
                 minimum=s.get("min_training_tok_s")
                 if minimum is not None:
                     require(type(minimum) in (int,float) and math.isfinite(minimum) and minimum>0,
@@ -730,6 +736,7 @@ def report(a,*,emit=True):
                 comparison_policy=dict(method=m["method"],learning_rate=s["learning_rate"],sigma=m["sigma"],
                     route_metric=s.get("route_metric","source_euclidean"),joint_secant=s.get("joint_secant",False),
                     optimizer_control=s.get("optimizer_control"),sparse_credit=s.get("sparse_credit"),
+                    resident_forward=s.get("resident_forward"),
                     checkpoint_retention=s.get("checkpoint_retention")))
             points=[];stream=[];paired=[];generations=[];missing_generation=[];checkpoints=[]
             extra={"retention":{},"competence":{}};missing_assays=[]
