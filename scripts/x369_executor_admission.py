@@ -103,3 +103,63 @@ def executor_parity(model,problem,mode):
     finally:
         set_mode(model,mode);model.zero_grad(set_to_none=True);_restore_rng(rng)
         if model_digest(model)!=before:raise ValueError("disposable parity mutated source")
+
+
+@torch.no_grad()
+def resident_parity(model,problem):
+    """Check actual full-model no-grad replay, changed input AND live weights.
+    Same executor arithmetic must remain bitwise equal on the observed
+    rows; the existing source-vs-fixed numerical gate remains separate.
+    """
+    from models.x369_resident_forward import owners,receipt,_bitwise
+    x,y,_,_,_=problem;graphs=owners(model)
+    if not graphs or model.training:raise ValueError("resident parity scope")
+    before=model_digest(model);p=model.blocks[-1].moe.expert_bias
+    original=p.detach().clone()
+    def run(z,enabled):
+        for o in graphs:o.enabled=enabled
+        records=[];hooks=[]
+        for b in model.blocks:
+            hooks.append(b.moe.register_forward_hook(lambda _m,_a,v:records.append(v)))
+        try:
+            torch.cuda.synchronize();tic=time.perf_counter()
+            q=model(z,return_expert_histories=True,**kwargs(model))
+            torch.cuda.synchronize();elapsed=time.perf_counter()-tic
+            if len(records)!=len(graphs):raise ValueError("resident layer coverage")
+            return [q[0],q[1],*q[4],*(t for r in records for t in r)],elapsed
+        finally:
+            for h in hooks:h.remove()
+    def same(a,b):
+        return len(a)==len(b) and all(_bitwise(u,v) for u,v in zip(a,b))
+    try:
+        a,ea=run(x,False);b,capture=run(x,True);c,replay=run(x,True)
+        if not same(a,b) or not same(a,c):raise ValueError("resident first/repeated replay parity")
+        # Preserve prior outputs across the next replay. Change actual
+        # parameter values in place, not Parameter identity.
+        saved=[t.clone() for t in c];p.add_(torch.arange(p.numel(),device=p.device,dtype=p.dtype)*.125)
+        d,ed=run(x,False);e,er=run(x,True)
+        if not same(d,e) or not same(saved,c):raise ValueError("resident live weights or output ownership")
+        # Prove the perturbation was visible to the actual source, not
+        # merely compare two unchanged paths.
+        if same(a,d):raise ValueError("resident weight perturbation unobserved")
+        p.copy_(original)
+        z=x.roll(1,dims=-1)
+        if torch.equal(z,x):raise ValueError("resident parity requires varying token row")
+        f,ef=run(z,False);g,eg=run(z,True)
+        if not same(f,g) or same(a,f):raise ValueError("resident changed-input replay")
+        h,eh=run(x,True)
+        if not same(a,h):raise ValueError("resident restored live source")
+        evidence=receipt(model)
+        if any(o["captures"]!=1 or o["replays"]<4 for o in evidence):
+            raise ValueError("resident replay not exercised at every layer")
+        return dict(passed=True,bitwise_same_executor_observed=True,live_parameter_write_observed=True,
+            changed_input_observed=True,independent_output_storage=True,source_restored=True,
+            eager_seconds=ea,capture_inclusive_seconds=capture,replay_seconds=replay,
+            changed_weight_eager_seconds=ed,changed_weight_replay_seconds=er,
+            changed_input_eager_seconds=ef,changed_input_replay_seconds=eg,
+            restored_replay_seconds=eh,targets=y.numel(),layers=evidence,
+            backward_calls=0,sustained_throughput_certified=False)
+    finally:
+        p.copy_(original)
+        for o in graphs:o.enabled=True
+        if model_digest(model)!=before:raise ValueError("resident parity mutated source")
