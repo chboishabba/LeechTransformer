@@ -96,8 +96,8 @@ def prepare(a):
     if a.spv_core_root is not None or a.spv_core_head is not None:
         from models.x369_spv_model import policy
         require(a.spv_core_root is not None and a.spv_core_head is not None
-            and a.spv_allocation_mib>0 and resident is None and not a.select_execution and a.batch is not None,
-            "pinned SPIR-V source, explicit batch and budget; no unrelated HIP/AdamW selection")
+            and a.spv_allocation_mib>0 and resident is None and (a.select_execution or a.batch is not None),
+            "pinned SPIR-V source, explicit or measured batch and budget")
         spv=policy({"spv_forward":dict(kind="resident_ar_v1",
             core_root=str(a.spv_core_root.resolve(strict=True)),core_head=a.spv_core_head,
             device_index=a.spv_device_index,allocation_bytes=a.spv_allocation_mib*1024**2,
@@ -109,13 +109,13 @@ def prepare(a):
         from scripts.x369_executor_select import select_execution
         require(not root.exists() and (a.batch is None or a.candidate_batch is None),
             "fresh execution-selection root and unambiguous batch candidates")
-        batches=a.candidate_batch or ([a.batch] if a.batch is not None else [2,4,8])
-        modes=a.candidate_mode or ["factored_bmm","packed_bmm"]
+        batches=a.candidate_batch or ([a.batch] if a.batch is not None else ([8,16,32] if spv is not None else [2,4,8]))
+        modes=a.candidate_mode or (["factored_bmm"] if spv is not None else ["factored_bmm","packed_bmm"])
         probe_root=root.with_name(root.name+".execution")
         evidence=select_execution(s,probe_root,batches=batches,modes=modes,chunk=a.chunk,
             minimum=a.min_training_tok_s,timeout=a.timeout,clock_budget=a.planning_clock,
             gpu_reserved_cap=a.gpu_reserved_cap_mib*1024**2,prefix=a.prefix,rounds=a.rounds,
-            sigma=a.sigma,eval_rows=a.eval_rows,resident_forward=resident)
+            sigma=a.sigma,eval_rows=a.eval_rows,resident_forward=resident,spv_forward=spv)
         choice=evidence["selected"]
         s.update(batch=choice["batch"],recurrent_executor=choice["mode"])
         selection=dict(path=str(probe_root/"result.json"),sha256=sha(probe_root/"result.json"))
