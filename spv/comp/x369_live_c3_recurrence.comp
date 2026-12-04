@@ -6,8 +6,8 @@
 layout(local_size_x=64) in;
 layout(std430,binding=0) readonly buffer X { float x[]; };
 layout(std430,binding=1) readonly buffer P { float weights[]; };
-layout(std430,binding=2) buffer H { float h[]; };
-layout(std430,binding=3) buffer Y { float y[]; };
+layout(std430,binding=2) coherent buffer H { float h[]; };
+layout(std430,binding=3) coherent buffer Y { float y[]; };
 // One compact observation port per position: ids (uint bits), signs,
 // weights, minimum score gap and numerical fault flag (uint bits).
 layout(std430,binding=4) writeonly buffer Obs { uint obs[]; };
