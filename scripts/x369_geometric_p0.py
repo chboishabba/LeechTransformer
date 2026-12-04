@@ -186,6 +186,10 @@ def main_run(a):
     require(s["initialization"]=="warm" and s.get("train_scope","all_active")=="all_active",
             "warm all-active source; explicit new registration")
     require(s["mode"] in ("student","deployed"),"active source mode")
+    joint_secant=s.get("joint_secant",False)
+    require(type(joint_secant) is bool and (not joint_secant or
+        (a.method in ("adaptive","adaptive_cached","adaptive_unified","adaptive_fibre","adaptive_moment")
+        and "continuation" not in s)),"fresh coupled-secants registration")
     route_metric=s.get("route_metric","source_euclidean")
     require(route_metric in ("source_euclidean","fisher384","fisher_hyperfabric"),"route metric")
     require(route_metric=="source_euclidean" or a.method!="adamw","metric is a geometric optimizer rule")
@@ -399,9 +403,9 @@ def main_run(a):
                     from scripts.x369_p0_cache_probe import stream_language_value
                     def stream_objective():
                         return stream_language_value(model,pr,stream_window,True,model.cfg.attention_mode=="moment369",retrieval if model.cfg.attention_mode=="moment369" else None)+(dict(window=stream_window,retained_history=True,retained_attention=model.cfg.attention_mode=="moment369",retrieval=retrieval if model.cfg.attention_mode=="moment369" else None),)
-                    q=adaptive_step(model,pr,index,a.sigma,objective=stream_objective)
+                    q=adaptive_step(model,pr,index,a.sigma,objective=stream_objective,coupled=joint_secant)
                     q.update(segmented_training=True,model_forward_calls=q["full_source_calls"]*((pr[0].shape[1]+stream_window-1)//stream_window))
-                else:q=adaptive_step(model,pr,index,a.sigma)
+                else:q=adaptive_step(model,pr,index,a.sigma,coupled=joint_secant)
                 q.update(active_family_objective=mode,active_family_visit=index)
             elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*len(model.blocks)))==3:
                 from scripts.x369_hyperfabric_learning import (hyperfabric_step,
@@ -417,7 +421,7 @@ def main_run(a):
                     visit=((t-3)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*layers)))//layers
                     if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment"):
                         from scripts.x369_adaptive_forward import adaptive_step
-                        q=adaptive_step(model,pr,visit,a.sigma,layer=layer,reuse_local=a.method in ("adaptive_cached","adaptive_unified","adaptive_fibre","adaptive_moment"))
+                        q=adaptive_step(model,pr,visit,a.sigma,layer=layer,reuse_local=a.method in ("adaptive_cached","adaptive_unified","adaptive_fibre","adaptive_moment"),coupled=joint_secant)
                     else:q=hyperfabric_suffix_step(model,pr,layer,visit,a.sigma)
             elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*len(model.blocks)))==5:
                 from scripts.x369_hyperfabric_learning import endpoint_step
