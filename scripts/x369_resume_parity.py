@@ -84,6 +84,8 @@ def run(a):
                     "--spec",str(sp),"--output",str(d),"--method",a.method,
                     "--objective",a.objective,"--prefix",str(a.prefix),
                     "--rounds",str(a.rounds),"--sigma",str(a.sigma),"--eval-rows",str(a.eval_rows)]
+                from scripts.x369_device_lease import check_available
+                check_available()
                 subprocess.run(cmd,cwd=ROOT,check=True,timeout=a.timeout)
             reg=strict_json(regp.read_bytes());end,q=chain(d,reg)
             require(end==a.steps,"probe incomplete")
