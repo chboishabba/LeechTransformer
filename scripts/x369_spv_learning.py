@@ -9,8 +9,10 @@ same fit rows. No reverse AD. No CPU model or implicit backend fallback.
 import math,time,torch,numpy as np
 from scripts.x369_geometric_learning import forward,shared_readout
 from scripts.x369_adaptive_forward import adaptive_step,adaptive_parameter
+from scripts.x369_stage_trace import mark,span,traced
 
 @torch.no_grad()
+@traced("pytorch.source_evaluation")
 def source_observe(model,problem,*,literal=False,retained=None,start=0):
     from scripts.x369_geometric_learning import kwargs,loss,suffix_hidden
     modes=[getattr(b.moe,"_fixed_executor","source") for b in model.blocks]
@@ -48,8 +50,9 @@ def source_observe(model,problem,*,literal=False,retained=None,start=0):
             h=suffix_hidden(model,problem,start,retained["boundaries"][start]);z=model.head(h)
         obj=loss(model,h,z,y,None)
         # One packed observation transfer per dtype, not a per-layer sync.
-        ids=torch.cat([a.reshape(-1) for a,b in rows]).cpu().numpy() if rows else None
-        signs=torch.cat([b.reshape(-1) for a,b in rows]).cpu().numpy() if rows else None
+        with span("pytorch.route_sign_readback"):
+            ids=torch.cat([a.reshape(-1) for a,b in rows]).cpu().numpy() if rows else None
+            signs=torch.cat([b.reshape(-1) for a,b in rows]).cpu().numpy() if rows else None
         offset=0;out=[] if start==0 else list(retained["routes"][:start])
         for a,b in rows:
             n=a.numel();out.append((ids[offset:offset+n].reshape(tuple(a.shape)),signs[offset:offset+n].reshape(tuple(b.shape))))
@@ -82,6 +85,7 @@ def source_observe(model,problem,*,literal=False,retained=None,start=0):
         for b,mode in zip(model.blocks,modes):b.moe._fixed_executor=mode
 
 @torch.no_grad()
+@traced("pytorch.source_final_even")
 def source_final_even(model,problem,retained,p):
     """Actual final affine consumer, with the original two additions.
     Only an exclusive final linear weight/bias revision is admitted.
@@ -137,8 +141,10 @@ def require_baseline(source,routes,native):
     if not matches(source,routes,native):
         raise ValueError("native baseline source route/sign/objective mismatch: "+repr(mismatch_details(source,routes,native)))
 
+@traced("source.acceptance_compare")
 def matches(source,routes,native):
     obj,ce,n=source
+    # These are the original scalar conversions; do not synchronize again.
     return (n==native["targets"] and len(routes)==len(native["routes"])
         and math.isclose(float(obj),native["objective"],rel_tol=2e-3,abs_tol=5e-4)
         and math.isclose(float(ce),native["ce"],rel_tol=2e-3,abs_tol=5e-4)
@@ -215,6 +221,7 @@ def step(backend,model,problem,t,lr,sigma,*,coupled=True):
 
 
 @torch.no_grad()
+@traced("learning.consumer_cut")
 def consumer_cut_step(backend,model,problem,t,lr,sigma):
     """Bounded demand: find one verified improving update, not an optimum
     over a mixed secant stencil. No skipped trial is certified inferior.
@@ -284,15 +291,16 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
     try:
         for signed in proposals:
             sparse=False
-            if kind=="native_head_credit":credit=backend.head_propose(problem,lr)
-            elif kind=="retained_final_affine":p.copy_(old-lr*affine_gradient)
-            elif kind=="retained_route_credit":p[0,p.shape[-1]//2:].copy_(old[0,p.shape[-1]//2:]-route_delta)
-            elif kind=="native" and p.is_contiguous():
-                idx=coordinate%p.numel()
-                # Preserve every other bitword, including signed zero.
-                p.view(-1)[idx].copy_(old.view(-1)[idx]+signed*sigma)
-                if not torch.equal(p,old):sparse=backend.patch_coordinate(p,idx)
-            else:p.copy_(old+(signed*sigma)*u)
+            with span("learning.parameter_proposal",kind=kind,parameter=name):
+                if kind=="native_head_credit":credit=backend.head_propose(problem,lr)
+                elif kind=="retained_final_affine":p.copy_(old-lr*affine_gradient)
+                elif kind=="retained_route_credit":p[0,p.shape[-1]//2:].copy_(old[0,p.shape[-1]//2:]-route_delta)
+                elif kind=="native" and p.is_contiguous():
+                    idx=coordinate%p.numel()
+                    # Preserve every other bitword, including signed zero.
+                    p.view(-1)[idx].copy_(old.view(-1)[idx]+signed*sigma)
+                    if not torch.equal(p,old):sparse=backend.patch_coordinate(p,idx)
+                else:p.copy_(old+(signed*sigma)*u)
             if torch.equal(p,old):
                 trials.append(dict(sign=signed,changed=False,status="rounded_noop"));continue
             r=backend.run(problem,route_parameter=p if route_visit else None)
@@ -305,7 +313,8 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
                 if route_visit:
                     from scripts.x369_geometric_learning import route_reweight,RouteCellChanged
                     try:
-                        q=route_reweight(model,problem,retained["route_context"])
+                        with span("pytorch.source_route_reweight"):
+                            q=route_reweight(model,problem,retained["route_context"])
                         local=(q[2:5],retained["routes"])
                     except RouteCellChanged:
                         calls+=1;trial["status"]="source_route_cell_unresolved";trials.append(trial);continue
@@ -319,12 +328,14 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
                 winning_guard=matches(current,ordered,r)
                 trial.update(source_objective=float(actual),source_guard=winning_guard,
                     status="source_refused")
-                if winning_guard and bool(torch.isfinite(actual) and actual<base):
-                    accepted=True;end,end_ce=actual,actual_ce;trial["status"]="accepted"
+                with span("source.acceptance_decision",parameter=name):
+                    if winning_guard and bool(torch.isfinite(actual) and actual<base):
+                        accepted=True;end,end_ce=actual,actual_ce;trial["status"]="accepted"
             trials.append(trial)
             if accepted:break
     finally:
-        if not accepted:p.copy_(old)
+        if not accepted:
+            with span("learning.rollback",parameter=name):p.copy_(old)
     after=backend.receipt()
     return dict(parameter=name,accepted=accepted,source_reopened=calls>1,
         original_source_objective_acceptance=all(getattr(b.moe,"_fixed_executor","source")=="source" for b in model.blocks),
@@ -355,6 +366,7 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
 
 
 @torch.no_grad()
+@traced("pytorch.relative_credit")
 def relative_credit(model,problem,observed):
     """Same top2 selected-score differential, contracted over all sites.
     Proposal arithmetic may regroup sums; actual source acceptance stays.
