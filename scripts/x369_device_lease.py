@@ -197,9 +197,13 @@ GATE_OBSERVER=None
 
 FAULT_PATTERN=re.compile(r"amdgpu.*(?:timeout|timed out|GPU reset|GPU fault|page fault|VM fault|VRAM.*lost|failed to (?:evict|preempt|quiesce))|\bkfd\b.*(?:timeout|timed out|failed|hang)|QCM.*(?:timeout|timed out)",re.I)
 
+# Cold journal pages may require disk I/O; this is an evidence-read bound,
+# not an extension of the registered GPU child execution deadline.
+KERNEL_JOURNAL_TIMEOUT_SECONDS=20
+
 def kernel_cursor():
     q=subprocess.run(["journalctl","-k","-b","-n","1","-o","json","--no-pager"],
-        capture_output=True,text=True,timeout=5,check=True)
+        capture_output=True,text=True,timeout=KERNEL_JOURNAL_TIMEOUT_SECONDS,check=True)
     return json.loads(q.stdout.strip().splitlines()[-1])["__CURSOR"]
 
 def kernel_since(cursor,*,include_rows=False):
@@ -207,7 +211,7 @@ def kernel_since(cursor,*,include_rows=False):
     # rotation/vacuum makes it unavailable, refuse rather than silently
     # treating the surviving suffix as complete.
     q=subprocess.run(["journalctl","-k","-b","--cursor",cursor,"-o","json","--no-pager"],
-        capture_output=True,text=True,timeout=5,check=True)
+        capture_output=True,text=True,timeout=KERNEL_JOURNAL_TIMEOUT_SECONDS,check=True)
     records=[json.loads(line) for line in q.stdout.splitlines() if line.strip()]
     if not records or records[0].get("__CURSOR")!=cursor:
         raise ValueError("previous kernel journal cursor not reopened")

@@ -1,6 +1,6 @@
 import math,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock,patch
 import torch
 from scripts.x369_runtime_metrics import quality_metrics,quality_join,DecodeClock,ChildMonitor,retention_delta
 
@@ -47,8 +47,11 @@ class RuntimeMetrics(unittest.TestCase):
                 c.sample();power.write_text("50000000");c.sample()
                 power.write_text("40000000");c.sample()
             # Finish without introducing real-time thread samples.
-            c.thread=type("FinishedThread",(),{"join":lambda self:None})()
+            c.thread=Mock();c.thread.is_alive.return_value=False
             q=c.finish()
+            c.thread.join.assert_called_once_with(timeout=1.0)
+            c.thread.is_alive.assert_called_once_with()
+            self.assertTrue(q["observation_complete"])
             self.assertEqual(q["power_sensor_kind"],"instantaneous_input")
             self.assertEqual(q["device_power_samples"],3)
             self.assertAlmostEqual(q["device_power_sampled_span_seconds"],1.)
@@ -79,8 +82,11 @@ class RuntimeMetrics(unittest.TestCase):
             p.write_text("-1");c=ChildMonitor(42,sysroot=root,procroot=root/"proc")
             c.sample();p.write_text("invalid");c.sample()
             p.write_text("0");c.sample()
-            c.thread=type("FinishedThread",(),{"join":lambda self:None})()
+            c.thread=Mock();c.thread.is_alive.return_value=False
             q=c.finish();self.assertEqual(q["device_power_samples"],1)
+            c.thread.join.assert_called_once_with(timeout=1.0)
+            c.thread.is_alive.assert_called_once_with()
+            self.assertTrue(q["observation_complete"])
             self.assertIsNone(q["device_energy_sampled_estimate_joules"])
             self.assertIsNone(q["device_power_mean_watts"])
 

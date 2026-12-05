@@ -2,7 +2,7 @@
 import subprocess,tempfile,unittest
 from pathlib import Path
 from unittest.mock import Mock,patch
-from scripts.x369_device_lease import Lease,terminate_bounded,begin_supervision,kernel_since,require_cleanup
+from scripts.x369_device_lease import Lease,terminate_bounded,begin_supervision,kernel_cursor,kernel_since,require_cleanup
 from scripts.x369_runtime_metrics import ChildMonitor
 
 class BoundedSupervision(unittest.TestCase):
@@ -37,6 +37,20 @@ class BoundedSupervision(unittest.TestCase):
         with patch("scripts.x369_device_lease.subprocess.run",return_value=q):
             with self.assertRaisesRegex(ValueError,"cursor not reopened"):
                 kernel_since("old")
+    def test_kernel_journal_reads_have_bounded_cold_cache_allowance(self):
+        q=Mock(stdout='{"__CURSOR":"old","MESSAGE":"initialization"}\n')
+        with patch("scripts.x369_device_lease.subprocess.run",return_value=q) as run:
+            self.assertEqual(kernel_cursor(),"old")
+            self.assertEqual(kernel_since("old")["end_cursor"],"old")
+            self.assertEqual(run.call_count,2)
+            for call in run.call_args_list:
+                self.assertEqual(call.kwargs["timeout"],20)
+                self.assertTrue(call.kwargs["check"])
+    def test_kernel_journal_timeout_is_not_admission(self):
+        with patch("scripts.x369_device_lease.subprocess.run",
+                   side_effect=subprocess.TimeoutExpired("journalctl",20)):
+            with self.assertRaises(subprocess.TimeoutExpired):kernel_cursor()
+            with self.assertRaises(subprocess.TimeoutExpired):kernel_since("old")
     def test_parent_reservation_excludes_other_supervisors(self):
         with tempfile.TemporaryDirectory() as tmp:
             lease=Lease(Path(tmp),"device","boot")
