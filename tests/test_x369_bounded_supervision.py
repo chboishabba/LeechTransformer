@@ -33,6 +33,45 @@ class BoundedSupervision(unittest.TestCase):
                 lease.row["status"]="blocked";lease.persist()
                 with self.assertRaises(ValueError):lease.check_current_cold_boot()
 
+    def test_headless_admission_refuses_display_manager_and_graphical_session(self):
+        from scripts.x369_headless_admission import snapshot
+        with patch("scripts.x369_headless_admission.query",return_value="active"):
+            with self.assertRaisesRegex(ValueError,"display-manager"):snapshot("device")
+        with patch("scripts.x369_headless_admission.query",side_effect=["inactive","1 user","wayland"]):
+            with self.assertRaisesRegex(ValueError,"graphical session"):snapshot("device")
+
+    def test_headless_admission_refuses_visible_clients(self):
+        from scripts.x369_headless_admission import snapshot,admit
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);proc=root/"proc";proc.mkdir()
+            drm=root/"sys/bus/pci/devices/device/drm";drm.mkdir(parents=True)
+            (drm/"card1").mkdir()
+            dev=root/"dev";(dev/"dri").mkdir(parents=True)
+            (dev/"dri/card1").symlink_to("/dev/null")
+            (dev/"kfd").symlink_to("/dev/zero")
+            with patch("scripts.x369_headless_admission.query",side_effect=["inactive",""]):
+                clean=snapshot("device",proc,root/"sys",dev)
+            self.assertEqual(clean["visible_gpu_clients"],[])
+            pid=proc/"123";pid.mkdir();(pid/"comm").write_text("plasmashell")
+            (pid/"fd").mkdir();(pid/"fd/5").symlink_to("/dev/null")
+            with patch("scripts.x369_headless_admission.query",side_effect=["inactive",""]):
+                busy=snapshot("device",proc,root/"sys",dev)
+            self.assertEqual(busy["desktop"][0]["comm"],"plasmashell")
+            self.assertEqual(busy["visible_gpu_clients"][0]["pid"],123)
+            with patch("scripts.x369_headless_admission.snapshot",return_value=busy):
+                with self.assertRaisesRegex(ValueError,"GPU still shared"):admit("device")
+
+    def test_headless_supervisor_refuses_before_spawn(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            with patch.dict("os.environ",{"X369_REQUIRE_HEADLESS":"1"}), \
+                 patch("scripts.x369_device_lease.local_lease",return_value=lease), \
+                 patch("scripts.x369_device_lease.kernel_cursor",return_value="cursor"), \
+                 patch("scripts.x369_device_lease.GATE_OBSERVER",Mock()), \
+                 patch("scripts.x369_headless_admission.admit",side_effect=ValueError("GPU still shared")):
+                with self.assertRaisesRegex(ValueError,"GPU still shared"):begin_supervision()
+            self.assertIsNone(lease.read())
+
     def test_unreaped_child_keeps_independent_latch(self):
         with tempfile.TemporaryDirectory() as tmp:
             lease=Lease(Path(tmp),"device","boot")
