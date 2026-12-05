@@ -139,34 +139,54 @@ def kernel_since(cursor):
     return dict(complete=True,cursor=cursor,end_cursor=end_cursor,rows=len(rows),fault_lines=faults,
         scope="same-boot journal observation; not physical retirement or complete hardware detection")
 
+class SupervisionToken:
+    """Exclusive parent admission, inherited by the child until its exit.
+
+    The independent guard never holds the child's ordinary lease lock.
+    """
+    def __init__(self,lease,guard,previous,cursor):
+        self.lease=lease;self.guard=guard
+        self.previous=previous;self.cursor=cursor
+    def __getitem__(self,index):return (self.previous,self.cursor)[index]
+    def __enter__(self):return self
+    def __exit__(self,*exc):self.guard.close()
+    def spawn(self,cmd,*,cwd):
+        return subprocess.Popen(cmd,cwd=cwd,pass_fds=(self.guard.fileno(),))
+
 def begin_supervision():
     lease=local_lease()
-    with lease.lock():
-        old=lease.read()
-        # Close the interval between the previous observed child exit and
-        # this admission. Older complete receipts have only a start cursor;
-        # conservatively replay the prior interval as well.
-        if old is None:
-            cursor=kernel_cursor()
-        else:
-            prior=old.get("kernel_observation") or {}
-            cursor=prior.get("end_cursor") or prior.get("cursor")
-            try:
-                if not cursor:raise ValueError("missing previous kernel cursor")
-                gap=kernel_since(cursor)
-                if gap.get("complete") is not True or gap.get("fault_lines"):
-                    raise ValueError("inter-child kernel fault")
-            except Exception as exc:
-                lease.row=dict(old,status="blocked",stage="inter_child_observation",
-                    inter_child_observation=locals().get("gap",dict(complete=False,error=type(exc).__name__)),
-                    physical_retirement_certified=False)
-                lease.persist()
-                raise ValueError("inter-child journal not admitted; device blocked") from exc
-            cursor=gap["end_cursor"]
-        return (None if old is None else old["attempt_id"],cursor)
+    lease.root.mkdir(parents=True,exist_ok=True,mode=0o700)
+    guard=(lease.root/"supervisor.lock").open("a")
+    try:
+        fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        with lease.lock():
+            old=lease.read()
+            # Close the interval between the previous observed child exit and
+            # this admission. Older complete receipts have only a start cursor;
+            # conservatively replay the prior interval as well.
+            if old is None:
+                cursor=kernel_cursor()
+            else:
+                prior=old.get("kernel_observation") or {}
+                cursor=prior.get("end_cursor") or prior.get("cursor")
+                try:
+                    if not cursor:raise ValueError("missing previous kernel cursor")
+                    gap=kernel_since(cursor)
+                    if gap.get("complete") is not True or gap.get("fault_lines"):
+                        raise ValueError("inter-child kernel fault")
+                except Exception as exc:
+                    lease.row=dict(old,status="blocked",stage="inter_child_observation",
+                        inter_child_observation=locals().get("gap",dict(complete=False,error=type(exc).__name__)),
+                        physical_retirement_certified=False)
+                    lease.persist()
+                    raise ValueError("inter-child journal not admitted; device blocked") from exc
+                cursor=gap["end_cursor"]
+        return SupervisionToken(lease,guard,None if old is None else old["attempt_id"],cursor)
+    except BaseException:
+        guard.close();raise
 
 def end_supervision(pid,returncode,token):
-    lease=local_lease()
+    lease=token.lease if isinstance(token,SupervisionToken) else local_lease()
     try:journal=kernel_since(token[1])
     except Exception as exc:journal=dict(complete=False,error=type(exc).__name__)
     with lease.lock(check=False):
@@ -180,7 +200,7 @@ def terminate_bounded(p,token,*,grace=2.0):
     by a later Lease.finish.
     """
     if p.poll() is not None:return
-    lease=local_lease()
+    lease=token.lease if isinstance(token,SupervisionToken) else local_lease()
     lease.root.mkdir(parents=True,exist_ok=True,mode=0o700)
     write_atomic(lease.root/("supervisor-fault-"+uuid.uuid4().hex+".json"),
         dict(schema="x369.supervisor-fault.v1",device=lease.device,
@@ -192,15 +212,38 @@ def terminate_bounded(p,token,*,grace=2.0):
     # No exit receipt can be fabricated while the task is unreaped.
     p.wait(timeout=grace)
 
+def cleanup_supervised(p,token,monitor=None):
+    """Attempt all independent cleanup obligations, preserving failures."""
+    errors=[];resources=None
+    try:terminate_bounded(p,token)
+    except BaseException as exc:errors.append(exc)
+    if monitor is not None:
+        try:resources=monitor.finish()
+        except BaseException as exc:errors.append(exc)
+    if p.poll() is not None:
+        try:end_supervision(p.pid,p.returncode,token)
+        except BaseException as exc:errors.append(exc)
+    return resources,errors
+
+def require_cleanup(errors,primary=None):
+    if not errors:return
+    if primary is None:raise errors[0]
+    # Preserve the original timeout/exit classification; the independently
+    # durable fault and cleanup notes are not a successful teardown.
+    for error in errors:
+        if hasattr(primary,"add_note"):primary.add_note("supervision cleanup: "+repr(error))
+
 def supervised_run(cmd,*,cwd,timeout):
-    token=begin_supervision()
-    p=subprocess.Popen(cmd,cwd=cwd)
-    try:
-        rc=p.wait(timeout=timeout)
-    finally:
-        terminate_bounded(p,token)
-        end_supervision(p.pid,p.returncode,token)
-    if rc:raise subprocess.CalledProcessError(rc,cmd)
+    import sys
+    with begin_supervision() as token:
+        p=token.spawn(cmd,cwd=cwd)
+        try:
+            rc=p.wait(timeout=timeout)
+            if rc:raise subprocess.CalledProcessError(rc,cmd)
+        finally:
+            primary=sys.exc_info()[1]
+            _,errors=cleanup_supervised(p,token)
+            require_cleanup(errors,primary)
 
 def local_lease():
     d=identity();return Lease(root_for(d),d,boot())

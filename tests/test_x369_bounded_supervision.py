@@ -2,7 +2,7 @@
 import subprocess,tempfile,unittest
 from pathlib import Path
 from unittest.mock import Mock,patch
-from scripts.x369_device_lease import Lease,terminate_bounded,begin_supervision,kernel_since
+from scripts.x369_device_lease import Lease,terminate_bounded,begin_supervision,kernel_since,require_cleanup
 from scripts.x369_runtime_metrics import ChildMonitor
 
 class BoundedSupervision(unittest.TestCase):
@@ -37,6 +37,22 @@ class BoundedSupervision(unittest.TestCase):
         with patch("scripts.x369_device_lease.subprocess.run",return_value=q):
             with self.assertRaisesRegex(ValueError,"cursor not reopened"):
                 kernel_since("old")
+    def test_parent_reservation_excludes_other_supervisors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            with patch("scripts.x369_device_lease.local_lease",return_value=lease), \
+                 patch("scripts.x369_device_lease.kernel_cursor",return_value="cursor"):
+                with begin_supervision():
+                    # The child can obtain its separate lock.
+                    with lease.lock():pass
+                    with self.assertRaises(BlockingIOError):
+                        begin_supervision()
+                with begin_supervision():pass
+    def test_cleanup_preserves_timeout(self):
+        primary=subprocess.TimeoutExpired("child",90)
+        require_cleanup([ValueError("device blocked")],primary)
+        with self.assertRaisesRegex(ValueError,"device blocked"):
+            require_cleanup([ValueError("device blocked")])
     def test_already_exited_child_is_not_signalled(self):
         p=Mock();p.poll.return_value=0
         terminate_bounded(p,(None,"cursor"))

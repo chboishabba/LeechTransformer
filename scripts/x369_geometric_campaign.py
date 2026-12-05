@@ -261,24 +261,21 @@ def invoke(a,arm,action,*extra):
     exclusive_json(Path(str(stem)+"_start.json"),event)
     tic=time.perf_counter();status="complete";code=0
     print(json.dumps(dict(status="child_start",**event)),flush=True)
-    monitor=None;resources=None;proc=None
+    monitor=None;resources=None;proc=None;cleanup_errors=[]
     try:
         from scripts.x369_runtime_metrics import ChildMonitor
-        from scripts.x369_device_lease import begin_supervision,end_supervision,terminate_bounded
-        token=begin_supervision()
-        proc=subprocess.Popen(cmd,cwd=ROOT)
-        try:
-            monitor=ChildMonitor(proc.pid);monitor.start()
-            code=proc.wait(timeout=max(0.,a.timeout-(time.perf_counter()-tic)))
-            if code:raise subprocess.CalledProcessError(code,cmd)
-        finally:
+        from scripts.x369_device_lease import begin_supervision,cleanup_supervised,require_cleanup
+        with begin_supervision() as token:
+            proc=token.spawn(cmd,cwd=ROOT)
             try:
-                terminate_bounded(proc,token)
+                monitor=ChildMonitor(proc.pid);monitor.start()
+                code=proc.wait(timeout=max(0.,a.timeout-(time.perf_counter()-tic)))
+                if code:raise subprocess.CalledProcessError(code,cmd)
             finally:
-                try:
-                    if monitor is not None:resources=monitor.finish()
-                finally:
-                    if proc.poll() is not None:end_supervision(proc.pid,proc.returncode,token)
+                primary=sys.exc_info()[1]
+                resources,errors=cleanup_supervised(proc,token,monitor)
+                cleanup_errors=[dict(kind=type(exc).__name__,message=str(exc)) for exc in errors]
+                require_cleanup(errors,primary)
     except subprocess.TimeoutExpired:
         status="timeout";code=None;raise
     except subprocess.CalledProcessError as e:
@@ -286,7 +283,7 @@ def invoke(a,arm,action,*extra):
     except BaseException:
         status="interrupted";code=None;raise
     finally:
-        done=dict(event,status=status,returncode=code,elapsed_seconds=time.perf_counter()-tic,resources=resources)
+        done=dict(event,status=status,returncode=code,elapsed_seconds=time.perf_counter()-tic,resources=resources,cleanup_errors=cleanup_errors)
         exclusive_json(Path(str(stem)+"_finish.json"),done)
         print(json.dumps(dict(done,event="child_finish")),flush=True)
 
