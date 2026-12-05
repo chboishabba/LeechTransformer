@@ -55,13 +55,21 @@ def run(a):
         plan=dict(spec_sha256=sha(a.spec),source_head=s["source_head"],steps=a.steps,
             split=a.split,method=a.method,objective=a.objective,prefix=a.prefix,
             rounds=a.rounds,sigma=a.sigma,eval_rows=a.eval_rows,timeout=a.timeout)
+        if getattr(a,"resident_checkpoint_parity",False):plan["resident_checkpoint_parity"]=True
         mp=root/"probe.json"
         if mp.exists():require(strict_json(mp.read_bytes())==plan,"resume probe changed")
         else:
             require(not any(root.iterdir()),"new resume probe directory")
             exclusive_json(mp,plan)
         results={}
-        for label,chunk in (("uninterrupted",a.steps),("split",a.split)):
+        resident_trial=getattr(a,"resident_checkpoint_parity",False)
+        if resident_trial:
+            require(a.method=="adaptive_unified" and a.objective=="ar"
+                and (s.get("spv_forward") or {}).get("kind")=="resident_ar_consumer_cut_v2",
+                "resident parity uses original consumer-cut AR")
+        variants=[("uninterrupted",a.steps),("split",a.split)]
+        if resident_trial:variants.append(("resident_split",a.split))
+        for label,chunk in variants:
             spec=copy.deepcopy(s);spec.pop("checkpoint_retention",None)
             # Timing is not a state equivalence obligation; actual registered
             # update and production chunks enforce the original floor.
@@ -84,6 +92,9 @@ def run(a):
                     "--spec",str(sp),"--output",str(d),"--method",a.method,
                     "--objective",a.objective,"--prefix",str(a.prefix),
                     "--rounds",str(a.rounds),"--sigma",str(a.sigma),"--eval-rows",str(a.eval_rows)]
+                if label=="resident_split":
+                    require(end==0,"resident parity must run both chunks in one child; use new output after interruption")
+                    cmd+=["--resident-chunks","2"]
                 from scripts.x369_device_lease import check_available,supervised_run
                 check_available()
                 supervised_run(cmd,cwd=ROOT,timeout=a.timeout)
@@ -102,6 +113,26 @@ def run(a):
         q=dict(plan=plan,checks=matches,passed=all(matches.values()),native_registered_paths=True,
             checkpoint_sha256=dict(uninterrupted=ah,split=bh),
             full_horizon_competence_claimed=False,release_admitted=False)
+        if resident_trial:
+            rr,rp,rh=results["resident_split"]
+            for k in ("source","runtime","objective","method","prefix","rounds","sigma",
+                      "initial_model_sha256","transfer","execution","trainable","schedule"):
+                require(rr[k]==br[k],"resident probe registered mismatch "+k)
+            midpoint={}
+            for label in ("split","resident_split"):
+                d=root/label
+                cp=d/f"step_{a.split:06d}.pt"
+                receipt=strict_json((d/f"receipt_{a.split:06d}.json").read_bytes())
+                require(receipt["checkpoint_sha256"]==sha(cp),"resident midpoint bytes")
+                midpoint[label]=torch.load(cp,map_location="cpu",weights_only=True)
+                require(midpoint[label]["registration_sha256"]==sha(d/"registration.json")
+                    and midpoint[label]["step"]==a.split
+                    and midpoint[label]["trace"]==receipt["trace"],"resident midpoint authority")
+            mid=match_payloads(midpoint["split"],midpoint["resident_split"])
+            final=match_payloads(bp,rp)
+            q.update(resident_midpoint_checks=mid,resident_final_checks=final,
+                passed=q["passed"] and all(mid.values()) and all(final.values()))
+            q["checkpoint_sha256"]["resident_split"]=rh
         out=root/"result.json"
         if out.exists():require(strict_json(out.read_bytes())==q,"probe result changed")
         else:exclusive_json(out,q)
@@ -116,5 +147,6 @@ def main():
     p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--eval-rows",type=int,default=4)
     p.add_argument("--timeout",type=float,default=90)
+    p.add_argument("--resident-checkpoint-parity",action="store_true")
     run(p.parse_args())
 if __name__=="__main__":main()

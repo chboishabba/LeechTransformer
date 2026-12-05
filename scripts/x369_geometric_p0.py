@@ -209,6 +209,12 @@ def evaluate(model,dev,reg,device,start,end,*,quality=False,extended=False):
 
 def main_run(a,lease=None):
     spec=a.spec.resolve();s=strict_json(spec.read_bytes());assets=admission(s,spec.parent)
+    resident_chunks=getattr(a,"resident_chunks",1)
+    require(type(resident_chunks) is int and 1<=resident_chunks<=100,"bounded resident chunk count")
+    if resident_chunks>1:
+        require(a.action=="train" and a.objective=="ar" and a.method=="adaptive_unified"
+            and (s.get("spv_forward") or {}).get("kind")=="resident_ar_consumer_cut_v2",
+            "explicit multi-chunk trial only on original native consumer-cut AR lane")
     require(s["initialization"]=="warm" and s.get("train_scope","all_active")=="all_active",
             "warm all-active source; explicit new registration")
     require(s["mode"] in ("student","deployed"),"active source mode")
@@ -580,215 +586,234 @@ def main_run(a,lease=None):
                 opt=MuonControl(model,s["learning_rate"],optimizer_control["muon_lr"])
             if saved:_optimizer_state_compatible(opt,saved["optimizer_state_dict"])
         elif saved:require(saved["optimizer_state_dict"] is None,"unexpected reverse optimizer state")
-        end=next(t for t in reg["schedule"] if t>step);trace=[] if saved is None else list(saved["trace"])
-        if retention is not None and not registered_probe:
-            from scripts.x369_checkpoint_retention import admit_space,retire
-            from scripts.x369_process_owner_learning import durable_receipt
-            # Recover a crash after successor publication but before
-            # retirement; chain has already validated every retained byte.
-            if last is not None:retire(d,reg,step,file_sha256,strict_json,durable_receipt)
-            admit_space(d,reg)
-        before=model_digest(model);torch.cuda.reset_peak_memory_stats()
-        before_revision=source_revision(model) if process_mode else None
-        backend=None;spv_setup=0.
-        if spv is not None:
-            from models.x369_spv_model import ResidentAR
-            setup_start=time.perf_counter()
-            with span("vulkan.resident_setup"):
-                backend=ResidentAR(model,s["batch"],tr.shape[1]-1,spv)
-            spv_setup=time.perf_counter()-setup_start
-        for t in range(step+1,end+1):
-            rows=deterministic_indices(len(tr),s["batch"],t,s["seed"])
-            ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
-            pr=problem(ids,reg,s["seed"]+t)
-            torch.cuda.synchronize();torch.cuda.reset_peak_memory_stats()
-            allocated_before=torch.cuda.memory_allocated();tic=time.perf_counter()
-            if backend is not None:
-                from scripts.x369_spv_learning import step as resident_step
-                try:
-                    with step_scope(t),span("learning.update",corpus_rows=list(map(int,rows)) if enabled() else None):
-                        q=resident_step(backend,model,pr,t,s["learning_rate"],a.sigma,coupled=joint_secant)
-                except ValueError as exc:
-                    raise ValueError(f"resident update refused at step={t}, corpus_rows={list(map(int,rows))}: {exc}") from exc
-            elif a.method=="process_federated" and t%4==2:
-                from scripts.x369_process_owner_learning import process_owned_step
-                layer=len(model.blocks)-1-((t//4)%len(model.blocks))
-                q=process_owned_step(model,pr,training_groups,layer,t,a.sigma)
-            elif parts is not None and t%4==2:
-                layer=len(parts)-1-((t//4)%len(parts))
-                q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
-            elif a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") and t%8==7:
-                from scripts.x369_adaptive_forward import adaptive_step,adaptive_family_visit,unified_family_slot
-                visit=adaptive_family_visit(t,len(model.blocks))
-                if a.method in ("adaptive_unified","adaptive_fibre","adaptive_moment"):
-                    mode,index=unified_family_slot(visit,paired is not None,stream_window is not None and a.objective=="ar")
-                elif a.method=="adaptive_paired":
-                    mode,index=unified_family_slot(visit,True,False)
-                elif a.method=="adaptive_stream":
-                    mode,index=unified_family_slot(visit,False,True)
-                else:mode,index="ordinary",visit
-                if mode=="paired":
-                    from scripts.x369_paired_learning import paired_step
-                    q=paired_step(model,pr,paired,index,a.sigma)
-                elif mode=="stream":
-                    from scripts.x369_p0_cache_probe import stream_language_value
-                    def stream_objective():
-                        return stream_language_value(model,pr,stream_window,True,model.cfg.attention_mode=="moment369",retrieval if model.cfg.attention_mode=="moment369" else None)+(dict(window=stream_window,retained_history=True,retained_attention=model.cfg.attention_mode=="moment369",retrieval=retrieval if model.cfg.attention_mode=="moment369" else None),)
-                    q=adaptive_step(model,pr,index,a.sigma,objective=stream_objective,coupled=joint_secant)
-                    q.update(segmented_training=True,model_forward_calls=q["full_source_calls"]*((pr[0].shape[1]+stream_window-1)//stream_window))
-                else:q=adaptive_step(model,pr,index,a.sigma,coupled=joint_secant)
-                q.update(active_family_objective=mode,active_family_visit=index)
-            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*len(model.blocks)))==3:
-                from scripts.x369_hyperfabric_learning import (hyperfabric_step,
-                    hyperfabric_layer_at,hyperfabric_suffix_step)
-                layers=len(model.blocks)
-                if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment"):
-                    from scripts.x369_adaptive_forward import adaptive_layer_at
-                    layer=adaptive_layer_at(t,layers)
-                else:layer=hyperfabric_layer_at(t,layers)
-                if layer==layers-1:
-                    q=hyperfabric_step(model,pr,s["learning_rate"],a.sigma)
-                else:
-                    visit=((t-3)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*layers)))//layers
+        trace=[] if saved is None else list(saved["trace"])
+        targets=[t for t in reg["schedule"] if t>step][:resident_chunks]
+        require(bool(targets),"remaining registered chunks")
+        backend=None
+        for target in targets:
+            end=target
+            if retention is not None and not registered_probe:
+                from scripts.x369_checkpoint_retention import admit_space,retire
+                from scripts.x369_process_owner_learning import durable_receipt
+                # Recover a crash after successor publication but before
+                # retirement; chain has already validated every retained byte.
+                if last is not None:retire(d,reg,step,file_sha256,strict_json,durable_receipt)
+                admit_space(d,reg)
+            before=model_digest(model);torch.cuda.reset_peak_memory_stats()
+            before_revision=source_revision(model) if process_mode else None
+            spv_setup=0.
+            if spv is not None and backend is None:
+                from models.x369_spv_model import ResidentAR
+                setup_start=time.perf_counter()
+                with span("vulkan.resident_setup"):
+                    backend=ResidentAR(model,s["batch"],tr.shape[1]-1,spv)
+                spv_setup=time.perf_counter()-setup_start
+            for t in range(step+1,end+1):
+                rows=deterministic_indices(len(tr),s["batch"],t,s["seed"])
+                ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
+                pr=problem(ids,reg,s["seed"]+t)
+                torch.cuda.synchronize();torch.cuda.reset_peak_memory_stats()
+                allocated_before=torch.cuda.memory_allocated();tic=time.perf_counter()
+                if backend is not None:
+                    from scripts.x369_spv_learning import step as resident_step
+                    try:
+                        with step_scope(t),span("learning.update",corpus_rows=list(map(int,rows)) if enabled() else None):
+                            q=resident_step(backend,model,pr,t,s["learning_rate"],a.sigma,coupled=joint_secant)
+                    except ValueError as exc:
+                        raise ValueError(f"resident update refused at step={t}, corpus_rows={list(map(int,rows))}: {exc}") from exc
+                elif a.method=="process_federated" and t%4==2:
+                    from scripts.x369_process_owner_learning import process_owned_step
+                    layer=len(model.blocks)-1-((t//4)%len(model.blocks))
+                    q=process_owned_step(model,pr,training_groups,layer,t,a.sigma)
+                elif parts is not None and t%4==2:
+                    layer=len(parts)-1-((t//4)%len(parts))
+                    q=owned_step(model,pr,parts[layer],layer,t,a.sigma)
+                elif a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") and t%8==7:
+                    from scripts.x369_adaptive_forward import adaptive_step,adaptive_family_visit,unified_family_slot
+                    visit=adaptive_family_visit(t,len(model.blocks))
+                    if a.method in ("adaptive_unified","adaptive_fibre","adaptive_moment"):
+                        mode,index=unified_family_slot(visit,paired is not None,stream_window is not None and a.objective=="ar")
+                    elif a.method=="adaptive_paired":
+                        mode,index=unified_family_slot(visit,True,False)
+                    elif a.method=="adaptive_stream":
+                        mode,index=unified_family_slot(visit,False,True)
+                    else:mode,index="ordinary",visit
+                    if mode=="paired":
+                        from scripts.x369_paired_learning import paired_step
+                        q=paired_step(model,pr,paired,index,a.sigma)
+                    elif mode=="stream":
+                        from scripts.x369_p0_cache_probe import stream_language_value
+                        def stream_objective():
+                            return stream_language_value(model,pr,stream_window,True,model.cfg.attention_mode=="moment369",retrieval if model.cfg.attention_mode=="moment369" else None)+(dict(window=stream_window,retained_history=True,retained_attention=model.cfg.attention_mode=="moment369",retrieval=retrieval if model.cfg.attention_mode=="moment369" else None),)
+                        q=adaptive_step(model,pr,index,a.sigma,objective=stream_objective,coupled=joint_secant)
+                        q.update(segmented_training=True,model_forward_calls=q["full_source_calls"]*((pr[0].shape[1]+stream_window-1)//stream_window))
+                    else:q=adaptive_step(model,pr,index,a.sigma,coupled=joint_secant)
+                    q.update(active_family_objective=mode,active_family_visit=index)
+                elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*len(model.blocks)))==3:
+                    from scripts.x369_hyperfabric_learning import (hyperfabric_step,
+                        hyperfabric_layer_at,hyperfabric_suffix_step)
+                    layers=len(model.blocks)
                     if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment"):
-                        from scripts.x369_adaptive_forward import adaptive_step
-                        q=adaptive_step(model,pr,visit,a.sigma,layer=layer,reuse_local=a.method in ("adaptive_cached","adaptive_unified","adaptive_fibre","adaptive_moment"),coupled=joint_secant)
-                    else:q=hyperfabric_suffix_step(model,pr,layer,visit,a.sigma)
-            elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*len(model.blocks)))==5:
-                from scripts.x369_hyperfabric_learning import endpoint_step
-                q=endpoint_step(model,pr,(t-5)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*len(model.blocks))),a.sigma)
-            elif opt is None and route_metric in ("fisher384","fisher_hyperfabric") and t%(2*len(model.blocks))==1:
-                from scripts.x369_route_geometry384 import metric_route_step
-                q=metric_route_step(model,pr,s["learning_rate"],a.sigma,solver_chart=route_metric)
-            elif opt is None:
-                # Odd steps touch source C3 router + head; fourth steps
-                # touch final even affine, neither is worker-owned.
-                if parts is not None and t%4==0 and model.blocks[-1].even_student is None:
-                    raise ValueError("federated schedule requires final even affine")
-                q=geometric_step(model,pr,t,s["learning_rate"],a.sigma)
-            else:
-                opt.zero_grad(set_to_none=True)
-                if recurrent_executor!="source":
-                    from models.x369_fixed_recurrent_executor import begin_activity,finish_activity
-                    begin_activity(model)
-                credit_receipt=None
-                if sparse_credit is None:v,ce,n=forward(model,pr)
+                        from scripts.x369_adaptive_forward import adaptive_layer_at
+                        layer=adaptive_layer_at(t,layers)
+                    else:layer=hyperfabric_layer_at(t,layers)
+                    if layer==layers-1:
+                        q=hyperfabric_step(model,pr,s["learning_rate"],a.sigma)
+                    else:
+                        visit=((t-3)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*layers)))//layers
+                        if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment"):
+                            from scripts.x369_adaptive_forward import adaptive_step
+                            q=adaptive_step(model,pr,visit,a.sigma,layer=layer,reuse_local=a.method in ("adaptive_cached","adaptive_unified","adaptive_fibre","adaptive_moment"),coupled=joint_secant)
+                        else:q=hyperfabric_suffix_step(model,pr,layer,visit,a.sigma)
+                elif opt is None and kind is not None and t%(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*len(model.blocks)))==5:
+                    from scripts.x369_hyperfabric_learning import endpoint_step
+                    q=endpoint_step(model,pr,(t-5)//(8 if a.method in ("adaptive","adaptive_paired","adaptive_cached","adaptive_stream","adaptive_unified","adaptive_fibre","adaptive_moment") else max(8,2*len(model.blocks))),a.sigma)
+                elif opt is None and route_metric in ("fisher384","fisher_hyperfabric") and t%(2*len(model.blocks))==1:
+                    from scripts.x369_route_geometry384 import metric_route_step
+                    q=metric_route_step(model,pr,s["learning_rate"],a.sigma,solver_chart=route_metric)
+                elif opt is None:
+                    # Odd steps touch source C3 router + head; fourth steps
+                    # touch final even affine, neither is worker-owned.
+                    if parts is not None and t%4==0 and model.blocks[-1].even_student is None:
+                        raise ValueError("federated schedule requires final even affine")
+                    q=geometric_step(model,pr,t,s["learning_rate"],a.sigma)
                 else:
-                    from models.x369_sparse_credit import attach_sparse_credit
-                    with attach_sparse_credit(model,sparse_credit["max_nodes"],
-                            sparse_credit["output_tolerance"],sparse_credit["mass_tolerance"]) as owners:
-                        v,ce,n=forward(model,pr)
-                    credit_receipt=[o.receipt() for o in owners]
-                require(bool(torch.isfinite(v)),"nonfinite objective")
-                torch.cuda.synchronize();backward_start=time.perf_counter()
-                v.backward()
-                activity=None if recurrent_executor=="source" else finish_activity(model)
-                torch.cuda.synchronize();backward_seconds=time.perf_counter()-backward_start
-                optimizer_start=time.perf_counter()
-                torch.nn.utils.clip_grad_norm_(model.parameters(),s["grad_clip"],error_if_nonfinite=True)
-                opt.step()
-                torch.cuda.synchronize();optimizer_seconds=time.perf_counter()-optimizer_start
-                q=dict(train_ce_before=float(ce.detach()),target_tokens=n,backward_calls=1,
-                    backward_seconds=backward_seconds,optimizer_seconds=optimizer_seconds)
-                if activity is not None:q.update(fixed_executor_activity=activity)
-                if credit_receipt is not None:q.update(sparse_credit=credit_receipt,development_consumer="dense_fibre")
-            with step_scope(t),span("pytorch.existing_step_fence"):
-                torch.cuda.synchronize()
-            secs=time.perf_counter()-tic
-            if backend is not None:
-                q["resident_setup_seconds"]=spv_setup if t==step+1 else 0.
-                secs+=q["resident_setup_seconds"]
-                if t==end:
-                    close_start=time.perf_counter()
-                    with step_scope(t),span("vulkan.resident_close"):backend.close()
-                    q["resident_close_seconds"]=time.perf_counter()-close_start
-                    secs+=q["resident_close_seconds"]
-            if resident is not None:
-                from models.x369_resident_forward import receipt as resident_receipt
-                q["resident_forward"]=resident_receipt(model)
-                require(torch.cuda.memory_reserved()<=resident["reserved_cap_bytes"],"resident forward reserved VRAM cap")
-            require(bool(torch.stack([torch.isfinite(p).all() for p in model.parameters()]).all()),"nonfinite model")
-            q.update(step=t,row_indices=rows,seconds=secs,tokens_per_second=q["target_tokens"]/max(secs,1e-12),
-                recurrent_executor=recurrent_executor,
-                peak_bytes=torch.cuda.max_memory_allocated(),allocated_before_bytes=allocated_before,
-                peak_incremental_allocated_bytes=max(0,torch.cuda.max_memory_allocated()-allocated_before),
-                peak_reserved_bytes=torch.cuda.max_memory_reserved(),
-                worker_parameter_bytes=0 if parts is None else sum(p.worker_parameter_bytes for p in parts))
-            trace.append(q);print(json.dumps(q,allow_nan=False),flush=True)
-            if enabled():
-                with step_scope(t):mark("learning.step_receipt","observed",seconds=secs,
-                    target_tokens=q["target_tokens"],tokens_per_second=q["tokens_per_second"],
-                    peak_bytes=q["peak_bytes"],peak_reserved_bytes=q["peak_reserved_bytes"],
-                    accepted=q.get("accepted"),spv_forward=q.get("spv_forward"))
-        check_pair_bytes(paired)
-        require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
-        if registered_probe:
-            # Identical sampler, objective, dispatch and optimizer as first
-            # production chunk; only publication is suppressed. Process
-            # federation excluded because it owns external transactions.
-            q=dict(case="registered_update",step=step,registration_sha256=file_sha256(mp),
-                objective=a.objective,method=a.method,attention_mode=model.cfg.attention_mode,
-                model_before_sha256=before,disposable_model_after_sha256=model_digest(model),
-                checkpoint_written=False,release_admitted=False,result=dict(
-                    first_chunk_end=end,trace=trace,actual_registered_dispatch=True,
-                    training_step_seconds=sum(v["seconds"] for v in trace),
-                    peak_gpu_bytes=max(v["peak_bytes"] for v in trace),
-                    checkpoint_clock_not_measured=True))
-            exclusive_json(d/f"preflight_{step:06d}_registered_update.json",q)
-            print(json.dumps(q,allow_nan=False));return
-        floor=s.get("min_training_tok_s")
-        if floor is not None and floor>=900.:
-            current=[q for q in trace if step<q["step"]<=end]
-            tokens=sum(q["target_tokens"] for q in current);seconds=sum(q["seconds"] for q in current)
-            require(len(current)==end-step and seconds>0 and tokens/seconds>=floor,
-                "production chunk below registered P0 learning throughput; checkpoint not advanced")
-        if cont is not None:
-            parent=Path(cont["parent_run"]);t=cont["step"]
-            require(file_sha256(parent/"registration.json")==cont["registration_sha256"] and
-                file_sha256(parent/f"receipt_{t:06d}.json")==cont["receipt_sha256"],"parent identity changed")
-        h=model_digest(model);cp=d/f"step_{end:06d}.pt"
-        require(not cp.exists(),"checkpoint exists")
-        from scripts.x369_process_owner_learning import durable_checkpoint,durable_receipt
-        checkpoint_start=time.perf_counter()
-        payload=dict(model_state_dict=to_cpu_tree(model.state_dict()),config=dataclasses.asdict(model.cfg),
-            registration_sha256=file_sha256(mp),step=end,trace=trace,
-            optimizer_state_dict=None if opt is None else to_cpu_tree(opt.state_dict()),rng_state=_capture_rng())
-        if retention is None:durable_checkpoint(cp,payload)
-        else:
-            from scripts.x369_process_owner_learning import durable_publish
-            import shutil
-            def write_bounded(f):
-                torch.save(payload,f);f.flush()
-                require(f.tell()<=retention["max_checkpoint_bytes"] and
-                    shutil.disk_usage(d).free>=retention["reserve_bytes"],"checkpoint byte/reserve limit before publication")
-            durable_publish(cp,write_bounded)
-        checkpoint_write_seconds=time.perf_counter()-checkpoint_start
-        reopen_start=time.perf_counter()
-        # Verify the actual serialized complete state, not just weights.
-        from scripts.x369_resume_parity import exact_tree
-        loaded=torch.load(cp,map_location="cpu",weights_only=True)
-        require(exact_tree(payload,loaded),"complete checkpoint roundtrip")
-        del loaded,payload
-        reopened=load_model(cp)
-        require(model_digest(reopened)==h,"saved model reopen")
-        checkpoint_reopen_seconds=time.perf_counter()-reopen_start
-        receipt=dict(registration_sha256=file_sha256(mp),
-            start_step=step,step=end,trace=trace,model_sha256=h,before_model_sha256=before,
-            checkpoint_sha256=file_sha256(cp),release_admitted=False,
-            checkpoint_metrics=dict(bytes=cp.stat().st_size,write_and_serialize_seconds=checkpoint_write_seconds,
-                reopen_verify_seconds=checkpoint_reopen_seconds,prior_chain=chain_metrics))
-        if process_mode:
-            revision=source_revision(model)
-            require(source_revision(reopened)==revision,"saved full source revision")
-            if end%4==2:
-                require(trace[-1]["parent_source_revision"]==before_revision and
-                    trace[-1]["candidate_source_revision"]==revision,"owner transaction revision")
-            receipt.update(source_revision=revision,before_source_revision=before_revision)
-        durable_receipt(d/f"receipt_{end:06d}.json",receipt)
-        if retention is not None:
-            from scripts.x369_checkpoint_retention import retire
-            retired=retire(d,reg,end,file_sha256,strict_json,durable_receipt)
-            print(json.dumps(dict(status="retired_nonanchor_payloads",steps=retired,latest=end)),flush=True)
+                    opt.zero_grad(set_to_none=True)
+                    if recurrent_executor!="source":
+                        from models.x369_fixed_recurrent_executor import begin_activity,finish_activity
+                        begin_activity(model)
+                    credit_receipt=None
+                    if sparse_credit is None:v,ce,n=forward(model,pr)
+                    else:
+                        from models.x369_sparse_credit import attach_sparse_credit
+                        with attach_sparse_credit(model,sparse_credit["max_nodes"],
+                                sparse_credit["output_tolerance"],sparse_credit["mass_tolerance"]) as owners:
+                            v,ce,n=forward(model,pr)
+                        credit_receipt=[o.receipt() for o in owners]
+                    require(bool(torch.isfinite(v)),"nonfinite objective")
+                    torch.cuda.synchronize();backward_start=time.perf_counter()
+                    v.backward()
+                    activity=None if recurrent_executor=="source" else finish_activity(model)
+                    torch.cuda.synchronize();backward_seconds=time.perf_counter()-backward_start
+                    optimizer_start=time.perf_counter()
+                    torch.nn.utils.clip_grad_norm_(model.parameters(),s["grad_clip"],error_if_nonfinite=True)
+                    opt.step()
+                    torch.cuda.synchronize();optimizer_seconds=time.perf_counter()-optimizer_start
+                    q=dict(train_ce_before=float(ce.detach()),target_tokens=n,backward_calls=1,
+                        backward_seconds=backward_seconds,optimizer_seconds=optimizer_seconds)
+                    if activity is not None:q.update(fixed_executor_activity=activity)
+                    if credit_receipt is not None:q.update(sparse_credit=credit_receipt,development_consumer="dense_fibre")
+                with step_scope(t),span("pytorch.existing_step_fence"):
+                    torch.cuda.synchronize()
+                secs=time.perf_counter()-tic
+                if backend is not None:
+                    q["resident_setup_seconds"]=spv_setup if t==step+1 else 0.
+                    secs+=q["resident_setup_seconds"]
+                    if t==end and end==targets[-1]:
+                        close_start=time.perf_counter()
+                        with step_scope(t),span("vulkan.resident_close"):backend.close()
+                        q["resident_close_seconds"]=time.perf_counter()-close_start
+                        secs+=q["resident_close_seconds"]
+                if resident is not None:
+                    from models.x369_resident_forward import receipt as resident_receipt
+                    q["resident_forward"]=resident_receipt(model)
+                    require(torch.cuda.memory_reserved()<=resident["reserved_cap_bytes"],"resident forward reserved VRAM cap")
+                require(bool(torch.stack([torch.isfinite(p).all() for p in model.parameters()]).all()),"nonfinite model")
+                q.update(step=t,row_indices=rows,seconds=secs,tokens_per_second=q["target_tokens"]/max(secs,1e-12),
+                    recurrent_executor=recurrent_executor,
+                    peak_bytes=torch.cuda.max_memory_allocated(),allocated_before_bytes=allocated_before,
+                    peak_incremental_allocated_bytes=max(0,torch.cuda.max_memory_allocated()-allocated_before),
+                    peak_reserved_bytes=torch.cuda.max_memory_reserved(),
+                    worker_parameter_bytes=0 if parts is None else sum(p.worker_parameter_bytes for p in parts))
+                trace.append(q);print(json.dumps(q,allow_nan=False),flush=True)
+                if enabled():
+                    with step_scope(t):mark("learning.step_receipt","observed",seconds=secs,
+                        target_tokens=q["target_tokens"],tokens_per_second=q["tokens_per_second"],
+                        peak_bytes=q["peak_bytes"],peak_reserved_bytes=q["peak_reserved_bytes"],
+                        accepted=q.get("accepted"),spv_forward=q.get("spv_forward"))
+            check_pair_bytes(paired)
+            require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
+            if registered_probe:
+                # Identical sampler, objective, dispatch and optimizer as first
+                # production chunk; only publication is suppressed. Process
+                # federation excluded because it owns external transactions.
+                q=dict(case="registered_update",step=step,registration_sha256=file_sha256(mp),
+                    objective=a.objective,method=a.method,attention_mode=model.cfg.attention_mode,
+                    model_before_sha256=before,disposable_model_after_sha256=model_digest(model),
+                    checkpoint_written=False,release_admitted=False,result=dict(
+                        first_chunk_end=end,trace=trace,actual_registered_dispatch=True,
+                        training_step_seconds=sum(v["seconds"] for v in trace),
+                        peak_gpu_bytes=max(v["peak_bytes"] for v in trace),
+                        checkpoint_clock_not_measured=True))
+                exclusive_json(d/f"preflight_{step:06d}_registered_update.json",q)
+                print(json.dumps(q,allow_nan=False));return
+            floor=s.get("min_training_tok_s")
+            if floor is not None and floor>=900.:
+                current=[q for q in trace if step<q["step"]<=end]
+                tokens=sum(q["target_tokens"] for q in current);seconds=sum(q["seconds"] for q in current)
+                require(len(current)==end-step and seconds>0 and tokens/seconds>=floor,
+                    "production chunk below registered P0 learning throughput; checkpoint not advanced")
+            if cont is not None:
+                parent=Path(cont["parent_run"]);t=cont["step"]
+                require(file_sha256(parent/"registration.json")==cont["registration_sha256"] and
+                    file_sha256(parent/f"receipt_{t:06d}.json")==cont["receipt_sha256"],"parent identity changed")
+            h=model_digest(model);cp=d/f"step_{end:06d}.pt"
+            require(not cp.exists(),"checkpoint exists")
+            from scripts.x369_process_owner_learning import durable_checkpoint,durable_receipt
+            checkpoint_start=time.perf_counter()
+            payload=dict(model_state_dict=to_cpu_tree(model.state_dict()),config=dataclasses.asdict(model.cfg),
+                registration_sha256=file_sha256(mp),step=end,trace=trace,
+                optimizer_state_dict=None if opt is None else to_cpu_tree(opt.state_dict()),rng_state=_capture_rng())
+            if retention is None:durable_checkpoint(cp,payload)
+            else:
+                from scripts.x369_process_owner_learning import durable_publish
+                import shutil
+                def write_bounded(f):
+                    torch.save(payload,f);f.flush()
+                    require(f.tell()<=retention["max_checkpoint_bytes"] and
+                        shutil.disk_usage(d).free>=retention["reserve_bytes"],"checkpoint byte/reserve limit before publication")
+                durable_publish(cp,write_bounded)
+            checkpoint_write_seconds=time.perf_counter()-checkpoint_start
+            reopen_start=time.perf_counter()
+            # Verify the actual serialized complete state, not just weights.
+            from scripts.x369_resume_parity import exact_tree
+            loaded=torch.load(cp,map_location="cpu",weights_only=True)
+            require(exact_tree(payload,loaded),"complete checkpoint roundtrip")
+            boundary_rng=payload["rng_state"]
+            del loaded,payload
+            reopened=load_model(cp)
+            require(model_digest(reopened)==h,"saved model reopen")
+            checkpoint_reopen_seconds=time.perf_counter()-reopen_start
+            receipt=dict(registration_sha256=file_sha256(mp),
+                start_step=step,step=end,trace=trace,model_sha256=h,before_model_sha256=before,
+                checkpoint_sha256=file_sha256(cp),release_admitted=False,
+                checkpoint_metrics=dict(bytes=cp.stat().st_size,write_and_serialize_seconds=checkpoint_write_seconds,
+                    reopen_verify_seconds=checkpoint_reopen_seconds,prior_chain=chain_metrics))
+            if process_mode:
+                revision=source_revision(model)
+                require(source_revision(reopened)==revision,"saved full source revision")
+                if end%4==2:
+                    require(trace[-1]["parent_source_revision"]==before_revision and
+                        trace[-1]["candidate_source_revision"]==revision,"owner transaction revision")
+                receipt.update(source_revision=revision,before_source_revision=before_revision)
+            durable_receipt(d/f"receipt_{end:06d}.json",receipt)
+            if retention is not None:
+                from scripts.x369_checkpoint_retention import retire
+                retired=retire(d,reg,end,file_sha256,strict_json,durable_receipt)
+                print(json.dumps(dict(status="retired_nonanchor_payloads",steps=retired,latest=end)),flush=True)
+            if end!=targets[-1]:
+                # Model is the committed authority, not the last speculative
+                # resident proposal. Dirty bank versions reconcile on bind().
+                # Reopen logically cold, retaining physical allocations.
+                backend.valid=False
+                backend.input_key=None
+                backend.pending_cut=None
+                _restore_rng(boundary_rng)
+                del reopened,boundary_rng
+                step=end
+                last=receipt
+                chain_metrics={}
+                require(chain(d,reg,metrics=chain_metrics)[0]==step,"resident checkpoint chain")
     elif a.action=="stream_eval":
         from scripts.x369_p0_cache_probe import stream_language_value
         require(stream_window is not None,"explicit stream development policy")
@@ -1163,6 +1188,7 @@ def main():
     p.add_argument("--prefix",type=int,default=32);p.add_argument("--rounds",type=int,default=4)
     p.add_argument("--sigma",type=float,default=.001);p.add_argument("--workers",type=int,default=2)
     p.add_argument("--eval-rows",type=int,default=4)
+    p.add_argument("--resident-chunks",type=int,default=1,help="explicit native AR trial; entire child still bounded by external supervisor")
     p.add_argument("--eval-objective",choices=("ar","block"));p.add_argument("--cohort")
     p.add_argument("--prompt");p.add_argument("--max-tokens",type=int,default=8)
     p.add_argument("--decode",choices=("full","cached","probe","stream","stream_reset","stream_probe","stream_archive","stream_slab","stream_slab_probe","stream_moment","stream_moment_probe","stream_fibre_tree","stream_fibre_radix","stream_moment_hybrid"),default="full")
