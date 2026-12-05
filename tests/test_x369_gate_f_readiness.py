@@ -175,4 +175,15 @@ class GateFReadiness(unittest.TestCase):
         b["match_identity"]["ar_adamw"]["initial_model_sha256"]="different"
         with self.assertRaises(ValueError):compare_reports([("a",a,"ar_adamw"),("b",b,"ar_adamw")])
 
+    def test_gate_f_round_print_has_no_flush_in_json_dumps(self):
+        import ast
+        src=Path(__file__).resolve().parents[1]/"scripts"/"x369_gate_f_run.py"
+        tree=ast.parse(src.read_text(),filename=str(src))
+        for node in ast.walk(tree):
+            if (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
+                    and isinstance(node.func.value,ast.Name)
+                    and node.func.value.id=="json" and node.func.attr=="dumps"):
+                kw={k.arg for k in node.keywords}
+                self.assertNotIn("flush",kw,f"flush passed to json.dumps at line {node.lineno}")
+
 if __name__=="__main__":unittest.main()

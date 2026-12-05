@@ -307,7 +307,7 @@ def run(a):
                     failures.append(failure);failed.add(label)
 
             print(json.dumps(dict(status="gate_f_round",progress=progress,
-                completed=sorted(completed),failed=sorted(failed)),flush=True))
+                completed=sorted(completed),failed=sorted(failed)),allow_nan=False),flush=True)
             if not getattr(a,"until_complete",False) or len(completed|failed)==len(order):break
         print(json.dumps(dict(status="partial" if failures else "complete" if len(completed)==len(order) else "advanced",
             progress=progress,failed_arms=failures,release_admitted=False),allow_nan=False),flush=True)
