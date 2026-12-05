@@ -55,6 +55,10 @@ class ResidentAR:
         self.kind=p["kind"];self.tile_tokens=p.get("tile_tokens");self.port_mode=p.get("port_mode","serial");self.pending_cut=None;self.head_updates={};self.native_head_updates=0
         self.D=model.cfg.d_model;self.V=model.cfg.vocab_size;self.H=model.cfg.n_heads
         if self.D%24 or self.D//self.H%24:raise ValueError("source Leech head chart")
+        # Before opening/allocating the Vulkan owner, account for the
+        # actual current HIP reservation and full registered Vulkan cap.
+        if torch.cuda.memory_reserved(model.head.weight.device)+p["allocation_bytes"]>p["combined_budget_bytes"]:
+            raise ValueError("startup HIP reservation plus Vulkan cap exceeds combined budget")
         self.core=core_module(p["core_root"],p["core_head"])
         self.s=self.core.ResidentStream(device_index=p["device_index"],max_allocation_bytes=p["allocation_bytes"],
             vendor_id=0x1002,shader_dir=ROOT/"spv"/"comp")
