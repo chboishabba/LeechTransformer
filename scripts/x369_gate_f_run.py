@@ -130,7 +130,7 @@ def prepare(a):
             audit_spec=probe_root/"input_spec.json"
             if audit_spec.exists():require(strict_json(audit_spec.read_bytes())==s,"input audit spec identity")
             else:exclusive_json(audit_spec,s)
-            audit_inputs(SimpleNamespace(spec=audit_spec))
+            audit_inputs(SimpleNamespace(spec=audit_spec,startup_memory=spv))
         evidence=select_execution(s,probe_root,batches=batches,modes=modes,chunk=a.chunk,
             minimum=a.min_training_tok_s,timeout=a.timeout,clock_budget=a.planning_clock,
             gpu_reserved_cap=a.gpu_reserved_cap_mib*1024**2,prefix=a.prefix,rounds=a.rounds,
