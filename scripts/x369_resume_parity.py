@@ -52,10 +52,11 @@ def match_learning_decisions(a,b):
                 v["native_proposal"]["trials"]=[{k:t[k] for k in trial_fields if k in t} for t in p.get("trials",[])]
             out.append(v)
         return out
-    return exact_tree(project(a),project(b))
+    from scripts.x369_corpus_admission import trace_equal
+    return trace_equal(project(a),project(b))
 
 def run(a):
-    from scripts.x369_corpus_admission import strict_json,require
+    from scripts.x369_corpus_admission import strict_json,require,trace_equal
     from scripts.gfx803_moe_gpu_gate import file_sha256 as sha
     from scripts.x369_geometric_p0 import chain
     from scripts.x369_p0_active import admission
@@ -123,7 +124,7 @@ def run(a):
             cp=d/f"step_{end:06d}.pt"
             payload=torch.load(cp,map_location="cpu",weights_only=True)
             require(payload["registration_sha256"]==sha(regp) and payload["step"]==end
-                    and payload["trace"]==q["trace"],"probe state identity")
+                    and trace_equal(payload["trace"],q["trace"]),"probe state identity")
             results[label]=(reg,payload,sha(cp))
         ar,ap,ah=results["uninterrupted"];br,bp,bh=results["split"]
         for k in ("source","runtime","objective","method","prefix","rounds","sigma",
@@ -147,7 +148,7 @@ def run(a):
                 midpoint[label]=torch.load(cp,map_location="cpu",weights_only=True)
                 require(midpoint[label]["registration_sha256"]==sha(d/"registration.json")
                     and midpoint[label]["step"]==a.split
-                    and midpoint[label]["trace"]==receipt["trace"],"resident midpoint authority")
+                    and trace_equal(midpoint[label]["trace"],receipt["trace"]),"resident midpoint authority")
             d=root/"resident_split"
             first=strict_json((d/f"receipt_{a.split:06d}.json").read_bytes()).get("resident_session")
             final_session=strict_json((d/f"receipt_{a.steps:06d}.json").read_bytes()).get("resident_session")
