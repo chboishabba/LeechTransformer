@@ -74,4 +74,33 @@ class BoundedSupervision(unittest.TestCase):
             self.assertFalse(q["observation_complete"])
             self.assertTrue(q["monitor_join_timeout"])
 
+    def test_cold_start_refuses_same_boot_without_running_checker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            evidence=Path(tmp)/"incident.json";evidence.write_text("{}")
+            with lease.lock(check=False):
+                lease.adopt_fault(evidence,"boot")
+                with patch("scripts.x369_device_lease.subprocess.run") as run:
+                    with self.assertRaisesRegex(ValueError,"cold start"):
+                        lease.admit_cold_boot(Path(tmp),evidence,"boot")
+                    run.assert_not_called()
+            self.assertEqual(lease.read()["status"],"blocked")
+
+    def test_operational_admission_requires_observer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            with lease.lock():
+                lease.arm();pid=lease.row["pid"];lease.finish()
+            with lease.lock(check=False):
+                lease.observe_exit(pid,0,None,dict(complete=True,fault_lines=[],end_cursor="old"))
+                lease.row.update(requires_passive_observer=True);lease.persist()
+            with patch("scripts.x369_device_lease.local_lease",return_value=lease):
+                with self.assertRaisesRegex(ValueError,"passive observer"):
+                    begin_supervision()
+                monitor=Mock()
+                with patch("scripts.x369_device_lease.GATE_OBSERVER",monitor), \
+                     patch("scripts.x369_device_lease.kernel_since",return_value=dict(complete=True,fault_lines=[],end_cursor="new")):
+                    with begin_supervision():pass
+                monitor.admit.assert_called_once_with(90)
+
 if __name__=="__main__":unittest.main()
