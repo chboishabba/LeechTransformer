@@ -41,9 +41,12 @@ observer=(--gfx803-observer-root "$GFX803_ROOT" --gfx803-observer-head "$GFX_HEA
 echo "Host-only readiness; logs: $LOG"
 "$PYTHON" -u -m scripts.x369_gate_f_run prepare "${prepare[@]}" "${observer[@]}" --host-only 2>&1 | tee "$LOG/host-readiness.log"
 if [[ "$phase" == host ]]; then exit 0; fi
-# Sole display GPU: never start this acceptance lane alongside KDE/X/Wayland.
-export X369_REQUIRE_HEADLESS=1
-"$PYTHON" -u -m scripts.x369_headless_admission 2>&1 | tee "$LOG/headless-admission.log"
+# Desktop coexistence is the production requirement. Headless is an opt-in
+# diagnostic only; it never establishes physical recovery or exclusivity.
+if [[ "${X369_REQUIRE_HEADLESS:-0}" == 1 ]]; then
+    export X369_REQUIRE_HEADLESS=1
+    "$PYTHON" -u -m scripts.x369_headless_admission 2>&1 | tee "$LOG/headless-admission.log"
+fi
 if [[ "$phase" == continue ]]; then
     "$PYTHON" -u -m scripts.x369_device_lease check-cold-boot 2>&1 | tee "$LOG/continued-admission.log"
 else
