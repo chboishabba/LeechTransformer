@@ -50,21 +50,25 @@ class Lease:
             fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
             if check:self.check()
             yield self
+    def persist(self):
+        write_atomic(self.state,self.row)
+        with (self.root/("attempt-"+self.row["attempt_id"]+".jsonl")).open("a") as f:
+            f.write(json.dumps(self.row,allow_nan=False)+"\n");f.flush();os.fsync(f.fileno())
     def arm(self,**fields):
         if self.armed:raise ValueError("device already armed")
         self.row=dict(schema="x369.device-lease.v1",status="active",device=self.device,
             boot_id=self.boot_id,pid=os.getpid(),attempt_id=uuid.uuid4().hex,
             realtime_ns=time.time_ns(),monotonic_ns=time.monotonic_ns(),**fields)
-        write_atomic(self.state,self.row);self.armed=True
+        self.persist();self.armed=True
     def stage(self,name):
         if not self.armed:raise ValueError("device lease not armed")
         self.row.update(stage=name,stage_monotonic_ns=time.monotonic_ns(),stage_realtime_ns=time.time_ns())
-        write_atomic(self.state,self.row)
+        self.persist()
     def finish(self,error=None):
         if not self.armed:return
         self.row.update(status="complete" if error is None else "blocked",
             error_type=None if error is None else type(error).__name__,finished_ns=time.time_ns())
-        write_atomic(self.state,self.row)
+        self.persist()
     def recover(self,receipt,evidence):
         """External worker/operator attestation, not an automatic reset test."""
         old=self.read()
