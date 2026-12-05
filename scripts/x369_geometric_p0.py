@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from scripts.x369_p0_active import load_model,initialise,admission,validate_data,generate as ar_generate
-from scripts.x369_corpus_admission import require,strict_json
+from scripts.x369_corpus_admission import require,strict_json,canonical_trace,trace_equal
 from scripts.x369_stage_trace import enabled,mark,span,step_scope
 from scripts.x369_source_acceptance import source_identity,model_digest
 from scripts.gfx803_moe_gpu_gate import file_sha256
@@ -73,7 +73,7 @@ def chain(root,reg,metrics=None):
         require(q["registration_sha256"]==registration_sha and
             q["start_step"]==prev and q["step"]==t and len(q["trace"])==t
             and q["before_model_sha256"]==(reg["initial_model_sha256"] if last is None else last["model_sha256"])
-            and (last is None or q["trace"][:prev]==last["trace"]),
+            and (last is None or trace_equal(q["trace"][:prev],last["trace"])),
             "chain identity")
         if reg.get("method")=="process_federated":
             expected=reg["initial_source_revision"] if last is None else last["source_revision"]
@@ -165,7 +165,7 @@ def continuation(s,src,gpu,mode,model,args):
     require(old["training_owner_groups"]==groups,"continuation owner groups")
     saved=torch.load(cp,map_location="cpu",weights_only=True)
     require(saved["registration_sha256"]==link["registration_sha256"] and
-            saved["step"]==t and saved["trace"]==q["trace"] and
+            saved["step"]==t and trace_equal(saved["trace"],q["trace"]) and
             len(saved["trace"])==t and saved["config"]==dataclasses.asdict(model.cfg),
             "parent state")
     return dict(step=t,parent_run=str(parent),registration_sha256=link["registration_sha256"],
@@ -397,7 +397,7 @@ def main_run(a,lease=None):
             mark("startup.resume_host_admission","observed",**budget)
         saved=torch.load(d/f"step_{step:06d}.pt",map_location="cpu",weights_only=True,mmap=cpu_first)
         require(saved["registration_sha256"]==file_sha256(mp) and saved["step"]==step
-            and saved["trace"]==last["trace"] and saved["config"]==dataclasses.asdict(model.cfg),
+            and trace_equal(saved["trace"],last["trace"]) and saved["config"]==dataclasses.asdict(model.cfg),
             "resume payload")
         model.load_state_dict(saved["model_state_dict"],strict=True)
         require(model_digest(model)==last["model_sha256"],"resume model")
@@ -405,7 +405,7 @@ def main_run(a,lease=None):
     if saved is not None:
         require(len(saved["trace"])==step and all(v["step"]==i+1 and v["row_indices"]==deterministic_indices(len(tr),s["batch"],i+1,s["seed"])
                 for i,v in enumerate(saved["trace"])),"resume sampler")
-        if parent_saved is not None:require(saved["trace"][:start]==parent_saved["trace"],"parent trace changed")
+        if parent_saved is not None:require(trace_equal(saved["trace"][:start],parent_saved["trace"]),"parent trace changed")
     def final_upload():
         if not cpu_first:
             model.to("cuda:0");return
@@ -767,6 +767,7 @@ def main_run(a,lease=None):
             require(not cp.exists(),"checkpoint exists")
             from scripts.x369_process_owner_learning import durable_checkpoint,durable_receipt
             checkpoint_start=time.perf_counter()
+            trace=canonical_trace(trace)
             payload=dict(model_state_dict=to_cpu_tree(model.state_dict()),config=dataclasses.asdict(model.cfg),
                 registration_sha256=file_sha256(mp),step=end,trace=trace,
                 optimizer_state_dict=None if opt is None else to_cpu_tree(opt.state_dict()),rng_state=_capture_rng())
