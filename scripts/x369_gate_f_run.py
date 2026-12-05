@@ -122,7 +122,7 @@ def prepare(a):
             shader_result=dict(validate(),source_head=s["source_head"],core_head=spv["core_head"])
             if shader_receipt.exists():require(strict_json(shader_receipt.read_bytes())==shader_result,"shader admission changed")
             else:exclusive_json(shader_receipt,shader_result)
-            source_gate(probe_root,{"source_head":s["source_head"]},"spv",("tests.test_x369_spv_model",))
+            source_gate(probe_root,{"source_head":s["source_head"]},"spv",("tests.test_x369_spv_model","tests.test_x369_startup"))
             import numpy as np
             train=np.load(s["train_ids"]["path"],mmap_mode="r",allow_pickle=False)
             require(all(type(b) is int and 1<=b<=len(train) for b in batches),
@@ -285,6 +285,8 @@ def run(a):
                     # A requested whole-resident run is the P0 owner.
                     # Never silently spend the sustained budget on its
                     # controls when the resident source is unpaid.
+                    from scripts.x369_device_lease import check_available
+                    check_available()
                     if label=="spv_adaptive" or (label=="adamw" and not independent_forward):raise
                     failures.append(failure);failed.add(label)
 
