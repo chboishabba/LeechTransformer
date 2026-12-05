@@ -62,9 +62,9 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                  "--prefix",str(prefix),"--rounds",str(rounds),"--sigma",str(sigma),
                  "--eval-rows",str(eval_rows),"--preflight-case",case]
             tic=time.perf_counter();status="complete";error=None
-            from scripts.x369_device_lease import check_available
+            from scripts.x369_device_lease import check_available,supervised_run
             check_available()
-            try:subprocess.run(cmd,cwd=ROOT,check=True,timeout=timeout)
+            try:supervised_run(cmd,cwd=ROOT,timeout=timeout)
             except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
                 status="timeout" if isinstance(exc,subprocess.TimeoutExpired) else "failed"
                 error=type(exc).__name__
