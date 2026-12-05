@@ -269,8 +269,16 @@ def end_supervision(pid,returncode,token):
     try:journal=kernel_since(token[1])
     except Exception as exc:journal=dict(complete=False,error=type(exc).__name__)
     if GATE_OBSERVER is not None:
+        journal.update(observer_session_id=GATE_OBSERVER.id,observer_path=str(GATE_OBSERVER.root))
         try:GATE_OBSERVER.admit(0)
         except Exception as exc:journal.update(complete=False,observer_error=repr(exc))
+    # Collect post-exit core metadata without submitting a GPU command.
+    if returncode!=0 or journal.get("fault_lines") or journal.get("complete") is not True:
+        try:
+            q=subprocess.run(["coredumpctl","--no-pager","info",str(pid)],
+                capture_output=True,text=True,timeout=5)
+            journal["coredump_info"]=dict(returncode=q.returncode,stdout=q.stdout[-65536:],stderr=q.stderr[-4096:])
+        except Exception as exc:journal["coredump_info_error"]=repr(exc)
     with lease.lock(check=False):
         lease.observe_exit(pid,returncode,token[0],journal)
 
