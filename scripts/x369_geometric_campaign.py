@@ -293,7 +293,11 @@ def audit_inputs(a):
     source_identity(ROOT,s["source_head"])
     require(s["initialization"]=="warm" and s.get("train_scope","all_active")=="all_active","warm all-active spec")
     assets=admission(s,a.spec.resolve().parent)
-    model=load_model(assets["teacher"],assets.get("config"))
+    startup=getattr(a,"startup_memory",None) or s.get("spv_forward")
+    if startup is not None:
+        from scripts.x369_startup import host_admission
+        host_admission(assets["teacher"],extra_bytes=startup["allocation_bytes"])
+    model=load_model(assets["teacher"],assets.get("config"),mmap=startup is not None)
     require(model.cfg.moe_guarded_ffn==(s["mode"]=="student"),"checkpoint mode")
     require(model.cfg.moe_route_geometry in ("c2_invariant","c2_c3_residual"),"compatible C2/C3 source")
     tr,dev,tok=validate_data(model,assets,s)
