@@ -1,10 +1,10 @@
 """Cooperative host-local gfx803 execution lease and persistent refusal.
 
-An armed process disappearing without completion leaves a blocked
+A workload return remains pending until its supervisor observes exit. An armed process disappearing leaves a blocked
 device. Never clear by PID expiry, reboot, or a successful reset alone.
 Independent recovery admission is external to this LILA owner.
 """
-import contextlib,fcntl,hashlib,json,os,time,uuid
+import contextlib,fcntl,hashlib,json,os,time,uuid,subprocess,re
 from pathlib import Path
 
 def identity():
@@ -41,7 +41,7 @@ class Lease:
         return json.loads(self.state.read_text()) if self.state.exists() else None
     def check(self):
         old=self.read()
-        if old is not None and old["status"] not in ("complete","recovered"):
+        if old is not None and old["status"] not in ("complete","recovered") or old is not None and old.get("device")!=self.device:
             raise ValueError(f"LILA device blocked: {self.state}; independent recovery admission required")
     @contextlib.contextmanager
     def lock(self,*,check=True):
@@ -68,7 +68,7 @@ class Lease:
         self.persist()
     def finish(self,error=None):
         if not self.armed:return
-        self.row.update(status="complete" if error is None else "blocked",
+        self.row.update(status="workload_returned" if error is None else "blocked",
             error_type=None if error is None else type(error).__name__,finished_ns=time.time_ns())
         self.persist()
     def adopt_fault(self,evidence,incident_boot_id):
@@ -85,19 +85,66 @@ class Lease:
         old=self.read()
         if old is None or old["status"] not in ("active","blocked"):
             raise ValueError("no pending fault to release")
-        q=json.loads(receipt.read_text())
-        expected=dict(schema="x369.external-recovery.v1",device=self.device,
-            boot_id=self.boot_id,fault_state_sha256=sha(self.state),
-            evidence_sha256=sha(evidence),passed=True)
-        if q!=expected:raise ValueError("recovery evidence identity mismatch")
-        # Keep the exact blocked bytes and external admission, even
-        # after this device's current state changes.
-        archive=self.root/("fault-"+old["attempt_id"])
-        archive.mkdir()
-        write_atomic(archive/"fault.json",old)
-        write_atomic(archive/"recovery.json",q)
-        write_atomic(self.state,dict(old,status="recovered",recovery_sha256=sha(receipt),
-            recovery_boot_id=self.boot_id))
+        # No physical retirement/admission authority is deployed yet.
+        # A caller-authored passed boolean (v1 or otherwise) must never clear a fault.
+        raise ValueError("physical recovery authority unavailable; fault retained")
+
+    def observe_exit(self,pid,returncode,attempt_before,journal):
+        """Called by the parent after wait(), under the same device lock."""
+        old=self.read()
+        if old is None or old.get("attempt_id")==attempt_before:
+            if returncode==0:raise ValueError("GPU child produced no lease attempt")
+            return
+        if old.get("pid")!=pid or old.get("boot_id")!=self.boot_id:
+            raise ValueError("child lease identity mismatch")
+        self.row=dict(old,exit_returncode=returncode,exit_observed_ns=time.time_ns(),
+            kernel_observation=journal,physical_retirement_certified=False)
+        clean=(type(returncode) is int and returncode==0 and old["status"]=="workload_returned"
+            and journal.get("complete") is True and not journal.get("fault_lines"))
+        self.row["status"]="complete" if clean else "blocked"
+        self.persist()
+        if not clean:raise ValueError("GPU child exit not admitted; device blocked")
+
+FAULT_PATTERN=re.compile(r"amdgpu.*(?:timeout|timed out|GPU reset|GPU fault|page fault|VM fault|VRAM.*lost|failed to (?:evict|preempt|quiesce))|\bkfd\b.*(?:timeout|timed out|failed|hang)|QCM.*(?:timeout|timed out)",re.I)
+
+def kernel_cursor():
+    q=subprocess.run(["journalctl","-k","-b","-n","1","-o","json","--no-pager"],
+        capture_output=True,text=True,timeout=5,check=True)
+    return json.loads(q.stdout.strip().splitlines()[-1])["__CURSOR"]
+
+def kernel_since(cursor):
+    q=subprocess.run(["journalctl","-k","-b","--after-cursor",cursor,"-o","json","--no-pager"],
+        capture_output=True,text=True,timeout=5,check=True)
+    rows=[json.loads(line) for line in q.stdout.splitlines() if line.strip()]
+    faults=[r for r in rows if FAULT_PATTERN.search(str(r.get("MESSAGE","")))]
+    return dict(complete=True,cursor=cursor,rows=len(rows),fault_lines=faults,
+        scope="same-boot journal observation; not physical retirement or complete hardware detection")
+
+def begin_supervision():
+    lease=local_lease()
+    with lease.lock():
+        old=lease.read()
+        # Require journal access before launching a GPU child.
+        cursor=kernel_cursor()
+        return (None if old is None else old["attempt_id"],cursor)
+
+def end_supervision(pid,returncode,token):
+    lease=local_lease()
+    try:journal=kernel_since(token[1])
+    except Exception as exc:journal=dict(complete=False,error=type(exc).__name__)
+    with lease.lock(check=False):
+        lease.observe_exit(pid,returncode,token[0],journal)
+
+def supervised_run(cmd,*,cwd,timeout):
+    token=begin_supervision()
+    p=subprocess.Popen(cmd,cwd=cwd)
+    try:
+        rc=p.wait(timeout=timeout)
+    finally:
+        if p.poll() is None:p.kill();p.wait()
+        end_supervision(p.pid,p.returncode,token)
+    if rc:raise subprocess.CalledProcessError(rc,cmd)
+
 def local_lease():
     d=identity();return Lease(root_for(d),d,boot())
 
