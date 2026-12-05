@@ -163,9 +163,8 @@ def original_c2_view(m):
         for c,mode in zip(cores,modes):c.route_geometry="c2_c3_residual";c._fixed_executor=mode
 
 @torch.no_grad()
-def native_probe(m,probe):
-    require(next(m.parameters()).device.type=="cuda" and not m.training
-        and all(not bool(b.moe.c3_residual_weight.count_nonzero()) for b in m.blocks),
+def native_probe(m,probe,*,zero_verified_on_cpu=False):
+    require(next(m.parameters()).device.type=="cuda" and not m.training and zero_verified_on_cpu is True,
         "native probe requires actual zero-residual initial model")
     x=probe.to(next(m.parameters()).device)
     modes=[getattr(b.moe,"_fixed_executor","source") for b in m.blocks]
