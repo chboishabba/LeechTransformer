@@ -49,13 +49,22 @@ def entries(m):
         for table in (mod._parameters,mod._buffers)
         for key,t in table.items() if t is not None]
 
+def dense_storage(t):
+    # QR basis is column-major; permit a dense permutation of axes,
+    # but refuse overlap, holes, offsets and partial backing.
+    stride=1
+    for step,size in sorted((s,n) for n,s in zip(t.shape,t.stride()) if n>1):
+        if step!=stride:return False
+        stride*=size
+    return t.numel()==0 or stride==t.numel()
+
 def copy_plan(m):
     rows=entries(m);storages={}
     for _,_,_,t in rows:
-        require(t.device.type=="cpu" and t.layout==torch.strided and t.is_contiguous()
+        require(t.device.type=="cpu" and t.layout==torch.strided and dense_storage(t)
             and t.storage_offset()==0 and t.untyped_storage().nbytes()==t.numel()*t.element_size()
             and not t.is_conj() and not t.is_neg() and (not isinstance(t,torch.nn.Parameter) or t.grad is None),
-            "startup copy requires complete ordinary contiguous CPU storage")
+            "startup copy requires complete ordinary dense CPU storage")
         if t.numel():
             k=t.untyped_storage().data_ptr()
             # Exact identical full-storage aliases can be shared. No
@@ -78,7 +87,9 @@ def upload_complete(m,device,*,before=lambda:None,after=lambda:None):
                 if id(t) not in objects:
                     k=t.untyped_storage().data_ptr() if t.numel() else ("empty",id(t))
                     if k not in copies:
-                        copies[k]=t.detach().to(device=device,copy=True,non_blocking=False)
+                        flat=t.detach().as_strided((t.numel(),),(1,),0)
+                        dest=flat.to(device=device,copy=True,non_blocking=False)
+                        copies[k]=dest.as_strided(t.shape,t.stride(),0)
                     dst=copies[k]
                     require(dst.shape==t.shape and dst.stride()==t.stride() and dst.dtype==t.dtype,
                         "complete copy layout changed")
