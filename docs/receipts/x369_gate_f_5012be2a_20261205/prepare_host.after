@@ -1,0 +1,13 @@
+2026-12-05T10:15:21,241490404+10:00
+               total        used        free      shared  buff/cache   available
+Mem:            31Gi        22Gi       6.3Gi       149Mi       2.3Gi       8.6Gi
+Swap:           31Gi       9.0Gi        22Gi
+NAME       TYPE       SIZE USED PRIO
+/dev/zram0 partition 31.3G   9G  100
+NAME       ALGORITHM DISKSIZE DATA COMPR TOTAL STREAMS MOUNTPOINT
+/dev/zram0 zstd         31.3G 8.8G  2.8G  2.9G         [SWAP]
+some avg10=5.84 avg60=2.92 avg300=0.93 total=3502479353
+full avg10=4.92 avg60=2.62 avg300=0.83 total=3047217528
+Filesystem                          Size  Used Avail Use% Mounted on
+zpcachyos/ROOT/cos/root             177G  170G  7.4G  96% /
+192.168.4.100:/mnt/comet/comet-net  182G  146G   36G  81% /mnt/truenas/comet-net
