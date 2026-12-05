@@ -549,7 +549,10 @@ def advance(a):
                     "--fibre-tolerance",str(plan["fibre_tolerance"]),"--generation-receipt",str(out.resolve()))
                 except (subprocess.TimeoutExpired,subprocess.CalledProcessError):
                     missing.append(dict(arm=arm,step=step,prompt_index=i,policy=decode,max_tokens=budget))
-                    print(json.dumps(dict(status="generation_unpaid",**missing[-1])),flush=True);continue
+                    print(json.dumps(dict(status="generation_unpaid",**missing[-1])),flush=True)
+                    import os
+                    if os.environ.get("X369_STOP_ON_CHILD_FAILURE")=="1":raise
+                    continue
             q=strict_json(out.read_bytes());g=q["generation_policy"]
             require(q["step"]==step and q["model_sha256"]==expected and q["registration_sha256"]==sha(mp)
                 and g["prompt"]==prompt and g["decode"]==decode and g["max_tokens"]==budget,"generation identity")
