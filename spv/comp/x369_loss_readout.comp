@@ -1,0 +1,43 @@
+#version 450
+// Actual per-token CE and 24D resonance; no vocabulary readback needed.
+layout(local_size_x=64) in;
+layout(std430,binding=0) readonly buffer Z { float z[]; };
+layout(std430,binding=1) readonly buffer H { float h[]; };
+layout(std430,binding=2) readonly buffer Targets { uint target[]; };
+layout(std430,binding=3) readonly buffer Basis { float basis[]; };
+layout(std430,binding=4) writeonly buffer Stats { float stats[]; };
+layout(push_constant) uniform Params { uint N;uint V;uint D;float lambda_geo; } p;
+shared float reduction[64];
+void main(){
+    uint r=gl_WorkGroupID.x,l=gl_LocalInvocationID.x;
+    if(r>=p.N)return;
+    float mx=-3.402823466e38;
+    for(uint i=l;i<p.V;i+=64u)mx=max(mx,z[r*p.V+i]);
+    reduction[l]=mx;barrier();
+    for(uint k=32u;k>0u;k/=2u){if(l<k)reduction[l]=max(reduction[l],reduction[l+k]);barrier();}
+    mx=reduction[0];barrier();
+    float s=0.0;
+    for(uint i=l;i<p.V;i+=64u)s+=exp(z[r*p.V+i]-mx);
+    reduction[l]=s;barrier();
+    for(uint k=32u;k>0u;k/=2u){if(l<k)reduction[l]+=reduction[l+k];barrier();}
+    if(l==0u){
+        float ce=log(reduction[0])+mx-z[r*p.V+target[r]];
+        float geo=0.0;
+        if(p.lambda_geo>0.0){
+            for(uint b=0;b<p.D/24u;b++){
+                float norm=0.0;
+                for(uint j=0;j<24u;j++){float v=h[r*p.D+b*24u+j];norm+=v*v;}
+                norm=max(sqrt(norm),1e-12);
+                float best=-3.402823466e38;
+                for(uint i=0;i<24u;i++){
+                    float dotv=0.0;
+                    for(uint j=0;j<24u;j++)dotv+=(h[r*p.D+b*24u+j]/norm)*basis[i*24u+j];
+                    best=max(best,dotv);
+                }
+                geo+=best;
+            }
+            geo=1.0-geo/float(p.D/24u);
+        }
+        stats[2*r]=ce;stats[2*r+1]=ce+p.lambda_geo*geo;
+    }
+}

@@ -1,0 +1,32 @@
+#version 450
+// One cooperative query/head per workgroup. Full original causal KV math.
+layout(local_size_x=64) in;
+layout(std430,binding=0) readonly buffer QKV { float qkv[]; };
+layout(std430,binding=1) writeonly buffer Output { float outv[]; };
+layout(push_constant) uniform Params { uint B;uint T;uint D;uint H; } p;
+shared float scores[512];
+shared float reduction[64];
+void main(){
+    uint g=gl_WorkGroupID.x,l=gl_LocalInvocationID.x;
+    uint head=g%p.H,t=(g/p.H)%p.T,b=g/(p.H*p.T);
+    if(b>=p.B)return;
+    uint d=p.D/p.H,base=(b*p.T+t)*3*p.D+head*d;
+    float maxv=-3.402823466e38;
+    for(uint s=l;s<=t;s+=64u){
+        float z=0.0;uint key=(b*p.T+s)*3*p.D+p.D+head*d;
+        for(uint k=0;k<d;k++)z+=qkv[base+k]*qkv[key+k];
+        z*=inversesqrt(float(d));scores[s]=z;maxv=max(maxv,z);
+    }
+    reduction[l]=maxv;barrier();
+    for(uint k=32u;k>0u;k/=2u){if(l<k)reduction[l]=max(reduction[l],reduction[l+k]);barrier();}
+    maxv=reduction[0];barrier();
+    float sumv=0.0;
+    for(uint s=l;s<=t;s+=64u){float z=exp(scores[s]-maxv);scores[s]=z;sumv+=z;}
+    reduction[l]=sumv;barrier();
+    for(uint k=32u;k>0u;k/=2u){if(l<k)reduction[l]+=reduction[l+k];barrier();}
+    for(uint k=l;k<d;k+=64u){
+        float z=0.0;
+        for(uint s=0;s<=t;s++)z+=(scores[s]/reduction[0])*qkv[(b*p.T+s)*3*p.D+2*p.D+head*d+k];
+        outv[(b*p.T+t)*p.D+head*d+k]=z;
+    }
+}

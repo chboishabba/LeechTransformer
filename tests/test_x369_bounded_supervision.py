@@ -1,0 +1,186 @@
+"""CPU-only regression sources; no GPU or physical recovery qualification."""
+import subprocess,tempfile,unittest,json
+from pathlib import Path
+from unittest.mock import Mock,patch
+from scripts.x369_device_lease import Lease,terminate_bounded,begin_supervision,kernel_cursor,kernel_since,require_cleanup
+from scripts.x369_runtime_metrics import ChildMonitor
+
+class BoundedSupervision(unittest.TestCase):
+    def test_existing_cold_boot_eligibility_is_read_only(self):
+        from scripts.x369_device_lease import COLD_BOOT_CHECKER_HEAD,COLD_BOOT_CHECKER_BLOB,sha
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            journal=lease.root/"kernel.jsonl";journal.write_text("observed")
+            receipt=lease.root/"receipt.json"
+            receipt.write_text(json.dumps(dict(schema="gfx803.cold-boot-operational.v1",
+                device="device",boot_id="boot",operator_cold_power_cycle_confirmed=True,
+                operational_candidate=True,physical_retirement_certified=False,
+                recovery_admitted=False,journal_sha256=sha(journal))))
+            with lease.lock():
+                lease.arm();pid=lease.row["pid"];lease.finish()
+            with lease.lock(check=False):
+                lease.observe_exit(pid,0,None,dict(complete=True,fault_lines=[],end_cursor="old"))
+                lease.row.update(requires_passive_observer=True,cold_boot_receipt=dict(
+                    checker_head=COLD_BOOT_CHECKER_HEAD,checker_blob=COLD_BOOT_CHECKER_BLOB,
+                    path=str(receipt),sha256=sha(receipt)))
+                lease.persist()
+                before=lease.state.read_bytes()
+                self.assertEqual(lease.check_current_cold_boot()["status"],"complete")
+                self.assertEqual(lease.state.read_bytes(),before)
+                journal.write_text("changed")
+                with self.assertRaises(ValueError):lease.check_current_cold_boot()
+                journal.write_text("observed")
+                lease.row["status"]="blocked";lease.persist()
+                with self.assertRaises(ValueError):lease.check_current_cold_boot()
+
+    def test_headless_admission_refuses_display_manager_and_graphical_session(self):
+        from scripts.x369_headless_admission import snapshot
+        with patch("scripts.x369_headless_admission.query",return_value="active"):
+            with self.assertRaisesRegex(ValueError,"display-manager"):snapshot("device")
+        with patch("scripts.x369_headless_admission.query",side_effect=["inactive","1 user","wayland"]):
+            with self.assertRaisesRegex(ValueError,"graphical session"):snapshot("device")
+
+    def test_headless_admission_refuses_visible_clients(self):
+        from scripts.x369_headless_admission import snapshot,admit
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);proc=root/"proc";proc.mkdir()
+            drm=root/"sys/bus/pci/devices/device/drm";drm.mkdir(parents=True)
+            (drm/"card1").mkdir()
+            dev=root/"dev";(dev/"dri").mkdir(parents=True)
+            (dev/"dri/card1").symlink_to("/dev/null")
+            (dev/"kfd").symlink_to("/dev/zero")
+            with patch("scripts.x369_headless_admission.query",side_effect=["inactive",""]):
+                clean=snapshot("device",proc,root/"sys",dev)
+            self.assertEqual(clean["visible_gpu_clients"],[])
+            pid=proc/"123";pid.mkdir();(pid/"comm").write_text("plasmashell")
+            (pid/"fd").mkdir();(pid/"fd/5").symlink_to("/dev/null")
+            with patch("scripts.x369_headless_admission.query",side_effect=["inactive",""]):
+                busy=snapshot("device",proc,root/"sys",dev)
+            self.assertEqual(busy["desktop"][0]["comm"],"plasmashell")
+            self.assertEqual(busy["visible_gpu_clients"][0]["pid"],123)
+            with patch("scripts.x369_headless_admission.snapshot",return_value=busy):
+                with self.assertRaisesRegex(ValueError,"GPU still shared"):admit("device")
+
+    def test_headless_supervisor_refuses_before_spawn(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            with patch.dict("os.environ",{"X369_REQUIRE_HEADLESS":"1"}), \
+                 patch("scripts.x369_device_lease.local_lease",return_value=lease), \
+                 patch("scripts.x369_device_lease.kernel_cursor",return_value="cursor"), \
+                 patch("scripts.x369_device_lease.GATE_OBSERVER",Mock()), \
+                 patch("scripts.x369_headless_admission.admit",side_effect=ValueError("GPU still shared")):
+                with self.assertRaisesRegex(ValueError,"GPU still shared"):begin_supervision()
+            self.assertIsNone(lease.read())
+
+    def test_unreaped_child_keeps_independent_latch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            p=Mock(pid=123)
+            p.poll.return_value=None
+            p.wait.side_effect=subprocess.TimeoutExpired("child",2)
+            with patch("scripts.x369_device_lease.local_lease",return_value=lease):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    terminate_bounded(p,(None,"cursor"))
+            p.wait.assert_called_once_with(timeout=2.0)
+            p.kill.assert_called_once()
+            self.assertEqual(len(list(lease.root.glob("supervisor-fault-*.json"))),1)
+            with self.assertRaisesRegex(ValueError,"supervisor fault"):
+                lease.check()
+    def test_inter_child_reset_blocks_before_launch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            with lease.lock():
+                lease.arm();pid=lease.row["pid"];lease.finish()
+            with lease.lock(check=False):
+                lease.observe_exit(pid,0,None,dict(complete=True,fault_lines=[],end_cursor="old"))
+            with patch("scripts.x369_device_lease.local_lease",return_value=lease), \
+                 patch("scripts.x369_device_lease.kernel_since",return_value=dict(complete=True,fault_lines=["GPU reset"],end_cursor="new")):
+                with self.assertRaisesRegex(ValueError,"inter-child journal"):
+                    begin_supervision()
+            self.assertEqual(lease.read()["status"],"blocked")
+    def test_cursor_loss_refuses(self):
+        q=Mock(stdout='{"__CURSOR":"different","MESSAGE":"unrelated"}\n')
+        with patch("scripts.x369_device_lease.subprocess.run",return_value=q):
+            with self.assertRaisesRegex(ValueError,"cursor not reopened"):
+                kernel_since("old")
+    def test_kernel_journal_reads_have_bounded_cold_cache_allowance(self):
+        q=Mock(stdout='{"__CURSOR":"old","MESSAGE":"initialization"}\n')
+        with patch("scripts.x369_device_lease.subprocess.run",return_value=q) as run:
+            self.assertEqual(kernel_cursor(),"old")
+            self.assertEqual(kernel_since("old")["end_cursor"],"old")
+            self.assertEqual(run.call_count,2)
+            for call in run.call_args_list:
+                self.assertEqual(call.kwargs["timeout"],20)
+                self.assertTrue(call.kwargs["check"])
+    def test_kernel_journal_timeout_is_not_admission(self):
+        with patch("scripts.x369_device_lease.subprocess.run",
+                   side_effect=subprocess.TimeoutExpired("journalctl",20)):
+            with self.assertRaises(subprocess.TimeoutExpired):kernel_cursor()
+            with self.assertRaises(subprocess.TimeoutExpired):kernel_since("old")
+    def test_parent_reservation_excludes_other_supervisors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            with patch("scripts.x369_device_lease.local_lease",return_value=lease), \
+                 patch("scripts.x369_device_lease.kernel_cursor",return_value="cursor"):
+                with begin_supervision():
+                    # The child can obtain its separate lock.
+                    with lease.lock():pass
+                    with self.assertRaises(BlockingIOError):
+                        begin_supervision()
+                with begin_supervision():pass
+    def test_cleanup_preserves_timeout(self):
+        primary=subprocess.TimeoutExpired("child",90)
+        require_cleanup([ValueError("device blocked")],primary)
+        with self.assertRaisesRegex(ValueError,"device blocked"):
+            require_cleanup([ValueError("device blocked")])
+    def test_deadline_exit_race_still_latches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            p=Mock(pid=123);p.poll.return_value=0
+            with patch("scripts.x369_device_lease.local_lease",return_value=lease):
+                terminate_bounded(p,(None,"cursor"),deadline_exceeded=True)
+            p.kill.assert_not_called()
+            with self.assertRaisesRegex(ValueError,"supervisor fault"):lease.check()
+    def test_already_exited_child_is_not_signalled(self):
+        p=Mock();p.poll.return_value=0
+        terminate_bounded(p,(None,"cursor"))
+        p.kill.assert_not_called();p.wait.assert_not_called()
+    def test_monitor_join_is_bounded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            monitor=ChildMonitor(123,sysroot=Path(tmp),procroot=Path(tmp))
+            monitor.thread=Mock();monitor.thread.is_alive.return_value=True
+            q=monitor.finish()
+            monitor.thread.join.assert_called_once_with(timeout=1.0)
+            self.assertFalse(q["observation_complete"])
+            self.assertTrue(q["monitor_join_timeout"])
+
+    def test_cold_start_refuses_same_boot_without_running_checker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            evidence=Path(tmp)/"incident.json";evidence.write_text("{}")
+            with lease.lock(check=False):
+                lease.adopt_fault(evidence,"boot")
+                with patch("scripts.x369_device_lease.subprocess.run") as run:
+                    with self.assertRaisesRegex(ValueError,"cold start"):
+                        lease.admit_cold_boot(Path(tmp),evidence,"boot")
+                    run.assert_not_called()
+            self.assertEqual(lease.read()["status"],"blocked")
+
+    def test_operational_admission_requires_observer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            with lease.lock():
+                lease.arm();pid=lease.row["pid"];lease.finish()
+            with lease.lock(check=False):
+                lease.observe_exit(pid,0,None,dict(complete=True,fault_lines=[],end_cursor="old"))
+                lease.row.update(requires_passive_observer=True);lease.persist()
+            with patch("scripts.x369_device_lease.local_lease",return_value=lease):
+                with self.assertRaisesRegex(ValueError,"passive observer"):
+                    begin_supervision()
+                monitor=Mock()
+                with patch("scripts.x369_device_lease.GATE_OBSERVER",monitor), \
+                     patch("scripts.x369_device_lease.kernel_since",return_value=dict(complete=True,fault_lines=[],end_cursor="new")):
+                    with begin_supervision():pass
+                monitor.admit.assert_called_once_with(90)
+
+if __name__=="__main__":unittest.main()

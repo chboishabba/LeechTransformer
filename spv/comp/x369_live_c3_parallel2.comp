@@ -1,0 +1,154 @@
+#version 450
+// Two cooperative 64-lane port groups in one workgroup per sequence.
+// No subgroup-size assumption; all barriers are workgroup-uniform.
+// Original selected experts have disjoint histories. The output is
+// reduced in original expert-ID order after the independent transports.
+layout(local_size_x=128) in;
+layout(std430,binding=0) readonly buffer X { float x[]; };
+layout(std430,binding=1) readonly buffer P { float weights[]; };
+layout(std430,binding=2) coherent buffer H { float h[]; };
+layout(std430,binding=3) coherent buffer Y { float y[]; };
+layout(std430,binding=4) writeonly buffer Obs { uint obs[]; };
+layout(std430,binding=5) readonly buffer Pullback { float input_affine[]; };
+layout(std430,binding=6) readonly buffer RouterPullback { float router_input[]; };
+layout(std430,binding=7) writeonly buffer Retained { float retained[]; };
+layout(push_constant) uniform Params {
+    uint B;uint T;uint D;uint E;uint K;uint W;uint R;float cap;
+    uint start;uint count;uint capture;
+} p;
+shared float score[16];
+shared uint selected[2];
+shared float mixture[2];
+shared float orient[2];
+shared float hidden[2][1536];
+shared float yc[2][384];
+shared float hc[2][384];
+shared float low[2][384];
+shared float sumsq[128];
+shared float gap;
+shared uint fault;
+bool bad(float v){return isnan(v)||isinf(v);}
+float erf_approx(float x0){
+    float a=abs(x0),t=1.0/(1.0+0.3275911*a);
+    float z=1.0-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*exp(-a*a);
+    return sign(x0)*z;
+}
+float gelu(float v){return 0.5*v*(1.0+erf_approx(v*0.7071067811865475));}
+void sync_state(){memoryBarrierBuffer();barrier();}
+void main(){
+    uint b=gl_WorkGroupID.x,l=gl_LocalInvocationID.x,slot=l/64u,lane=l%64u;
+    if(b>=p.B)return;
+    uint rb=2*p.D,eb=rb+1,cb=eb+p.E,ob=cb+2*p.D;
+    uint bank=p.W*2*p.D+p.W+p.D*p.W+p.D+
+        (p.R==0u?p.D*3*p.D+p.D:p.R*3*p.D+p.D*p.R+p.D);
+    for(uint t=p.start;t<p.start+p.count;t++){
+        uint r=b*p.T+t,xi=r*p.D,rp=r*(p.D+2u),oi=r*(3*p.K+2u),ri=r*(p.E+p.K)*p.D;
+        if(p.capture!=0u)
+            for(uint j=l;j<p.E*p.D;j+=128u)retained[ri+j]=h[b*p.E*p.D+j];
+        if(l==0u)fault=0u;barrier();
+        if(l<p.E){
+            uint hi=(b*p.E+l)*p.D;
+            float base=router_input[rp+p.D]+weights[eb+l];
+            for(uint j=0u;j<p.D;j++){
+                base+=weights[p.D+j]*abs(h[hi+j]);
+                base+=router_input[rp+j]*h[hi+j];
+            }
+            score[l]=base;if(bad(base))atomicOr(fault,1u);
+        }
+        barrier();
+        if(l==0u){
+            uint a=0u;for(uint e=1u;e<p.E;e++)if(score[e]>score[a])a=e;
+            uint q=a==0u?1u:0u;
+            for(uint e=0u;e<p.E;e++)if(e!=a&&score[e]>score[q])q=e;
+            selected[0]=a;selected[1]=q;
+            float w=exp(score[q]-score[a]);
+            mixture[0]=1.0/(1.0+w);mixture[1]=w/(1.0+w);
+            gap=score[a]-score[q];
+            if(p.E>2u){
+                float third=-3.402823466e38;
+                for(uint e=0u;e<p.E;e++)if(e!=a&&e!=q)third=max(third,score[e]);
+                gap=min(gap,score[q]-third);
+            }
+            if(!(gap>0.0)||bad(gap))fault|=2u;
+        }
+        barrier();
+        uint e=selected[slot],hi=(b*p.E+e)*p.D;
+        uint a0=6*p.D+1+p.E+e*bank,b0=a0+p.W*2*p.D;
+        uint a1=b0+p.W,b1=a1+p.D*p.W,tr=b1+p.D,rows=p.R==0u?p.D:p.R;
+        uint pull=(r*p.E+e)*(p.W+rows);
+        if(lane==0u){
+            float z=router_input[rp+p.D+1u],fallback=0.0;
+            for(uint j=0u;j<p.D;j++)if(fallback==0.0&&x[xi+j]!=0.0)fallback=sign(x[xi+j]);
+            for(uint j=0u;j<p.D;j++){
+                z+=weights[ob+p.D+j]*h[hi+j];
+                if(fallback==0.0&&h[hi+j]!=0.0)fallback=sign(h[hi+j]);
+            }
+            orient[slot]=z==0.0?fallback:sign(z);
+            if(bad(z))atomicOr(fault,4u);
+            obs[oi+slot]=e;obs[oi+p.K+slot]=floatBitsToUint(orient[slot]);
+            obs[oi+2*p.K+slot]=floatBitsToUint(mixture[slot]);
+        }
+        barrier();
+        for(uint j=lane;j<p.W;j+=64u){
+            float v=0.0;
+            for(uint i=0u;i<p.D;i++)v+=weights[a0+(p.D+i)*p.W+j]*h[hi+i];
+            hidden[slot][j]=gelu(orient[slot]*(v+input_affine[pull+j])+weights[b0+j]);
+            if(bad(hidden[slot][j]))atomicOr(fault,8u);
+        }
+        barrier();
+        for(uint j=lane;j<p.D;j+=64u){
+            float v=0.0;
+            for(uint i=0u;i<p.W;i++)v+=weights[a1+i*p.D+j]*hidden[slot][i];
+            yc[slot][j]=v+weights[b1+j];
+            if(bad(yc[slot][j]))atomicOr(fault,8u);
+            if(p.capture!=0u)retained[ri+(p.E+slot)*p.D+j]=orient[slot]*yc[slot][j];
+        }
+        barrier();
+        for(uint j=lane;j<rows;j+=64u){
+            float v=0.0;
+            for(uint i=0u;i<p.D;i++){
+                v+=weights[tr+i*rows+j]*(orient[slot]*h[hi+i]);
+                v+=weights[tr+(2*p.D+i)*rows+j]*yc[slot][i];
+            }
+            v+=orient[slot]*input_affine[pull+p.W+j];
+            if(p.R==0u)hc[slot][j]=orient[slot]*(v+weights[tr+p.D*3*p.D+j]);
+            else low[slot][j]=v;
+        }
+        barrier();
+        if(p.R!=0u){
+            uint a2=tr+p.R*3*p.D;
+            for(uint j=lane;j<p.D;j+=64u){
+                float v=0.0;
+                for(uint i=0u;i<p.R;i++)v+=weights[a2+i*p.D+j]*low[slot][i];
+                hc[slot][j]=orient[slot]*(v+weights[a2+p.D*p.R+j]);
+            }
+        }
+        barrier();
+        float s=0.0;
+        for(uint j=lane;j<p.D;j+=64u){
+            s+=hc[slot][j]*hc[slot][j];
+            if(bad(hc[slot][j]))atomicOr(fault,8u);
+        }
+        sumsq[l]=s;barrier();
+        for(uint stride=32u;stride>0u;stride/=2u){
+            if(lane<stride)sumsq[l]+=sumsq[l+stride];
+            barrier();
+        }
+        float scale=p.cap>0.0?min(1.0,p.cap/max(sqrt(sumsq[slot*64u]),1e-30)):1.0;
+        if(bad(sumsq[slot*64u]))atomicOr(fault,8u);
+        for(uint j=lane;j<p.D;j+=64u)h[hi+j]=hc[slot][j]*scale;
+        // Both port values are ready. Preserve the original accumulation
+        // order; never let two invocations race on a shared output row.
+        uint first=selected[0]<selected[1]?0u:1u,second=1u-first;
+        for(uint j=l;j<p.D;j+=128u){
+            float v=0.0;
+            v+=orient[first]*yc[first][j]*mixture[first];
+            v+=orient[second]*yc[second][j]*mixture[second];
+            if(bad(v))atomicOr(fault,8u);
+            y[xi+j]=v;
+        }
+        sync_state();
+        if(l==0u){obs[oi+3*p.K]=floatBitsToUint(gap);obs[oi+3*p.K+1]=fault;}
+        sync_state();
+    }
+}

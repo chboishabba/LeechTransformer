@@ -1,0 +1,93 @@
+[
+  {
+    "family": "arena",
+    "split": "train",
+    "grid": [
+      "#####",
+      "#S.G#",
+      "#...#",
+      "#...#",
+      "#####"
+    ],
+    "heading": 1
+  },
+  {
+    "family": "corridor",
+    "split": "train",
+    "grid": [
+      "#######",
+      "#G.S..#",
+      "#######"
+    ],
+    "heading": 1
+  },
+  {
+    "family": "corridor",
+    "split": "train",
+    "grid": [
+      "#######",
+      "#..S.G#",
+      "#######"
+    ],
+    "heading": 1
+  },
+  {
+    "family": "obstacle",
+    "split": "train",
+    "grid": [
+      "#######",
+      "#S.#.G#",
+      "#.....#",
+      "#######"
+    ],
+    "heading": 1
+  },
+  {
+    "family": "branch",
+    "split": "train",
+    "grid": [
+      "#######",
+      "###G###",
+      "#S....#",
+      "###.###",
+      "#######"
+    ],
+    "heading": 1
+  },
+  {
+    "family": "corner",
+    "split": "dev",
+    "grid": [
+      "#####",
+      "#S..#",
+      "###G#",
+      "#####"
+    ],
+    "heading": 1
+  },
+  {
+    "family": "loop",
+    "split": "heldout",
+    "grid": [
+      "#####",
+      "#S..#",
+      "#.#G#",
+      "#...#",
+      "#####"
+    ],
+    "heading": 1
+  },
+  {
+    "family": "branch-loop",
+    "split": "heldout",
+    "grid": [
+      "#######",
+      "#S....#",
+      "#.###.#",
+      "#...#G#",
+      "###...#",
+      "#######"
+    ],
+    "heading": 1
+  }
+]

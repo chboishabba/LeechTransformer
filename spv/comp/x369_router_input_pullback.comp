@@ -1,0 +1,35 @@
+#version 450
+// Original directed C3 correlation is linear in the live history for
+// fixed token x. Produce its covector, input-only score and orientation.
+layout(local_size_x=64) in;
+layout(std430,binding=0) readonly buffer X { float x[]; };
+layout(std430,binding=1) readonly buffer P { float w[]; };
+layout(std430,binding=2) writeonly buffer Q { float q[]; };
+layout(push_constant) uniform Params {uint N;uint D;uint E;} p;
+shared float scores[64];shared float orientations[64];
+void main(){
+    uint r=gl_WorkGroupID.x,l=gl_LocalInvocationID.x;
+    if(r>=p.N)return;
+    uint rb=2u*p.D,eb=rb+1u,cb=eb+p.E,ob=cb+2u*p.D;
+    uint base=r*(p.D+2u);
+    float s=0.0,o=0.0;
+    for(uint j=3u*l;j<p.D;j+=192u){
+        float a=x[r*p.D+j+1u],b=x[r*p.D+j+2u],c=x[r*p.D+j];
+        float dc=(a+b+c)*0.5773502691896258;
+        float re=(2.0*a-b-c)*0.4082482904638631;
+        float im=(b-c)*0.7071067811865475;
+        s+=w[j]*abs(c)+w[j+1u]*abs(a)+w[j+2u]*abs(b);
+        s+=w[cb+j]*abs(dc)+w[cb+j+1u]*(re*re+im*im)+w[cb+j+2u]*abs(a*b*c);
+        o+=w[ob+j]*c+w[ob+j+1u]*a+w[ob+j+2u]*b;
+        float u=w[cb+p.D+j],v=w[cb+p.D+j+1u],z=w[cb+p.D+j+2u];
+        q[base+j]=u*a+v*c+z*b;
+        q[base+j+1u]=u*b+v*a+z*c;
+        q[base+j+2u]=u*c+v*b+z*a;
+    }
+    scores[l]=s;orientations[l]=o;barrier();
+    for(uint k=32u;k>0u;k/=2u){
+        if(l<k){scores[l]+=scores[l+k];orientations[l]+=orientations[l+k];}
+        barrier();
+    }
+    if(l==0u){q[base+p.D]=scores[0]+w[rb];q[base+p.D+1u]=orientations[0];}
+}

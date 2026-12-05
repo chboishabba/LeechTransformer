@@ -1,0 +1,72 @@
+import unittest
+import torch
+from models.model import LeechConfig,LeechGPT
+from scripts.x369_adaptive_forward import adaptive_step,adaptive_parameter,signed_basis
+from scripts.x369_geometric_learning import task,forward
+
+class AdaptiveForward(unittest.TestCase):
+    def test_signed_plane_and_native_complement(self):
+        p=torch.zeros(1,4,dtype=torch.float64)
+        D=torch.tensor([[0.,1.,-1.,0.],[0.,-1.,1.,0.]],dtype=p.dtype)
+        b,k=signed_basis(p,D,0)
+        self.assertEqual(k,["native","signed_relative"])
+        U=torch.stack([v.flatten() for v in b])
+        torch.testing.assert_close(U@U.T,torch.eye(2,dtype=p.dtype))
+        self.assertLess(float(b[1][0,2]),0.)
+
+    def test_actual_replay_and_family_cycle(self):
+        cfg=LeechConfig(vocab_size=16,d_model=384,n_layers=2,n_heads=8,block_size=8,
+            dropout=0.,lambda_geo=.01,moe_experts=2,moe_top_k=2,moe_expert_width=12,
+            moe_even_width=12,moe_guarded_ffn=True,moe_deployed_parity=True,
+            moe_route_geometry="c2_c3_residual",moe_hyperfabric_residual="pair")
+        m=LeechGPT(cfg).eval()
+        arms=[n for n,p in m.named_parameters() if p.requires_grad and p.numel()]
+        self.assertEqual([adaptive_parameter(m,k)[0] for k in range(len(arms))],arms)
+        self.assertTrue(all(adaptive_parameter(m,k+len(arms))[2]==1 for k in range(len(arms))))
+        for objective,layer in (("ar",0),("block",None)):
+            pr=task(torch.tensor([[1,2,3,4]]),objective,2,41,2)
+            old={n:v.clone() for n,v in m.state_dict().items()}
+            if layer is not None:
+                from scripts.x369_adaptive_forward import capture_baseline
+                from scripts.x369_geometric_learning import prefix_state,suffix
+                base,h,D=capture_baseline(m,pr,layer,m.blocks[layer].moe)
+                self.assertTrue(torch.equal(h,prefix_state(m,pr,layer)))
+                actual=suffix(m,pr,layer,h)
+                self.assertEqual(base[2],actual[2])
+                self.assertTrue(all(torch.equal(a,b) for a,b in zip(base[:2],actual[:2])))
+                self.assertGreater(D.shape[0],0)
+            q=adaptive_step(m,pr,0,.001,layer,coupled=layer is not None)
+            self.assertEqual(q["baseline_source_calls"],1)
+            self.assertEqual(q["baseline_prefix_recomputations"],0)
+            self.assertEqual(q["baseline_suffix_recomputations"],0)
+            self.assertLessEqual(q["objective_after"],q["objective_before"])
+            self.assertEqual(q["objective_after"],float(forward(m,pr)[0]))
+            self.assertEqual(q["backward_calls"],0)
+            if layer is None:self.assertLessEqual(len(q["trials"]),8)
+            else:
+                d=q["subspace_dimension"]
+                self.assertLessEqual(len(q["trials"]),2*d+4+2*d*(d-1)+2)
+                if d>1:self.assertEqual(q["coupled_secant"]["mixed_pairs"],d*(d-1)//2)
+            for n,v in m.state_dict().items():
+                if n!=q["parameter"] or not q["accepted"]:self.assertTrue(torch.equal(old[n],v),n)
+
+
+    def test_absolute_family_and_layer_slots_disjoint(self):
+        from scripts.x369_adaptive_forward import adaptive_family_visit
+        from scripts.x369_adaptive_forward import adaptive_layer_at
+        for L in range(1,65):
+            p=8
+            for k in range(3*L):
+                self.assertIsNone(adaptive_family_visit(3+k*p,L))
+                self.assertEqual(adaptive_family_visit(7+k*p,L),k)
+                self.assertIsNone(adaptive_layer_at(7+k*p,L))
+                self.assertEqual(adaptive_layer_at(3+k*p,L),L-1-k%L)
+
+
+    def test_unified_objectives_do_not_skip_family_indices(self):
+        from scripts.x369_adaptive_forward import unified_family_slot
+        for paired in (False,True):
+            for stream in (False,True):
+                modes=["ordinary"]+(["paired"] if paired else [])+(["stream"] if stream else [])
+                for visit in range(64):
+                    self.assertEqual(unified_family_slot(visit,paired,stream),(modes[visit%len(modes)],visit//len(modes)))

@@ -1,0 +1,98 @@
+{
+  "core_head": "6a47eb1bcc435c32c80fe679d87c6b0b33d3def5",
+  "gpu_executed": false,
+  "passed": true,
+  "schema": "x369.shader-admission.v1",
+  "shaders": [
+    {
+      "path": "spv/comp/x369_affine_tiled.comp",
+      "sha256": "18878e6288d85ee1d5d53e51a0efc695045824f761d6353e0e77220e579a168c",
+      "spv_sha256": "fb631676cc647fb1f45d7c432946d393575ddeb67fea5690e5643f8c61069c23"
+    },
+    {
+      "path": "spv/comp/x369_bank_coordinate_patch.comp",
+      "sha256": "5b66bfddd0ebd313118aa25ea78f591dec8751a5ef8e911cd48c9895105cbbf3",
+      "spv_sha256": "a60b46a657b2798fe25ca212f4d230627f8bf7b43b045a7d1d0cbfaac2c626c9"
+    },
+    {
+      "path": "spv/comp/x369_causal_attention.comp",
+      "sha256": "0e49d9fa1063cb266bf932f578fb2889f5627f6bd2841da78c1eaca615671344",
+      "spv_sha256": "e1cc65c8413b40d0e58656ec76f30af3b7982d009f9ba078d6dbf8a327821b1b"
+    },
+    {
+      "path": "spv/comp/x369_embedding.comp",
+      "sha256": "d2e529c8f6c61bf06664fe9bb4cb54e19e2150176b6566cf29422685b7c0b961",
+      "spv_sha256": "f9ea775e9665ae2dcbe18eba3ed46b46d55b05c7d5d18cf47476ac80734d39d4"
+    },
+    {
+      "path": "spv/comp/x369_head_credit.comp",
+      "sha256": "46a9e792723df0e8053cfab35d5c3491805583230b7c45072bc84ede71f5c005",
+      "spv_sha256": "8467b9bdeeb13f6a56aedb7fcf43f838d217c32b23e60222a9cef04413172746"
+    },
+    {
+      "path": "spv/comp/x369_head_update.comp",
+      "sha256": "1060c60e3659da2c695a29250039bfe85ebbf45d4ab3c9c9c86a98d19345d5d4",
+      "spv_sha256": "9f1af92353ae65c3c82d0228362884588ba8bc28d96d20ff7f2cad038eb0846d"
+    },
+    {
+      "path": "spv/comp/x369_layernorm.comp",
+      "sha256": "e7383e09136407c07803ff727c1655f576bc1973994261bd4b354ec41f94a269",
+      "spv_sha256": "094792d9913c90e18e7d2ba57b1c46eefd941922e14677acff5fcc29c8479ffb"
+    },
+    {
+      "path": "spv/comp/x369_live_c3_factored.comp",
+      "sha256": "73a2bb053bf8fca0790c8f75a80d05a3aa7213c5997e915849332cb8c95720fa",
+      "spv_sha256": "55b45a73567a33635929073a4f0f9efd631b34f9cfdf17591778d10160ee53f1"
+    },
+    {
+      "path": "spv/comp/x369_live_c3_parallel2.comp",
+      "sha256": "d1cae3a63004475f7b5b658a888b1fe4e42463f06f217fa25e5109cae487fbc4",
+      "spv_sha256": "1a553dc896ba0b596f32a3c0f6db669adcc60617bbb5973a2e9da462ef4287bd"
+    },
+    {
+      "path": "spv/comp/x369_live_c3_recurrence.comp",
+      "sha256": "15bdc143ee429fe2011fd565f949c5d8c4c8ce5e67b392af59dac44c33fcdaca",
+      "spv_sha256": "4b76a1fa4ed7b0a9280ef70b07735e6bcf4f9f0d45369fbcffcad1a3a1064aa7"
+    },
+    {
+      "path": "spv/comp/x369_live_c3_retained.comp",
+      "sha256": "8ac59b99378cddf4810e31ba6fcf393a6eec0457db79f0e2297620269558412a",
+      "spv_sha256": "f090d1ee4aae7385cb9d55d9d1c7a781989d96ca4fba253694b7b3ebec2af340"
+    },
+    {
+      "path": "spv/comp/x369_loss_readout.comp",
+      "sha256": "190783bbd443149df1677a0efc9878cb3c2d97ab16d6cb30ab0784b058130e6d",
+      "spv_sha256": "b5873f478ff57ac6a9296e98ff157c9fb52a52103b82832f11d0c0d548845220"
+    },
+    {
+      "path": "spv/comp/x369_model_ops.comp",
+      "sha256": "a252fc89d97d95134b2b0ba215e2ef55525b4e485daf63fc002fdcf64b62da4f",
+      "spv_sha256": "18da7a7ae94b018fc560eff2a62df34940a6bdbb709a8c45695f3da7ae10d1ff"
+    },
+    {
+      "path": "spv/comp/x369_recurrent_input_pullback.comp",
+      "sha256": "a3167fd8f3cdc8af60e5608747315bce28c3d40b2c67b788919e308147c039f5",
+      "spv_sha256": "e52ef630c12fde1cae321bda4ef8e14f39bd259bcc397ac080b21ca51a5ca969"
+    },
+    {
+      "path": "spv/comp/x369_retained_route_reweight.comp",
+      "sha256": "c2c6a536bd93940b7be0c602df13e3ecabc827f133817ad8e8398575962e9cb9",
+      "spv_sha256": "bad8f482d8c05a59f285d461304e68c2f2c67c454132814845c719b17dfc5645"
+    },
+    {
+      "path": "spv/comp/x369_router_input_pullback.comp",
+      "sha256": "223b17c90739331c2eff2d4cd912c8c2ab35c6b6ad54a1e49cd817a2d84675e7",
+      "spv_sha256": "569faa41c1e444554f4cf55ea9c89e4a04b27e9b319073a8b85c9c499c3878bf"
+    },
+    {
+      "path": "spv/comp/x369_softmax_credit.comp",
+      "sha256": "174098aaf8f5373fba4219f6803d3d12ca79a5c1060834a53695531cebcf954c",
+      "spv_sha256": "3f1a72132acd479c018569a7f0de5aab400f5a545fe1a173ec0592f916ea30c4"
+    }
+  ],
+  "source_head": "5012be2a385272f2ccb3dcc002bf475f89c9dea2",
+  "tools": {
+    "glslc": "2026.4\n1:1.4.363.0\n1:1.4.363.0\n\nTarget: SPIR-V 1.0",
+    "spirv-val": "SPIRV-Tools v2026.4 v2026.4.rc2-0-gef96ed763\nTargets:\n  SPIR-V 1.0\n  SPIR-V 1.1\n  SPIR-V 1.2\n  SPIR-V 1.3\n  SPIR-V 1.4\n  SPIR-V 1.5\n  SPIR-V 1.6\n  SPIR-V 1.2 (under OpenCL 2.2 Full Profile semantics)\n  SPIR-V 1.0 (under Vulkan 1.0 semantics)\n  SPIR-V 1.3 (under Vulkan 1.1 semantics)\n  SPIR-V 1.4 (under Vulkan 1.1 semantics)\n  SPIR-V 1.5 (under Vulkan 1.2 semantics)\n  SPIR-V 1.6 (under Vulkan 1.3 semantics) SPIR-V 1.6 (under Vulkan 1.4 semantics)"
+  }
+}
