@@ -76,13 +76,35 @@ class Startup(unittest.TestCase):
             receipt=root/"recovery.json"
             q=dict(schema="x369.external-recovery.v1",device="device",boot_id="boot-b",
                 fault_state_sha256=sha(l.state),evidence_sha256=sha(e),passed=True)
-            write_atomic(receipt,dict(q,boot_id="boot-a"))
+            write_atomic(receipt,q)
             with l2.lock(check=False):
-                with self.assertRaisesRegex(ValueError,"identity mismatch"):l2.recover(receipt,e)
-                write_atomic(receipt,q);l2.recover(receipt,e)
-            with l2.lock():
-                l2.arm(source_head="b");l2.finish()
-            with Lease(l.root,"device","boot-b").lock():pass
-            self.assertEqual(len(list(l.root.glob("fault-*/fault.json"))),1)
+                with self.assertRaisesRegex(ValueError,"authority unavailable"):l2.recover(receipt,e)
+            self.assertEqual(l2.read()["status"],"active")
+
+    def test_parent_exit_is_not_physical_retirement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            l=Lease(Path(tmp),"device","boot")
+            with l.lock():
+                l.arm();pid=l.row["pid"];l.finish()
+            self.assertEqual(l.read()["status"],"workload_returned")
+            with self.assertRaises(ValueError):
+                with l.lock():pass
+            with l.lock(check=False):
+                l.observe_exit(pid,0,None,dict(complete=True,fault_lines=[]))
+            self.assertFalse(l.read()["physical_retirement_certified"])
+            self.assertIsNone(l.read()["reset_generation"])
+            with l.lock():pass
+
+    def test_exit_fault_or_missing_journal_blocks(self):
+        for rc,journal in ((0,dict(complete=True,fault_lines=["QCM timeout"])),
+                           (0,dict(complete=False)),(-6,dict(complete=True,fault_lines=[]))):
+            with tempfile.TemporaryDirectory() as tmp:
+                l=Lease(Path(tmp),"device","boot")
+                with l.lock():
+                    l.arm();pid=l.row["pid"];l.finish()
+                with l.lock(check=False):
+                    with self.assertRaises(ValueError):l.observe_exit(pid,rc,None,journal)
+                self.assertEqual(l.read()["status"],"blocked")
+
 
 if __name__=="__main__":unittest.main()
