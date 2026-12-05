@@ -128,6 +128,17 @@ def run(a):
                 require(midpoint[label]["registration_sha256"]==sha(d/"registration.json")
                     and midpoint[label]["step"]==a.split
                     and midpoint[label]["trace"]==receipt["trace"],"resident midpoint authority")
+            d=root/"resident_split"
+            first=strict_json((d/f"receipt_{a.split:06d}.json").read_bytes()).get("resident_session")
+            final_session=strict_json((d/f"receipt_{a.steps:06d}.json").read_bytes()).get("resident_session")
+            require(isinstance(first,dict) and isinstance(final_session,dict)
+                and first.get("backend_retained_after_checkpoint") is True
+                and final_session.get("backend_retained_after_checkpoint") is False
+                and first.get("targets")==[a.split,a.steps] and first.get("first_step")==0
+                and bool(first.get("session_id")) and bool(first.get("lease_attempt_id"))
+                and {k:v for k,v in first.items() if k!="backend_retained_after_checkpoint"}
+                    =={k:v for k,v in final_session.items() if k!="backend_retained_after_checkpoint"},
+                "same resident session evidence at both checkpoints")
             mid=match_payloads(midpoint["split"],midpoint["resident_split"])
             final=match_payloads(bp,rp)
             q.update(resident_midpoint_checks=mid,resident_final_checks=final,

@@ -125,19 +125,44 @@ def kernel_cursor():
     return json.loads(q.stdout.strip().splitlines()[-1])["__CURSOR"]
 
 def kernel_since(cursor):
-    q=subprocess.run(["journalctl","-k","-b","--after-cursor",cursor,"-o","json","--no-pager"],
+    # Inclusive read must reopen the exact previous cursor. If journal
+    # rotation/vacuum makes it unavailable, refuse rather than silently
+    # treating the surviving suffix as complete.
+    q=subprocess.run(["journalctl","-k","-b","--cursor",cursor,"-o","json","--no-pager"],
         capture_output=True,text=True,timeout=5,check=True)
-    rows=[json.loads(line) for line in q.stdout.splitlines() if line.strip()]
+    records=[json.loads(line) for line in q.stdout.splitlines() if line.strip()]
+    if not records or records[0].get("__CURSOR")!=cursor:
+        raise ValueError("previous kernel journal cursor not reopened")
+    end_cursor=records[-1]["__CURSOR"]
+    rows=records[1:]
     faults=[r for r in rows if FAULT_PATTERN.search(str(r.get("MESSAGE","")))]
-    return dict(complete=True,cursor=cursor,rows=len(rows),fault_lines=faults,
+    return dict(complete=True,cursor=cursor,end_cursor=end_cursor,rows=len(rows),fault_lines=faults,
         scope="same-boot journal observation; not physical retirement or complete hardware detection")
 
 def begin_supervision():
     lease=local_lease()
     with lease.lock():
         old=lease.read()
-        # Require journal access before launching a GPU child.
-        cursor=kernel_cursor()
+        # Close the interval between the previous observed child exit and
+        # this admission. Older complete receipts have only a start cursor;
+        # conservatively replay the prior interval as well.
+        if old is None:
+            cursor=kernel_cursor()
+        else:
+            prior=old.get("kernel_observation") or {}
+            cursor=prior.get("end_cursor") or prior.get("cursor")
+            try:
+                if not cursor:raise ValueError("missing previous kernel cursor")
+                gap=kernel_since(cursor)
+                if gap.get("complete") is not True or gap.get("fault_lines"):
+                    raise ValueError("inter-child kernel fault")
+            except Exception as exc:
+                lease.row=dict(old,status="blocked",stage="inter_child_observation",
+                    inter_child_observation=locals().get("gap",dict(complete=False,error=type(exc).__name__)),
+                    physical_retirement_certified=False)
+                lease.persist()
+                raise ValueError("inter-child journal not admitted; device blocked") from exc
+            cursor=gap["end_cursor"]
         return (None if old is None else old["attempt_id"],cursor)
 
 def end_supervision(pid,returncode,token):

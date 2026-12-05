@@ -2,7 +2,7 @@
 import subprocess,tempfile,unittest
 from pathlib import Path
 from unittest.mock import Mock,patch
-from scripts.x369_device_lease import Lease,terminate_bounded
+from scripts.x369_device_lease import Lease,terminate_bounded,begin_supervision,kernel_since
 from scripts.x369_runtime_metrics import ChildMonitor
 
 class BoundedSupervision(unittest.TestCase):
@@ -20,6 +20,23 @@ class BoundedSupervision(unittest.TestCase):
             self.assertEqual(len(list(lease.root.glob("supervisor-fault-*.json"))),1)
             with self.assertRaisesRegex(ValueError,"supervisor fault"):
                 lease.check()
+    def test_inter_child_reset_blocks_before_launch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            with lease.lock():
+                lease.arm();pid=lease.row["pid"];lease.finish()
+            with lease.lock(check=False):
+                lease.observe_exit(pid,0,None,dict(complete=True,fault_lines=[],end_cursor="old"))
+            with patch("scripts.x369_device_lease.local_lease",return_value=lease), \
+                 patch("scripts.x369_device_lease.kernel_since",return_value=dict(complete=True,fault_lines=["GPU reset"],end_cursor="new")):
+                with self.assertRaisesRegex(ValueError,"inter-child journal"):
+                    begin_supervision()
+            self.assertEqual(lease.read()["status"],"blocked")
+    def test_cursor_loss_refuses(self):
+        q=Mock(stdout='{"__CURSOR":"different","MESSAGE":"unrelated"}\\n')
+        with patch("scripts.x369_device_lease.subprocess.run",return_value=q):
+            with self.assertRaisesRegex(ValueError,"cursor not reopened"):
+                kernel_since("old")
     def test_already_exited_child_is_not_signalled(self):
         p=Mock();p.poll.return_value=0
         terminate_bounded(p,(None,"cursor"))

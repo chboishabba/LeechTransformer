@@ -590,6 +590,12 @@ def main_run(a,lease=None):
         targets=[t for t in reg["schedule"] if t>step][:resident_chunks]
         require(bool(targets),"remaining registered chunks")
         backend=None
+        resident_session=None
+        if resident_chunks>1:
+            import uuid
+            require(lease is not None and lease.armed,"resident trial requires armed device lease")
+            resident_session=dict(session_id=uuid.uuid4().hex,lease_attempt_id=lease.row["attempt_id"],
+                first_step=step,targets=targets)
         for target in targets:
             end=target
             if retention is not None and not registered_probe:
@@ -796,6 +802,9 @@ def main_run(a,lease=None):
                     require(trace[-1]["parent_source_revision"]==before_revision and
                         trace[-1]["candidate_source_revision"]==revision,"owner transaction revision")
                 receipt.update(source_revision=revision,before_source_revision=before_revision)
+            if resident_session is not None:
+                receipt["resident_session"]=dict(resident_session,
+                    backend_retained_after_checkpoint=end!=targets[-1])
             durable_receipt(d/f"receipt_{end:06d}.json",receipt)
             if retention is not None:
                 from scripts.x369_checkpoint_retention import retire
