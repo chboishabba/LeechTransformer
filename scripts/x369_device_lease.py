@@ -133,7 +133,9 @@ class Lease:
         cmd=[sys.executable,str(source),"--device",self.device,"--output",str(archive),
              "--cold-power-cycle-confirmed"]
         for p in paths:cmd.extend(["--fault",str(p)])
-        q=subprocess.run(cmd,capture_output=True,timeout=20,check=True)
+        q=subprocess.run(cmd,capture_output=True,timeout=20)
+        if q.returncode:
+            raise ValueError("independent cold-boot checker refused: "+q.stderr.decode(errors="replace")[-4000:])
         receipt=json.loads(q.stdout)
         if (receipt!=json.loads((archive/"receipt.json").read_bytes())
                 or receipt.get("schema")!="gfx803.cold-boot-operational.v1"
@@ -200,7 +202,7 @@ def kernel_cursor():
         capture_output=True,text=True,timeout=5,check=True)
     return json.loads(q.stdout.strip().splitlines()[-1])["__CURSOR"]
 
-def kernel_since(cursor):
+def kernel_since(cursor,*,include_rows=False):
     # Inclusive read must reopen the exact previous cursor. If journal
     # rotation/vacuum makes it unavailable, refuse rather than silently
     # treating the surviving suffix as complete.
@@ -212,8 +214,10 @@ def kernel_since(cursor):
     end_cursor=records[-1]["__CURSOR"]
     rows=records[1:]
     faults=[r for r in rows if FAULT_PATTERN.search(str(r.get("MESSAGE","")))]
-    return dict(complete=True,cursor=cursor,end_cursor=end_cursor,rows=len(rows),fault_lines=faults,
+    result=dict(complete=True,cursor=cursor,end_cursor=end_cursor,rows=len(rows),fault_lines=faults,
         scope="same-boot journal observation; not physical retirement or complete hardware detection")
+    if include_rows:result["records"]=records
+    return result
 
 class SupervisionToken:
     """Exclusive parent admission, inherited by the child until its exit.
@@ -266,8 +270,16 @@ def begin_supervision():
 
 def end_supervision(pid,returncode,token):
     lease=token.lease if isinstance(token,SupervisionToken) else local_lease()
-    try:journal=kernel_since(token[1])
-    except Exception as exc:journal=dict(complete=False,error=type(exc).__name__)
+    try:
+        journal=kernel_since(token[1],include_rows=True)
+        records=journal.pop("records")
+        destination=(GATE_OBSERVER.root if GATE_OBSERVER is not None else lease.root)
+        path=destination/("kernel-child-"+str(pid)+"-"+uuid.uuid4().hex+".json")
+        write_atomic(path,dict(device=lease.device,boot_id=lease.boot_id,records=records))
+        journal.update(kernel_capture_path=str(path),kernel_capture_sha256=sha(path))
+    except Exception as exc:
+        if "journal" not in locals():journal={}
+        journal.update(complete=False,error=repr(exc))
     if GATE_OBSERVER is not None:
         journal.update(observer_session_id=GATE_OBSERVER.id,observer_path=str(GATE_OBSERVER.root))
         try:GATE_OBSERVER.admit(0)
