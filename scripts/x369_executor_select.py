@@ -62,6 +62,8 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                  "--prefix",str(prefix),"--rounds",str(rounds),"--sigma",str(sigma),
                  "--eval-rows",str(eval_rows),"--preflight-case",case]
             tic=time.perf_counter();status="complete";error=None
+            from scripts.x369_device_lease import check_available
+            check_available()
             try:subprocess.run(cmd,cwd=ROOT,check=True,timeout=timeout)
             except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
                 status="timeout" if isinstance(exc,subprocess.TimeoutExpired) else "failed"
@@ -71,6 +73,7 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
             q=dict(case=case,status=status,error=error,elapsed_seconds=elapsed,spec_sha256=sha(sp),
                 receipt_sha256=sha(rp) if status=="complete" else None)
             exclusive_json(out,q)
+            if status!="complete":check_available()
             if os.environ.get("X369_STOP_ON_CHILD_FAILURE")=="1":require(status=="complete","failed child preserved; stop")
             return q
         def receipt(sp,d,case):
