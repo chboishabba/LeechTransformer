@@ -234,6 +234,8 @@ print(json.dumps(dict(end=end,assets={k:str(v) for k,v in admission(s,p.parent).
         workers=len(old["training_owner_groups"] or []) or 2)))
 
 def invoke(a,arm,action,*extra):
+    observer=getattr(a,"_gfx803_observer",None)
+    if observer is not None:observer.admit(a.timeout)
     objective,method=arm.split("_",1)
     cmd=[sys.executable,"-m","scripts.x369_geometric_p0",action,
         "--spec",str(a.spec.resolve()),"--output",str((a.output/arm).resolve()),
@@ -248,6 +250,7 @@ def invoke(a,arm,action,*extra):
     reg_sha=sha(a.output/"campaign.json")
     event=dict(schema="x369.campaign.child.v1",campaign_sha256=reg_sha,attempt=attempt,
         arm=arm,action=action,args=list(extra),timeout_seconds=a.timeout)
+    if observer is not None:event["gfx803_observer_session"]=observer.id
     if campaign.get("clock_version")==2:
         # Scope each attempt to the committed milestone it was intended
         # to advance. Failed retries pay the same target, not zero cost.
@@ -580,43 +583,45 @@ def advance(a):
                 require(shutil.disk_usage(a.output).free>=budget["total_allowance_bytes"],
                     "registered milestone payload allowance does not fit")
             exclusive_json(mp,reg)
-        baseline_missing=[]
-        for arm in selected:
-            d=a.output/arm;mp=d/"registration.json"
-            if mp.exists():
-                actual,_=chain(d,strict_json(mp.read_bytes()))
-                require(actual==progress(arm),"validated checkpoint chain")
-            if baseline_only or preflight_only:require(progress(arm)==start,"admission-only requires initial segment cursor")
-            preflight(arm)
-            if preflight_only:continue
-            evaluate(arm,progress(arm));baseline_missing.extend(generation(arm,progress(arm)));additional_assays(arm,progress(arm))
-        # Ordinary AR controls must start from the identical actual model.
-        ordinary=[v for v in selected if v in ("ar_adamw","ar_geometric","ar_adaptive_unified")]
-        require(len({strict_json((a.output/v/"registration.json").read_bytes())["initial_model_sha256"] for v in ordinary})<=1,"matched warm model identity")
-        if preflight_only:
-            print(json.dumps(dict(status="preflight_only_complete",progress={v:progress(v) for v in selected},training_started=False,release_admitted=False)),flush=True);return
-        if baseline_only:
-            print(json.dumps(dict(status="baseline_only_incomplete" if baseline_missing else "baseline_only_complete",progress={v:progress(v) for v in selected},
-                missing_generation=baseline_missing,training_started=False,release_admitted=False)),flush=True);return
-        # One bounded child per arm in each round; never choose by scores.
-        tic=time.perf_counter();initial=sum(progress(arm) for arm in selected)
-        for _ in range(a.chunks):
+        from scripts.x369_gfx803_observer import passive_observation
+        with passive_observation(a,sha(a.output/"campaign.json")):
+            baseline_missing=[]
             for arm in selected:
-                t=progress(arm)
-                if t==s["steps"]:continue
-                invoke(a,arm,"train");end=progress(arm)
-                require(end==(schedule[0] if t==start else schedule[schedule.index(t)+1]),"unexpected progress")
-                evaluate(arm,end);generation(arm,end);additional_assays(arm,end)
-                current={name:progress(name) for name in selected}
-                elapsed=time.perf_counter()-tic;done=sum(current.values())-initial
-                remaining=sum(s["steps"]-v for v in current.values())
-                rate=done/max(elapsed,1e-12)
-                print(json.dumps(dict(status="committed_chunk",progress=current,target=s["steps"],
-                    session_steps=done,session_elapsed_seconds=elapsed,session_steps_per_second=rate,
-                    remaining_steps=remaining,estimated_remaining_seconds=remaining/rate if rate else None,
-                    eta_includes_observed_eval_overhead_only=True)),flush=True)
-        print(json.dumps(dict(progress={arm:progress(arm) for arm in selected},
-            target=s["steps"],milestones=milestones,release_admitted=False)))
+                d=a.output/arm;mp=d/"registration.json"
+                if mp.exists():
+                    actual,_=chain(d,strict_json(mp.read_bytes()))
+                    require(actual==progress(arm),"validated checkpoint chain")
+                if baseline_only or preflight_only:require(progress(arm)==start,"admission-only requires initial segment cursor")
+                preflight(arm)
+                if preflight_only:continue
+                evaluate(arm,progress(arm));baseline_missing.extend(generation(arm,progress(arm)));additional_assays(arm,progress(arm))
+            # Ordinary AR controls must start from the identical actual model.
+            ordinary=[v for v in selected if v in ("ar_adamw","ar_geometric","ar_adaptive_unified")]
+            require(len({strict_json((a.output/v/"registration.json").read_bytes())["initial_model_sha256"] for v in ordinary})<=1,"matched warm model identity")
+            if preflight_only:
+                print(json.dumps(dict(status="preflight_only_complete",progress={v:progress(v) for v in selected},training_started=False,release_admitted=False)),flush=True);return
+            if baseline_only:
+                print(json.dumps(dict(status="baseline_only_incomplete" if baseline_missing else "baseline_only_complete",progress={v:progress(v) for v in selected},
+                    missing_generation=baseline_missing,training_started=False,release_admitted=False)),flush=True);return
+            # One bounded child per arm in each round; never choose by scores.
+            tic=time.perf_counter();initial=sum(progress(arm) for arm in selected)
+            for _ in range(a.chunks):
+                for arm in selected:
+                    t=progress(arm)
+                    if t==s["steps"]:continue
+                    invoke(a,arm,"train");end=progress(arm)
+                    require(end==(schedule[0] if t==start else schedule[schedule.index(t)+1]),"unexpected progress")
+                    evaluate(arm,end);generation(arm,end);additional_assays(arm,end)
+                    current={name:progress(name) for name in selected}
+                    elapsed=time.perf_counter()-tic;done=sum(current.values())-initial
+                    remaining=sum(s["steps"]-v for v in current.values())
+                    rate=done/max(elapsed,1e-12)
+                    print(json.dumps(dict(status="committed_chunk",progress=current,target=s["steps"],
+                        session_steps=done,session_elapsed_seconds=elapsed,session_steps_per_second=rate,
+                        remaining_steps=remaining,estimated_remaining_seconds=remaining/rate if rate else None,
+                        eta_includes_observed_eval_overhead_only=True)),flush=True)
+            print(json.dumps(dict(progress={arm:progress(arm) for arm in selected},
+                target=s["steps"],milestones=milestones,release_admitted=False)))
 def family_learning_summary(trace):
     """Locate weak update families without inferring dev causality.
     Within-batch measured gain only, weighted by actual target exposure.
@@ -743,7 +748,9 @@ def child_summary(root,reg_sha):
             a["device_power_sampled_span_seconds"]=a.get("device_power_sampled_span_seconds",0.)+v["device_power_sampled_span_seconds"]
             a["device_energy_observed_attempts"]=a.get("device_energy_observed_attempts",0)+1
         a[dict(complete="completed",failed="failed",timeout="timeouts",interrupted="interrupted")[q["status"]]]+=1
+    from scripts.x369_gfx803_observer import observation_summary
     return dict(by_arm_action=by,unfinished=unfinished,
+        passive_observation=observation_summary(root,reg_sha),
         observed_child_seconds=sum(v["seconds"] for a in by.values() for v in a.values()),
         scope="observed child wall time including load, evaluation and failed work; excludes supervisor downtime, unrecorded history and unfinished duration")
 
@@ -895,6 +902,9 @@ def main():
     z.add_argument("--workers",type=int,default=2)
     z.add_argument("--chunks",type=int,default=1);z.add_argument("--every",type=int,default=5)
     z.add_argument("--timeout",type=float,default=90)
+    z.add_argument("--gfx803-observer-root",type=Path)
+    z.add_argument("--gfx803-observer-head")
+    z.add_argument("--gfx803-observer-seconds",type=int,default=3600)
     z.add_argument("--language-quality",action="store_true",help="new AR-only cadence with separate CE/top1 receipts")
     z.add_argument("--baseline-only",action="store_true",help="native preflight and baseline receipts only; no persistent updates")
     z.add_argument("--preflight",action="store_true",help="bounded disposable source checks at initial warm step")
