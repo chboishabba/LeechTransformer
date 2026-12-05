@@ -299,6 +299,8 @@ def main_run(a,lease=None):
         attention_mode(model,selected_attention)
         if selected_attention=="moment369":moment_feature(model,s.get("moment_feature",model.cfg.moment_feature))
         transfer.update(attention_mode=selected_attention,moment_feature=model.cfg.moment_feature,original_weight_tensors_retained=True,source_function_equivalence_claimed=False)
+    if cpu_first:
+        gpu=gpu_identity();record_gpu(gpu)
     model,mode=initialise(model,s);model.eval()
     from models.x369_fixed_recurrent_executor import MODES,set_mode
     recurrent_executor=s.get("recurrent_executor","source")
@@ -342,7 +344,6 @@ def main_run(a,lease=None):
         training_groups=[list(range(i,model.cfg.moe_experts,a.workers)) for i in range(a.workers)]
     require(a.method!="process_federated" or s["chunk_steps"]==1,"process proposals require one-step source checkpoint transactions")
     if cpu_first:
-        gpu=gpu_identity();record_gpu(gpu)
         transfer.update(startup_policy="complete_dense_copy_v1",deterministic_fill_restored=True)
     cont,parent_saved=continuation(s,src,gpu,mode,model,a)
     start=0 if cont is None else cont["step"]
@@ -414,12 +415,14 @@ def main_run(a,lease=None):
             witness=strict_json(proof.read_bytes())
             require(witness.get("identity")==identity and witness.get("native_exact_probe") is True,
                 "native startup witness identity")
-        elif transfer["transplant"]:require(step==0,"resume requires original native startup witness")
+        elif transfer["transplant"]:
+            require(step==0 and all(not bool(b.moe.c3_residual_weight.count_nonzero()) for b in model.blocks),
+                "initial CPU zero-residual model required; resume needs original native witness")
         upload_complete(model,"cuda:0",before=lambda:lease.stage("hip.model_upload.begin") if lease else None,
             after=lambda:lease.stage("hip.model_upload.end") if lease else None)
         if transfer["transplant"] and not proof.exists():
             if lease:lease.stage("hip.native_c2_c3_probe.begin")
-            result=native_probe(model,probe)
+            result=native_probe(model,probe,zero_verified_on_cpu=True)
             write_atomic(proof,dict(identity=identity,**result))
             if lease:lease.stage("hip.native_c2_c3_probe.end")
     if cpu_first and saved is not None:
