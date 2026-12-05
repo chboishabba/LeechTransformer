@@ -207,7 +207,7 @@ def evaluate(model,dev,reg,device,start,end,*,quality=False,extended=False):
         q.update(quality_join(stats),bits_per_token=q["ce_nats"]/math.log(2))
     return q
 
-def main_run(a):
+def main_run(a,lease=None):
     spec=a.spec.resolve();s=strict_json(spec.read_bytes());assets=admission(s,spec.parent)
     require(s["initialization"]=="warm" and s.get("train_scope","all_active")=="all_active",
             "warm all-active source; explicit new registration")
@@ -229,13 +229,26 @@ def main_run(a):
     # All matched arms use the same explicit runtime mode. Exact replay
     # is not replaced by a tolerance; fail if native ops are unsupported.
     torch.use_deterministic_algorithms(deterministic)
-    src=source_identity(ROOT,s["source_head"]);gpu=assert_gpu();gpu["torch"]=str(gpu["torch"])
-    gpu["deterministic_algorithms"]=torch.are_deterministic_algorithms_enabled()
-    if enabled():
-        mark("child.identity","observed",action=a.action,case=a.preflight_case,source_head=s["source_head"],
-            spec_sha256=file_sha256(spec),spec_path=str(spec),output=str(a.output.resolve()),runtime=gpu,
-            spv_policy=s.get("spv_forward"))
-    require(str(gpu["architecture"]).startswith("gfx803"),"native gfx803")
+    src=source_identity(ROOT,s["source_head"])
+    from scripts.x369_startup import host_admission,model_bytes,prepare_c3,upload_complete,native_probe
+    from scripts.x369_device_lease import write_atomic
+    cpu_first=s.get("spv_forward") is not None
+    if cpu_first:
+        budget=host_admission(assets["teacher"],extra_bytes=s["spv_forward"]["allocation_bytes"])
+        mark("startup.host_admission","observed",**budget)
+    def gpu_identity():
+        if lease is not None:lease.arm(source_head=s["source_head"],spec_sha256=file_sha256(spec),output=str(a.output.resolve()),stage="hip.runtime_identity")
+        gpu=assert_gpu();gpu["torch"]=str(gpu["torch"])
+        return gpu
+    gpu=gpu_identity() if not cpu_first else None
+    def record_gpu(gpu):
+        gpu["deterministic_algorithms"]=torch.are_deterministic_algorithms_enabled()
+        if enabled():
+            mark("child.identity","observed",action=a.action,case=a.preflight_case,source_head=s["source_head"],
+                spec_sha256=file_sha256(spec),spec_path=str(spec),output=str(a.output.resolve()),runtime=gpu,
+                spv_policy=s.get("spv_forward"))
+        require(str(gpu["architecture"]).startswith("gfx803"),"native gfx803")
+    if gpu is not None:record_gpu(gpu)
     donor=load_model(assets["teacher"],assets.get("config"))
     require(donor.cfg.moe_guarded_ffn==(s["mode"]=="student"),
             "strict student-only guarded or teacher-free deployed source")
@@ -255,11 +268,16 @@ def main_run(a):
     eval_batch=s.get("eval_batch",1)
     require(type(eval_batch) is int and 1<=eval_batch<=a.eval_rows,"explicit dev batch within shard")
     probe=torch.as_tensor(tr[:1,:min(8,tr.shape[1])].copy(),dtype=torch.long)
-    model,transfer=transplant(donor,a.geometry,probe,"cuda:0");del donor
+    if cpu_first:
+        with span("startup.cpu_c3_construction"):
+            model,transfer=prepare_c3(donor,a.geometry,probe)
+    else:model,transfer=transplant(donor,a.geometry,probe,"cuda:0")
+    del donor
     kind=s.get("hyperfabric_residual")
     require(kind in (None,"pair","e8"),"explicit hyperfabric residual")
     require(route_metric!="fisher_hyperfabric" or model.cfg.d_model==384,"hyperfabric metric width")
     if kind is not None or model.cfg.moe_hyperfabric_residual is not None:
+        require(not cpu_first,"CPU-first resident lane excludes optional transplants")
         from scripts.x369_hyperfabric_learning import transplant_hyperfabric
         model,weld=transplant_hyperfabric(model,kind,probe,"cuda:0")
         transfer.update(weld)
@@ -323,6 +341,9 @@ def main_run(a):
         require(2<=a.workers<=model.cfg.moe_experts,"training worker count")
         training_groups=[list(range(i,model.cfg.moe_experts,a.workers)) for i in range(a.workers)]
     require(a.method!="process_federated" or s["chunk_steps"]==1,"process proposals require one-step source checkpoint transactions")
+    if cpu_first:
+        gpu=gpu_identity();record_gpu(gpu)
+        transfer.update(startup_policy="complete_dense_copy_v1",deterministic_fill_restored=True)
     cont,parent_saved=continuation(s,src,gpu,mode,model,a)
     start=0 if cont is None else cont["step"]
     reg=dict(schema=SCHEMA,spec=s,source=src,runtime=gpu,objective=a.objective,
@@ -356,7 +377,10 @@ def main_run(a):
     chain_metrics={};step,last=chain(d,reg,metrics=chain_metrics)
     saved=parent_saved
     if last is not None:
-        saved=torch.load(d/f"step_{step:06d}.pt",map_location="cpu",weights_only=True)
+        if cpu_first:
+            budget=host_admission(d/f"step_{step:06d}.pt",live_bytes=model_bytes(model),extra_bytes=s["spv_forward"]["allocation_bytes"])
+            mark("startup.resume_host_admission","observed",**budget)
+        saved=torch.load(d/f"step_{step:06d}.pt",map_location="cpu",weights_only=True,mmap=cpu_first)
         require(saved["registration_sha256"]==file_sha256(mp) and saved["step"]==step
             and saved["trace"]==last["trace"] and saved["config"]==dataclasses.asdict(model.cfg),
             "resume payload")
@@ -367,9 +391,39 @@ def main_run(a):
         require(len(saved["trace"])==step and all(v["step"]==i+1 and v["row_indices"]==deterministic_indices(len(tr),s["batch"],i+1,s["seed"])
                 for i,v in enumerate(saved["trace"])),"resume sampler")
         if parent_saved is not None:require(saved["trace"][:start]==parent_saved["trace"],"parent trace changed")
+    def final_upload():
+        if not cpu_first:
+            model.to("cuda:0");return
+        # Only ordinary resident forward-only lane: no optimizer moments.
+        # Full Vulkan cap is charged before upload; actual combined cap
+        # remains enforced by ResidentAR throughout execution.
+        payload=model_bytes(model);cap=s["spv_forward"]
+        need=payload+cap["allocation_bytes"]
+        require(need<=cap["combined_budget_bytes"] and need<=gpu["memory_bytes"],"startup GPU model plus Vulkan cap")
+        budget=host_admission(assets["teacher"],live_bytes=payload,extra_bytes=cap["allocation_bytes"])
+        mark("startup.final_resource_admission","observed",**budget,model_plus_vulkan_cap_bytes=need)
+        proof=d/"native_startup.json"
+        identity=dict(registration_sha256=file_sha256(mp),source_head=s["source_head"],runtime=gpu,
+            model_sha256=reg["initial_model_sha256"],transfer=transfer)
+        if transfer["transplant"] and proof.exists():
+            witness=strict_json(proof.read_bytes())
+            require(witness.get("identity")==identity and witness.get("native_exact_probe") is True,
+                "native startup witness identity")
+        elif transfer["transplant"]:require(step==0,"resume requires original native startup witness")
+        upload_complete(model,"cuda:0",before=lambda:lease.stage("hip.model_upload.begin") if lease else None,
+            after=lambda:lease.stage("hip.model_upload.end") if lease else None)
+        if transfer["transplant"] and not proof.exists():
+            if lease:lease.stage("hip.native_c2_c3_probe.begin")
+            result=native_probe(model,probe)
+            write_atomic(proof,dict(identity=identity,**result))
+            if lease:lease.stage("hip.native_c2_c3_probe.end")
+    if cpu_first and saved is not None:
+        # Parameters are already loaded. No further model_state_dict consumer.
+        saved.pop("model_state_dict",None)
+        if parent_saved is not None:parent_saved.pop("model_state_dict",None)
     if a.action=="future_decision":
         from scripts.x369_future_pair_decision import audit_model
-        model.to("cuda:0")
+        final_upload()
         ids=torch.as_tensor(dev[:1,:min(8,dev.shape[1])].copy(),device="cuda:0",dtype=torch.long)
         pr=task(ids,a.objective,min(a.prefix,ids.shape[1]-1),s["seed"],a.rounds)
         prior=None;resume_tag=""
@@ -385,7 +439,7 @@ def main_run(a):
         print(json.dumps(result,allow_nan=False));return
     if a.action=="geometry_replay":
         from scripts.x369_unified_source_replay import audit_unified
-        model.to("cuda:0")
+        final_upload()
         ids=torch.as_tensor(dev[:1,:min(8,dev.shape[1])].copy(),device="cuda:0",dtype=torch.long)
         pr=task(ids,a.objective,min(a.prefix,ids.shape[1]-1),s["seed"],a.rounds)
         refinement=(ids[:,:pr[4]],ids.shape[1]-pr[4],a.rounds) if a.objective=="block" and pr[4]>0 else None
@@ -419,7 +473,7 @@ def main_run(a):
     if (a.action=="train" or registered_probe) and a.method=="federated":
         from scripts.x369_local_geometric_federation import Partition,owned_step
         parts=[Partition(b.moe,training_groups,"cuda:0") for b in model.blocks]
-    model.to("cuda:0")
+    final_upload()
     if resident is not None:
         from models.x369_resident_forward import attach
         attach(model,s["batch"],tr.shape[1]-1,resident["reserved_cap_bytes"],resident.get("tile_tokens"))
@@ -1123,5 +1177,6 @@ def main():
     if enabled():
         import sys
         mark("child.command","observed",argv=sys.argv)
-    with run_lock(a.output.resolve()):main_run(a)
+    from scripts.x369_device_lease import device_session
+    with device_session() as lease,run_lock(a.output.resolve()):main_run(a,lease)
 if __name__=="__main__":main()
