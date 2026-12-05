@@ -107,6 +107,8 @@ def prepare(a):
         from models.x369_spv_recurrence import core_module
         core_module(spv["core_root"],spv["core_head"])
     root=a.output.resolve();selection=None
+    host_only=getattr(a,"host_only",False)
+    if host_only:require(a.select_execution and spv is not None,"host-only readiness requires selected SPIR-V registration")
     if a.select_execution:
         from scripts.x369_executor_select import select_execution
         require(not root.exists() and (a.batch is None or a.candidate_batch is None),
@@ -131,6 +133,19 @@ def prepare(a):
             if audit_spec.exists():require(strict_json(audit_spec.read_bytes())==s,"input audit spec identity")
             else:exclusive_json(audit_spec,s)
             audit_inputs(SimpleNamespace(spec=audit_spec,startup_memory=spv))
+        if host_only:
+            source_gate(probe_root,{"source_head":s["source_head"]},"common",("tests.test_x369_gate_f_readiness",
+                "tests.test_x369_gate_f","tests.test_x369_campaign_reporting","tests.test_x369_runtime_metrics",
+                "tests.test_x369_fixed_recurrent_executor","tests.test_x369_resident_forward","tests.test_x369_streamed_dust"))
+            from scripts.x369_device_lease import kernel_cursor
+            from scripts.x369_gfx803_observer import pinned_source
+            require(a.gfx803_observer_root is not None and a.gfx803_observer_head is not None,"pinned passive observer required")
+            collector=pinned_source(a.gfx803_observer_root,a.gfx803_observer_head)
+            import hashlib
+            print(json.dumps(dict(status="host_readiness_complete",source_head=s["source_head"],
+                observer_sha256=hashlib.sha256(collector).hexdigest(),kernel_cursor=kernel_cursor(),
+                gpu_children_started=0,release_admitted=False)),flush=True)
+            return
         evidence=select_execution(s,probe_root,batches=batches,modes=modes,chunk=a.chunk,
             minimum=a.min_training_tok_s,timeout=a.timeout,clock_budget=a.planning_clock,
             gpu_reserved_cap=a.gpu_reserved_cap_mib*1024**2,prefix=a.prefix,rounds=a.rounds,
@@ -344,5 +359,30 @@ def main():
     q.add_argument("--primary-only",action="store_true",help="run only first registered primary arm")
     q.add_argument("--admission-only",action="store_true",help="pay primary source and resume admission, no sustained training")
     q=s.add_parser("compare");q.add_argument("--output",type=Path,required=True);q.add_argument("--target-fraction",type=float,default=.1)
-    a=p.parse_args();{"prepare":prepare,"advance":run,"compare":compare}[a.action](a)
+    for name in ("prepare","advance"):
+        z=s.choices[name]
+        z.add_argument("--gfx803-observer-root",type=Path)
+        z.add_argument("--gfx803-observer-head")
+        z.add_argument("--gfx803-observer-seconds",type=int,default=3600)
+        z.add_argument("--gfx803-observer-output",type=Path)
+    s.choices["prepare"].add_argument("--host-only",action="store_true",
+        help="run source, shader, input and journal readiness without GPU children")
+    a=p.parse_args()
+    fn={"prepare":prepare,"advance":run,"compare":compare}[a.action]
+    if a.action=="compare" or getattr(a,"host_only",False):
+        fn(a);return
+    if not any(getattr(a,k,None) is not None for k in ("gfx803_observer_root","gfx803_observer_head","gfx803_observer_output")):
+        fn(a);return
+    require(all(getattr(a,k,None) is not None for k in ("gfx803_observer_root","gfx803_observer_head","gfx803_observer_output")),
+        "pinned observer checkout/head and independent local output required")
+    from scripts import x369_device_lease as lease
+    from scripts.x369_gfx803_observer import passive_observation
+    obs=SimpleNamespace(output=a.gfx803_observer_output.resolve(),
+        gfx803_observer_root=a.gfx803_observer_root,gfx803_observer_head=a.gfx803_observer_head,
+        gfx803_observer_seconds=a.gfx803_observer_seconds)
+    identity=sha(a.spec if a.action=="prepare" else a.output/"gate_f.json")
+    with passive_observation(obs,identity):
+        lease.GATE_OBSERVER=obs._gfx803_observer
+        try:fn(a)
+        finally:lease.GATE_OBSERVER=None
 if __name__=="__main__":main()
