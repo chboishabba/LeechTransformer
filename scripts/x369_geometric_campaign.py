@@ -264,6 +264,8 @@ def invoke(a,arm,action,*extra):
     monitor=None;resources=None;proc=None
     try:
         from scripts.x369_runtime_metrics import ChildMonitor
+        from scripts.x369_device_lease import check_available
+        check_available()
         proc=subprocess.Popen(cmd,cwd=ROOT)
         try:
             monitor=ChildMonitor(proc.pid);monitor.start()
@@ -551,6 +553,8 @@ def advance(a):
                     missing.append(dict(arm=arm,step=step,prompt_index=i,policy=decode,max_tokens=budget))
                     print(json.dumps(dict(status="generation_unpaid",**missing[-1])),flush=True)
                     import os
+                    from scripts.x369_device_lease import check_available
+                    check_available()
                     if os.environ.get("X369_STOP_ON_CHILD_FAILURE")=="1":raise
                     continue
             q=strict_json(out.read_bytes());g=q["generation_policy"]
