@@ -98,6 +98,35 @@ class Lease:
         # A caller-authored passed boolean (v1 or otherwise) must never clear a fault.
         raise ValueError("physical recovery authority unavailable; fault retained")
 
+    def check_current_cold_boot(self):
+        """Read-only eligibility check; never replace or clear a lease.
+
+        The next supervised child must independently close the journal gap
+        under the existing supervisor lock and have a live passive observer.
+        """
+        self.check()
+        old=self.read()
+        if not old or old.get("requires_passive_observer") is not True:
+            raise ValueError("no existing monitored cold-boot admission")
+        link=old.get("cold_boot_receipt") or {}
+        if (link.get("checker_head")!=COLD_BOOT_CHECKER_HEAD
+                or link.get("checker_blob")!=COLD_BOOT_CHECKER_BLOB):
+            raise ValueError("cold-boot checker identity mismatch")
+        path=Path(link["path"])
+        raw=path.read_bytes()
+        q=json.loads(raw)
+        if (hashlib.sha256(raw).hexdigest()!=link.get("sha256")
+                or q.get("schema")!="gfx803.cold-boot-operational.v1"
+                or q.get("device")!=self.device or q.get("boot_id")!=self.boot_id
+                or q.get("operator_cold_power_cycle_confirmed") is not True
+                or q.get("operational_candidate") is not True
+                or q.get("physical_retirement_certified") is not False
+                or q.get("recovery_admitted") is not False
+                or sha(path.parent/"kernel.jsonl")!=q.get("journal_sha256")
+                or not (old.get("kernel_observation") or {}).get("end_cursor")):
+            raise ValueError("existing cold-boot receipt not admitted")
+        return old
+
     def admit_cold_boot(self,gfx_root,evidence,incident_boot_id):
         """New OS lifetime only; never clear same-boot recovery or invent proof.
 
@@ -371,7 +400,7 @@ def device_session():
 if __name__=="__main__":
     import argparse
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("status","adopt-fault","recover","admit-cold-boot"))
+    p.add_argument("action",choices=("status","adopt-fault","recover","admit-cold-boot","check-cold-boot"))
     p.add_argument("--receipt",type=Path);p.add_argument("--evidence",type=Path)
     p.add_argument("--incident-boot-id")
     p.add_argument("--gfx803-root",type=Path)
@@ -388,6 +417,7 @@ if __name__=="__main__":
         print(json.dumps(dict(state_path=str(lease.state),state=lease.read()),indent=2))
         raise SystemExit(0)
     with lease.lock(check=False):
+        if a.action=="check-cold-boot":lease.check_current_cold_boot()
         if a.action=="adopt-fault":
             if a.evidence is None or not a.incident_boot_id:p.error("preserved fault evidence and incident boot ID required")
             lease.adopt_fault(a.evidence,a.incident_boot_id)
