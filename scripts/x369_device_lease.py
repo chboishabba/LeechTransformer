@@ -192,30 +192,33 @@ def end_supervision(pid,returncode,token):
     with lease.lock(check=False):
         lease.observe_exit(pid,returncode,token[0],journal)
 
-def terminate_bounded(p,token,*,grace=2.0):
+def terminate_bounded(p,token,*,grace=2.0,deadline_exceeded=False):
     """Persist parent-owned refusal before signalling a still-live child.
 
     The child may hold lease.lock in uninterruptible kernel sleep. The
     independent fault file cannot wait for that lock or be overwritten
     by a later Lease.finish.
     """
-    if p.poll() is not None:return
+    observed=p.poll()
+    if observed is not None and not deadline_exceeded:return
     lease=token.lease if isinstance(token,SupervisionToken) else local_lease()
     lease.root.mkdir(parents=True,exist_ok=True,mode=0o700)
     write_atomic(lease.root/("supervisor-fault-"+uuid.uuid4().hex+".json"),
         dict(schema="x369.supervisor-fault.v1",device=lease.device,
              boot_id=lease.boot_id,pid=p.pid,previous_attempt_id=token[0],
              kernel_cursor=token[1],reason="termination_required",
+             deadline_exceeded=deadline_exceeded,exit_at_latch=observed,
              realtime_ns=time.time_ns(),physical_retirement_certified=False))
+    if observed is not None:return
     try:p.kill()
     except ProcessLookupError:pass
     # No exit receipt can be fabricated while the task is unreaped.
     p.wait(timeout=grace)
 
-def cleanup_supervised(p,token,monitor=None):
+def cleanup_supervised(p,token,monitor=None,primary=None):
     """Attempt all independent cleanup obligations, preserving failures."""
     errors=[];resources=None
-    try:terminate_bounded(p,token)
+    try:terminate_bounded(p,token,deadline_exceeded=isinstance(primary,subprocess.TimeoutExpired))
     except BaseException as exc:errors.append(exc)
     if monitor is not None:
         try:resources=monitor.finish()
@@ -242,7 +245,7 @@ def supervised_run(cmd,*,cwd,timeout):
             if rc:raise subprocess.CalledProcessError(rc,cmd)
         finally:
             primary=sys.exc_info()[1]
-            _,errors=cleanup_supervised(p,token)
+            _,errors=cleanup_supervised(p,token,primary=primary)
             require_cleanup(errors,primary)
 
 def local_lease():

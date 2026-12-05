@@ -53,6 +53,14 @@ class BoundedSupervision(unittest.TestCase):
         require_cleanup([ValueError("device blocked")],primary)
         with self.assertRaisesRegex(ValueError,"device blocked"):
             require_cleanup([ValueError("device blocked")])
+    def test_deadline_exit_race_still_latches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            p=Mock(pid=123);p.poll.return_value=0
+            with patch("scripts.x369_device_lease.local_lease",return_value=lease):
+                terminate_bounded(p,(None,"cursor"),deadline_exceeded=True)
+            p.kill.assert_not_called()
+            with self.assertRaisesRegex(ValueError,"supervisor fault"):lease.check()
     def test_already_exited_child_is_not_signalled(self):
         p=Mock();p.poll.return_value=0
         terminate_bounded(p,(None,"cursor"))

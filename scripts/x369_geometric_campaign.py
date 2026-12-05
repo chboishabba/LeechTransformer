@@ -276,7 +276,7 @@ def invoke(a,arm,action,*extra):
                 if code:raise subprocess.CalledProcessError(code,cmd)
             finally:
                 primary=sys.exc_info()[1]
-                resources,errors=cleanup_supervised(proc,token,monitor)
+                resources,errors=cleanup_supervised(proc,token,monitor,primary)
                 cleanup_errors=[dict(kind=type(exc).__name__,message=str(exc)) for exc in errors]
                 require_cleanup(errors,primary)
     except subprocess.TimeoutExpired:

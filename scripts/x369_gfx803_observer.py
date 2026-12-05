@@ -17,7 +17,7 @@ def pinned_source(root,head):
         capture_output=True,timeout=5,check=True).stdout
 
 def sample_identity(row,boot_id):
-    if (row.get("event")!="host_sample" or row.get("boot_id")!=boot_id
+    if (not isinstance(row,dict) or row.get("event")!="host_sample" or row.get("boot_id")!=boot_id
             or type(row.get("monotonic_ns")) is not int
             or type(row.get("end_ns")) is not int
             or row["end_ns"]<row["monotonic_ns"]
@@ -47,6 +47,7 @@ def audit_capture(path,boot_id,ready_ns,stop_ns):
             digest.update(raw)
             if not raw.endswith(b"\n"):raise ValueError("partial host capture line")
             row=json.loads(raw)
+            if not isinstance(row,dict):raise ValueError("invalid host capture record")
             if closed:raise ValueError("host data after end receipt")
             if row.get("event")=="host_capture_end":
                 if row.get("samples_attempted")!=count or row.get("dropped")!=0:

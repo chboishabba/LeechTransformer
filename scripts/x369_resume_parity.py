@@ -34,6 +34,26 @@ def match_payloads(a,b):
     out["sampler"]=sampling(a)==sampling(b)
     return out
 
+def match_learning_decisions(a,b):
+    """Exact registered proposal/decision projection, excluding work clocks
+    and cache telemetry. Checkpoint state remains the primary authority.
+    """
+    fields=("step","row_indices","target_tokens","parameter","accepted",
+        "train_ce_before","train_ce_after","objective_before","objective_after",
+        "parameter_delta_norm","baseline_route_guard","winning_route_guard","schedule")
+    trial_fields=("sign","changed","status","native_objective","source_objective","source_guard")
+    def project(payload):
+        out=[]
+        for q in payload["trace"]:
+            v={k:q[k] for k in fields if k in q}
+            p=q.get("native_proposal")
+            if p is not None:
+                v["native_proposal"]={k:p[k] for k in ("kind","terminal","proposal_cap","skipped") if k in p}
+                v["native_proposal"]["trials"]=[{k:t[k] for k in trial_fields if k in t} for t in p.get("trials",[])]
+            out.append(v)
+        return out
+    return exact_tree(project(a),project(b))
+
 def run(a):
     from scripts.x369_corpus_admission import strict_json,require
     from scripts.gfx803_moe_gpu_gate import file_sha256 as sha
@@ -141,6 +161,8 @@ def run(a):
                 "same resident session evidence at both checkpoints")
             mid=match_payloads(midpoint["split"],midpoint["resident_split"])
             final=match_payloads(bp,rp)
+            mid["learning_decisions"]=match_learning_decisions(midpoint["split"],midpoint["resident_split"])
+            final["learning_decisions"]=match_learning_decisions(bp,rp)
             q.update(resident_midpoint_checks=mid,resident_final_checks=final,
                 passed=q["passed"] and all(mid.values()) and all(final.values()))
             q["checkpoint_sha256"]["resident_split"]=rh
