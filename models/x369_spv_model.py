@@ -13,6 +13,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from models.x369_spv_recurrence import core_module,layout,packed_weights,packed_layout,ROOT
+from scripts.x369_stage_trace import span,traced
 
 def policy(spec):
     p=spec.get("spv_forward")
@@ -273,6 +274,7 @@ class ResidentAR:
         if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":
             self.buf("coordinate_patch",(2,),np.uint32)
 
+    @traced("vulkan.bind")
     def bind(self):
         earliest=len(self.segments)
         signatures={n:tuple(fingerprint(t) for t in ts) for n,(ts,_) in self.banks.items()}
@@ -300,6 +302,7 @@ class ResidentAR:
         return earliest
 
     @torch.no_grad()
+    @traced("vulkan.evaluation")
     def run(self,problem,*,full=False,force=False,route_parameter=None):
         tic=time.perf_counter()
         x,y,attn,mask,prefix=problem
@@ -353,7 +356,9 @@ class ResidentAR:
         self.executed_segments+=len(self.segments)-earliest
         self.reused_segments+=earliest
         if earliest==len(self.segments):self.cache_hits+=1
-        out,r=self.read_program.run();receipts.append(r)
+        with span("vulkan.objective_route_readback"):
+            out,r=self.read_program.run()
+        receipts.append(r)
         self.submissions+=len(receipts)
         self.max_submit_seconds=max(self.max_submit_seconds,max(q["submit_to_fence_seconds"] for q in receipts))
         q=dict(queue_submits=len(receipts),dispatches=sum(v["dispatches"] for v in receipts),
@@ -380,6 +385,7 @@ class ResidentAR:
         self.last=result;self.input_key=key;self.valid=True
         return result
 
+    @traced("vulkan.head_credit")
     def head_credit(self,problem):
         # The baseline already produced resident logits/hidden/stats.
         # Reopen only if exact tokens or source revision changed.
@@ -403,6 +409,7 @@ class ResidentAR:
         return out,q
 
     @torch.no_grad()
+    @traced("vulkan.head_proposal")
     def head_propose(self,problem,lr):
         """Produce candidate bytes on device, then mirror once to source.
         Tied aliases are updated together. Original source guard still
@@ -439,7 +446,8 @@ class ResidentAR:
         for n in expected:
             self.signatures.pop(n,None);self.weight_hashes.pop(n,None)
         self.pending_cut=min(self.bank_phase[n] for n in expected)
-        out,c=self.head_updates[key].run()
+        with span("vulkan.head_candidate_readback"):
+            out,c=self.head_updates[key].run()
         self.submissions+=3
         self.max_submit_seconds=max(self.max_submit_seconds,*(q["submit_to_fence_seconds"] for q in (a,b,c)))
         if any(q["submit_to_fence_seconds"]>.5 for q in (a,b,c)):
@@ -461,6 +469,7 @@ class ResidentAR:
             proposal_upload_bytes=0,receipts=[a,b,c])
 
     @torch.no_grad()
+    @traced("vulkan.coordinate_patch")
     def patch_coordinate(self,p,index):
         """Literal one-word source replacement. Caller owns proof that
         only this coordinate changed; all other revision identities are
