@@ -1,11 +1,38 @@
 """CPU-only regression sources; no GPU or physical recovery qualification."""
-import subprocess,tempfile,unittest
+import subprocess,tempfile,unittest,json
 from pathlib import Path
 from unittest.mock import Mock,patch
 from scripts.x369_device_lease import Lease,terminate_bounded,begin_supervision,kernel_cursor,kernel_since,require_cleanup
 from scripts.x369_runtime_metrics import ChildMonitor
 
 class BoundedSupervision(unittest.TestCase):
+    def test_existing_cold_boot_eligibility_is_read_only(self):
+        from scripts.x369_device_lease import COLD_BOOT_CHECKER_HEAD,COLD_BOOT_CHECKER_BLOB,sha
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            journal=lease.root/"kernel.jsonl";journal.write_text("observed")
+            receipt=lease.root/"receipt.json"
+            receipt.write_text(json.dumps(dict(schema="gfx803.cold-boot-operational.v1",
+                device="device",boot_id="boot",operator_cold_power_cycle_confirmed=True,
+                operational_candidate=True,physical_retirement_certified=False,
+                recovery_admitted=False,journal_sha256=sha(journal))))
+            with lease.lock():
+                lease.arm();pid=lease.row["pid"];lease.finish()
+            with lease.lock(check=False):
+                lease.observe_exit(pid,0,None,dict(complete=True,fault_lines=[],end_cursor="old"))
+                lease.row.update(requires_passive_observer=True,cold_boot_receipt=dict(
+                    checker_head=COLD_BOOT_CHECKER_HEAD,checker_blob=COLD_BOOT_CHECKER_BLOB,
+                    path=str(receipt),sha256=sha(receipt)))
+                lease.persist()
+                before=lease.state.read_bytes()
+                self.assertEqual(lease.check_current_cold_boot()["status"],"complete")
+                self.assertEqual(lease.state.read_bytes(),before)
+                journal.write_text("changed")
+                with self.assertRaises(ValueError):lease.check_current_cold_boot()
+                journal.write_text("observed")
+                lease.row["status"]="blocked";lease.persist()
+                with self.assertRaises(ValueError):lease.check_current_cold_boot()
+
     def test_unreaped_child_keeps_independent_latch(self):
         with tempfile.TemporaryDirectory() as tmp:
             lease=Lease(Path(tmp),"device","boot")
