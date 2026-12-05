@@ -266,10 +266,11 @@ def begin_supervision():
 
 def end_supervision(pid,returncode,token):
     lease=token.lease if isinstance(token,SupervisionToken) else local_lease()
-    try:
-        journal=kernel_since(token[1])
-        if GATE_OBSERVER is not None:GATE_OBSERVER.admit(0)
+    try:journal=kernel_since(token[1])
     except Exception as exc:journal=dict(complete=False,error=type(exc).__name__)
+    if GATE_OBSERVER is not None:
+        try:GATE_OBSERVER.admit(0)
+        except Exception as exc:journal.update(complete=False,observer_error=repr(exc))
     with lease.lock(check=False):
         lease.observe_exit(pid,returncode,token[0],journal)
 
