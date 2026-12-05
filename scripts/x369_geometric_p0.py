@@ -234,11 +234,17 @@ def main_run(a,lease=None):
     from scripts.x369_device_lease import write_atomic
     cpu_first=s.get("spv_forward") is not None
     if cpu_first:
+        require(deterministic,"resident startup retains deterministic algorithms")
         budget=host_admission(assets["teacher"],extra_bytes=s["spv_forward"]["allocation_bytes"])
         mark("startup.host_admission","observed",**budget)
     def gpu_identity():
         if lease is not None:lease.arm(source_head=s["source_head"],spec_sha256=file_sha256(spec),output=str(a.output.resolve()),stage="hip.runtime_identity")
         gpu=assert_gpu();gpu["torch"]=str(gpu["torch"])
+        if cpu_first:
+            import os
+            gpu["startup_runtime"]=dict(kernel=os.uname().release,device_pci=None if lease is None else lease.device,
+                torch_git_version=str(torch.version.git_version),fill_policy_before=bool(torch.utils.deterministic.fill_uninitialized_memory),
+                env={k:os.environ.get(k) for k in ("HSA_OVERRIDE_GFX_VERSION","ROC_ENABLE_PRE_VEGA","HIP_VISIBLE_DEVICES","ROCR_VISIBLE_DEVICES","CUDA_VISIBLE_DEVICES","HIP_LAUNCH_BLOCKING","HSA_ENABLE_SDMA","HSA_ENABLE_INTERRUPT")})
         return gpu
     gpu=gpu_identity() if not cpu_first else None
     def record_gpu(gpu):
@@ -269,6 +275,8 @@ def main_run(a,lease=None):
     require(type(eval_batch) is int and 1<=eval_batch<=a.eval_rows,"explicit dev batch within shard")
     probe=torch.as_tensor(tr[:1,:min(8,tr.shape[1])].copy(),dtype=torch.long)
     if cpu_first:
+        budget=host_admission(assets["teacher"],live_bytes=model_bytes(donor),extra_bytes=s["spv_forward"]["allocation_bytes"])
+        mark("startup.clone_host_admission","observed",**budget)
         with span("startup.cpu_c3_construction"):
             model,transfer=prepare_c3(donor,a.geometry,probe)
     else:model,transfer=transplant(donor,a.geometry,probe,"cuda:0")
