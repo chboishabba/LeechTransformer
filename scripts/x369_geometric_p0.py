@@ -249,7 +249,7 @@ def main_run(a,lease=None):
                 spv_policy=s.get("spv_forward"))
         require(str(gpu["architecture"]).startswith("gfx803"),"native gfx803")
     if gpu is not None:record_gpu(gpu)
-    donor=load_model(assets["teacher"],assets.get("config"))
+    donor=load_model(assets["teacher"],assets.get("config"),mmap=cpu_first)
     require(donor.cfg.moe_guarded_ffn==(s["mode"]=="student"),
             "strict student-only guarded or teacher-free deployed source")
     # admission(s,...) above independently rehashed all actual assets.
@@ -400,6 +400,11 @@ def main_run(a,lease=None):
         payload=model_bytes(model);cap=s["spv_forward"]
         need=payload+cap["allocation_bytes"]
         require(need<=cap["combined_budget_bytes"] and need<=gpu["memory_bytes"],"startup GPU model plus Vulkan cap")
+        if lease:
+            dev=Path("/sys/bus/pci/devices")/lease.device
+            total=int((dev/"mem_info_vram_total").read_text());used=int((dev/"mem_info_vram_used").read_text())
+            require(need<=total-used,"startup physical VRAM headroom")
+            mark("startup.vram_admission","observed",physical_total=total,physical_used=used,model_plus_vulkan_cap_bytes=need)
         budget=host_admission(assets["teacher"],live_bytes=payload,extra_bytes=cap["allocation_bytes"])
         mark("startup.final_resource_admission","observed",**budget,model_plus_vulkan_cap_bytes=need)
         proof=d/"native_startup.json"
