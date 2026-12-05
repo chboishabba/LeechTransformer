@@ -8,10 +8,29 @@ from scripts.x369_geometric_campaign import generation_jobs
 from scripts.x369_gate_f_run import arm_specs
 from scripts.x369_gate_f_compare import compare_reports,milestone_clock
 from scripts.x369_process_owner_learning import durable_receipt
-from scripts.x369_corpus_admission import strict_json
+from scripts.x369_corpus_admission import strict_json,canonical_trace,trace_equal
 from scripts.gfx803_moe_gpu_gate import file_sha256 as sha
 
 class GateFReadiness(unittest.TestCase):
+    def test_trace_checkpoint_json_roundtrip(self):
+        trace=[dict(step=1,shader_identities=({"sha256":"abc","local_size":(16,1,1)},))]
+        receipt=json.loads(json.dumps(trace))
+        self.assertNotEqual(trace,receipt)
+        self.assertTrue(trace_equal(trace,receipt))
+        self.assertEqual(canonical_trace(trace),receipt)
+        with tempfile.TemporaryDirectory() as tmp:
+            cp=Path(tmp)/"state.pt"
+            payload=dict(trace=canonical_trace(trace),model_state_dict={"w":torch.tensor([1.0])})
+            torch.save(payload,cp)
+            restored=torch.load(cp,map_location="cpu",weights_only=True)
+            self.assertTrue(exact_tree(payload,restored))
+            self.assertTrue(trace_equal(restored["trace"],receipt))
+        for changed in ([dict(step=True,shader_identities=receipt[0]["shader_identities"])],
+                        [dict(step=1,shader_identities=[{"sha256":"bad","local_size":[16,1,1]}])]):
+            self.assertFalse(trace_equal(trace,changed))
+        for invalid in ([{"x":float("nan")}],[{1:"bad"}],[{"x":{1,2}}]):
+            with self.assertRaises(ValueError):canonical_trace(invalid)
+
     def fixture(self,root,rolling=True):
         reg=dict(spec={},schedule=[1,2,3,4],initial_model_sha256="initial",method="adamw")
         if rolling:reg["spec"]["checkpoint_retention"]=dict(kind="milestone_latest_v1",
