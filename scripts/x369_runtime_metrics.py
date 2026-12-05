@@ -110,10 +110,15 @@ class ChildMonitor:
             if self.stop_event.wait(self.interval):break
     def start(self):self.thread.start()
     def finish(self):
-        self.stop_event.set();self.thread.join()
+        self.stop_event.set();self.thread.join(timeout=1.0)
+        if self.thread.is_alive():
+            # Do not read lists concurrently with a blocked sysfs sample.
+            return dict(sample_interval_seconds=self.interval,
+                observation_complete=False,monitor_join_timeout=True,
+                energy_full_interval_measured=False,process_energy_attributed=False)
         span=self.power[-1][0]-self.power[0][0] if len(self.power)>1 else 0.
         energy=sum((b[0]-a[0])*(a[1]+b[1])/2 for a,b in zip(self.power,self.power[1:])) if span else None
-        return dict(sample_interval_seconds=self.interval,
+        return dict(sample_interval_seconds=self.interval,observation_complete=True,
             child_rss_peak_sampled_bytes=max(self.rss,default=None),
             child_hwm_peak_observed_bytes=max(self.hwm,default=None),rss_samples=len(self.rss),
             device=None if self.device is None else str(self.device),

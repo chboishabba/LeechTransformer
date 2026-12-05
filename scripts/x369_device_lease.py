@@ -40,6 +40,8 @@ class Lease:
     def read(self):
         return json.loads(self.state.read_text()) if self.state.exists() else None
     def check(self):
+        if any(self.root.glob("supervisor-fault-*.json")):
+            raise ValueError("LILA device blocked: unresolved supervisor fault; independent recovery required")
         old=self.read()
         if old is not None and (old.get("status")!="complete" or old.get("device")!=self.device
                 or old.get("boot_id")!=self.boot_id or old.get("physical_retirement_certified") is not False):
@@ -109,7 +111,8 @@ class Lease:
         self.row=dict(old,exit_returncode=returncode,exit_observed_ns=time.time_ns(),
             kernel_observation=journal,physical_retirement_certified=False,reset_generation=None)
         clean=(type(returncode) is int and returncode==0 and old["status"]=="workload_returned"
-            and journal.get("complete") is True and not journal.get("fault_lines"))
+            and journal.get("complete") is True and not journal.get("fault_lines")
+            and not any(self.root.glob("supervisor-fault-*.json")))
         self.row["status"]="complete" if clean else "blocked"
         self.persist()
         if not clean:raise ValueError("GPU child exit not admitted; device blocked")
@@ -144,13 +147,33 @@ def end_supervision(pid,returncode,token):
     with lease.lock(check=False):
         lease.observe_exit(pid,returncode,token[0],journal)
 
+def terminate_bounded(p,token,*,grace=2.0):
+    """Persist parent-owned refusal before signalling a still-live child.
+
+    The child may hold lease.lock in uninterruptible kernel sleep. The
+    independent fault file cannot wait for that lock or be overwritten
+    by a later Lease.finish.
+    """
+    if p.poll() is not None:return
+    lease=local_lease()
+    lease.root.mkdir(parents=True,exist_ok=True,mode=0o700)
+    write_atomic(lease.root/("supervisor-fault-"+uuid.uuid4().hex+".json"),
+        dict(schema="x369.supervisor-fault.v1",device=lease.device,
+             boot_id=lease.boot_id,pid=p.pid,previous_attempt_id=token[0],
+             kernel_cursor=token[1],reason="termination_required",
+             realtime_ns=time.time_ns(),physical_retirement_certified=False))
+    try:p.kill()
+    except ProcessLookupError:pass
+    # No exit receipt can be fabricated while the task is unreaped.
+    p.wait(timeout=grace)
+
 def supervised_run(cmd,*,cwd,timeout):
     token=begin_supervision()
     p=subprocess.Popen(cmd,cwd=cwd)
     try:
         rc=p.wait(timeout=timeout)
     finally:
-        if p.poll() is None:p.kill();p.wait()
+        terminate_bounded(p,token)
         end_supervision(p.pid,p.returncode,token)
     if rc:raise subprocess.CalledProcessError(rc,cmd)
 

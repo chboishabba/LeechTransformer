@@ -264,7 +264,7 @@ def invoke(a,arm,action,*extra):
     monitor=None;resources=None;proc=None
     try:
         from scripts.x369_runtime_metrics import ChildMonitor
-        from scripts.x369_device_lease import begin_supervision,end_supervision
+        from scripts.x369_device_lease import begin_supervision,end_supervision,terminate_bounded
         token=begin_supervision()
         proc=subprocess.Popen(cmd,cwd=ROOT)
         try:
@@ -272,10 +272,13 @@ def invoke(a,arm,action,*extra):
             code=proc.wait(timeout=max(0.,a.timeout-(time.perf_counter()-tic)))
             if code:raise subprocess.CalledProcessError(code,cmd)
         finally:
-            if proc.poll() is None:proc.kill();proc.wait()
             try:
-                if monitor is not None:resources=monitor.finish()
-            finally:end_supervision(proc.pid,proc.returncode,token)
+                terminate_bounded(proc,token)
+            finally:
+                try:
+                    if monitor is not None:resources=monitor.finish()
+                finally:
+                    if proc.poll() is not None:end_supervision(proc.pid,proc.returncode,token)
     except subprocess.TimeoutExpired:
         status="timeout";code=None;raise
     except subprocess.CalledProcessError as e:
