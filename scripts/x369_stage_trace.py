@@ -17,6 +17,9 @@ _STEP=contextvars.ContextVar("x369_stage_step",default=None)
 _SERIAL=itertools.count()
 _ENABLED=os.environ.get("X369_STAGE_TRACE")=="1"
 
+def enabled():
+    return _ENABLED
+
 def mark(stage,event,**fields):
     if not _ENABLED:return
     row=dict(schema="x369.stage.v1",stage=stage,event=event,
