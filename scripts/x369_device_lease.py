@@ -297,6 +297,11 @@ def begin_supervision():
                     lease.persist()
                     raise ValueError("inter-child journal not admitted; device blocked") from exc
                 cursor=gap["end_cursor"]
+            if os.environ.get("X369_REQUIRE_HEADLESS")=="1":
+                from scripts.x369_headless_admission import admit
+                if GATE_OBSERVER is None:raise ValueError("headless acceptance requires passive observer")
+                q=admit(lease.device)
+                write_atomic(GATE_OBSERVER.root/("headless-before-"+uuid.uuid4().hex+".json"),q)
         return SupervisionToken(lease,guard,None if old is None else old["attempt_id"],cursor)
     except BaseException:
         guard.close();raise
@@ -317,6 +322,14 @@ def end_supervision(pid,returncode,token):
         journal.update(observer_session_id=GATE_OBSERVER.id,observer_path=str(GATE_OBSERVER.root))
         try:GATE_OBSERVER.admit(0)
         except Exception as exc:journal.update(complete=False,observer_error=repr(exc))
+    if os.environ.get("X369_REQUIRE_HEADLESS")=="1":
+        try:
+            from scripts.x369_headless_admission import admit
+            q=admit(lease.device)
+            path=GATE_OBSERVER.root/("headless-after-"+str(pid)+"-"+uuid.uuid4().hex+".json")
+            write_atomic(path,q)
+            journal.update(headless_capture_path=str(path),headless_capture_sha256=sha(path))
+        except Exception as exc:journal.update(complete=False,headless_error=repr(exc))
     # Collect post-exit core metadata without submitting a GPU command.
     if returncode!=0 or journal.get("fault_lines") or journal.get("complete") is not True:
         try:
