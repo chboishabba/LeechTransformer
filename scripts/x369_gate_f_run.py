@@ -254,7 +254,7 @@ def run(a):
                     out=root/f"parity_{label}";sp=root/f"{label}.json";rp=out/"result.json"
                     if label=="spv_adaptive":
                         import sys
-                        source_gate(root,m,"spv",("tests.test_x369_spv_model",))
+                        source_gate(root,m,"spv",("tests.test_x369_spv_model","tests.test_x369_startup"))
                         # Use the actual production registration and its
                         # immutable preflight receipts, not a second proof
                         # directory that would repeat the same full shader tests.
