@@ -51,9 +51,11 @@ class Lease:
             if check:self.check()
             yield self
     def persist(self):
-        write_atomic(self.state,self.row)
+        # Publish completion only after durable event history. If the
+        # final state write fails, the older active state still refuses.
         with (self.root/("attempt-"+self.row["attempt_id"]+".jsonl")).open("a") as f:
             f.write(json.dumps(self.row,allow_nan=False)+"\n");f.flush();os.fsync(f.fileno())
+        write_atomic(self.state,self.row)
     def arm(self,**fields):
         if self.armed:raise ValueError("device already armed")
         self.row=dict(schema="x369.device-lease.v1",status="active",device=self.device,
