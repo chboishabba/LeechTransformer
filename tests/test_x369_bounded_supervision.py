@@ -33,7 +33,7 @@ class BoundedSupervision(unittest.TestCase):
                     begin_supervision()
             self.assertEqual(lease.read()["status"],"blocked")
     def test_cursor_loss_refuses(self):
-        q=Mock(stdout='{"__CURSOR":"different","MESSAGE":"unrelated"}\\n')
+        q=Mock(stdout='{"__CURSOR":"different","MESSAGE":"unrelated"}\n')
         with patch("scripts.x369_device_lease.subprocess.run",return_value=q):
             with self.assertRaisesRegex(ValueError,"cursor not reopened"):
                 kernel_since("old")
