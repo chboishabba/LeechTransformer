@@ -13,7 +13,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from models.x369_spv_recurrence import core_module,layout,packed_weights,packed_layout,ROOT
-from scripts.x369_stage_trace import span,traced
+from scripts.x369_stage_trace import mark,span,traced
 
 def policy(spec):
     p=spec.get("spv_forward")
@@ -349,8 +349,13 @@ class ResidentAR:
         if fresh or not was_valid:
             _,r=self.input_program.run({"tokens":a.astype(np.uint32),"targets":b.astype(np.uint32)})
             receipts.append(r)
-        for program in self.segments[earliest:]:
-            _,r=program.run();receipts.append(r)
+        for index,program in enumerate(self.segments[earliest:],start=earliest):
+            with span("vulkan.segment",segment=index):
+                _,r=program.run()
+                mark("vulkan.segment_receipt","observed",segment=index,
+                    submit_to_fence_seconds=r["submit_to_fence_seconds"],dispatches=r["dispatches"],
+                    upload_bytes=r["upload_bytes"],download_bytes=r["download_bytes"])
+            receipts.append(r)
             if r["submit_to_fence_seconds"]>.5:
                 raise ValueError("resident segment exceeded 0.5s measured submission budget")
         self.executed_segments+=len(self.segments)-earliest
