@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 phase="${1:-host}"
-case "$phase" in host|run) ;; *) echo "usage: $0 host|run" >&2; exit 2;; esac
+case "$phase" in host|run|continue) ;; *) echo "usage: $0 host|run|continue" >&2; exit 2;; esac
 : "${GFX803_ROOT:?Set GFX803_ROOT to the gfx803_compat_graph checkout}"
 PYTHON="${PYTHON:-python}"
 CORE_ROOT="${CORE_ROOT:-/home/c/Documents/code/dashiCORE_6a47eb1b}"
@@ -41,10 +41,14 @@ observer=(--gfx803-observer-root "$GFX803_ROOT" --gfx803-observer-head "$GFX_HEA
 echo "Host-only readiness; logs: $LOG"
 "$PYTHON" -u -m scripts.x369_gate_f_run prepare "${prepare[@]}" "${observer[@]}" --host-only 2>&1 | tee "$LOG/host-readiness.log"
 if [[ "$phase" == host ]]; then exit 0; fi
+if [[ "$phase" == continue ]]; then
+    "$PYTHON" -u -m scripts.x369_device_lease check-cold-boot 2>&1 | tee "$LOG/continued-admission.log"
+else
 # Cold boot admission is a distinct operational candidate, never a same-boot
 # recovery receipt. Preserve existing lease history. No privileged GPU command.
 "$PYTHON" -u -m scripts.x369_device_lease admit-cold-boot --gfx803-root "$GFX803_ROOT" \
     --evidence "$INCIDENT" --incident-boot-id "$INCIDENT_BOOT" --cold-power-cycle-confirmed 2>&1 | tee "$LOG/cold-admission.log"
+fi
 "$PYTHON" -u -m scripts.x369_gate_f_run prepare "${prepare[@]}" "${observer[@]}" 2>&1 | tee "$LOG/prepare.log"
 "$PYTHON" -u -m scripts.x369_gate_f_run advance --output "$OUT" --admission-only "${observer[@]}" 2>&1 | tee "$LOG/admission.log"
 "$PYTHON" -u -m scripts.x369_gate_f_run advance --output "$OUT" --primary-only --chunks 1 "${observer[@]}" 2>&1 | tee "$LOG/step8.log"
