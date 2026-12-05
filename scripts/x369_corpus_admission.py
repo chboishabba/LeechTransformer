@@ -32,6 +32,30 @@ def strict_json(raw):
         return d
     return json.loads(raw, object_pairs_hook=pairs)
 
+def canonical_trace(trace):
+    """Normalize JSON telemetry only; reject lossy/nonfinite conversions.
+
+    Tuple/list is the sole permitted representation equivalence. Never use
+    this for tensors, optimizer state, RNG state or model configuration.
+    """
+    def visit(x):
+        if type(x) is dict:
+            require(all(type(k) is str for k in x), "trace keys must be strings")
+            return {k:visit(v) for k,v in x.items()}
+        if type(x) in (tuple,list):
+            return [visit(v) for v in x]
+        require(type(x) in (str,int,float,bool,type(None)), "non-JSON trace value")
+        return x
+    require(type(trace) in (tuple,list), "trace must be a sequence")
+    normalized=visit(trace)
+    # Validate finite floating-point values before publication/comparison.
+    json.dumps(normalized,allow_nan=False)
+    return normalized
+
+def trace_equal(a,b):
+    return json.dumps(canonical_trace(a),sort_keys=True,allow_nan=False)==json.dumps(
+        canonical_trace(b),sort_keys=True,allow_nan=False)
+
 def text_id(x):
     return isinstance(x, str) and bool(x.strip())
 
