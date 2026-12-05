@@ -429,8 +429,9 @@ def main_run(a):
         rows=deterministic_indices(len(tr),s["batch"],1,s["seed"])
         ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
         before=model_digest(model);pr=problem(ids,reg,s["seed"]+1)
-        with ResidentAR(model,s["batch"],pr[0].shape[1],spv) as backend:
-            result=(admit_local if a.preflight_case=="spv_local" else admit)(backend,pr)
+        with step_scope(step),span("vulkan.source_admission",case=a.preflight_case):
+            with ResidentAR(model,s["batch"],pr[0].shape[1],spv) as backend:
+                result=(admit_local if a.preflight_case=="spv_local" else admit)(backend,pr)
         require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"SPIR-V source changed")
         q=dict(case=a.preflight_case,objective=a.objective,method=a.method,step=step,
             registration_sha256=file_sha256(mp),model_before_sha256=before,
