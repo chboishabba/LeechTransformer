@@ -10,6 +10,7 @@ import numpy as np
 import torch
 from scripts.x369_p0_active import load_model,initialise,admission,validate_data,generate as ar_generate
 from scripts.x369_corpus_admission import require,strict_json
+from scripts.x369_stage_trace import enabled,mark,span,step_scope
 from scripts.x369_source_acceptance import source_identity,model_digest
 from scripts.gfx803_moe_gpu_gate import file_sha256
 from scripts.train_lila_dense_gpu_smoke import (assert_gpu,deterministic_indices,atomic_torch,
@@ -230,6 +231,10 @@ def main_run(a):
     torch.use_deterministic_algorithms(deterministic)
     src=source_identity(ROOT,s["source_head"]);gpu=assert_gpu();gpu["torch"]=str(gpu["torch"])
     gpu["deterministic_algorithms"]=torch.are_deterministic_algorithms_enabled()
+    if enabled():
+        mark("child.identity","observed",action=a.action,case=a.preflight_case,source_head=s["source_head"],
+            spec_sha256=file_sha256(spec),spec_path=str(spec),output=str(a.output.resolve()),runtime=gpu,
+            spv_policy=s.get("spv_forward"))
     require(str(gpu["architecture"]).startswith("gfx803"),"native gfx803")
     donor=load_model(assets["teacher"],assets.get("config"))
     require(donor.cfg.moe_guarded_ffn==(s["mode"]=="student"),
@@ -518,7 +523,8 @@ def main_run(a):
         if spv is not None:
             from models.x369_spv_model import ResidentAR
             setup_start=time.perf_counter()
-            backend=ResidentAR(model,s["batch"],tr.shape[1]-1,spv)
+            with span("vulkan.resident_setup"):
+                backend=ResidentAR(model,s["batch"],tr.shape[1]-1,spv)
             spv_setup=time.perf_counter()-setup_start
         for t in range(step+1,end+1):
             rows=deterministic_indices(len(tr),s["batch"],t,s["seed"])
@@ -528,7 +534,9 @@ def main_run(a):
             allocated_before=torch.cuda.memory_allocated();tic=time.perf_counter()
             if backend is not None:
                 from scripts.x369_spv_learning import step as resident_step
-                try:q=resident_step(backend,model,pr,t,s["learning_rate"],a.sigma,coupled=joint_secant)
+                try:
+                    with step_scope(t),span("learning.update",corpus_rows=list(map(int,rows)) if enabled() else None):
+                        q=resident_step(backend,model,pr,t,s["learning_rate"],a.sigma,coupled=joint_secant)
                 except ValueError as exc:
                     raise ValueError(f"resident update refused at step={t}, corpus_rows={list(map(int,rows))}: {exc}") from exc
             elif a.method=="process_federated" and t%4==2:
@@ -613,12 +621,15 @@ def main_run(a):
                     backward_seconds=backward_seconds,optimizer_seconds=optimizer_seconds)
                 if activity is not None:q.update(fixed_executor_activity=activity)
                 if credit_receipt is not None:q.update(sparse_credit=credit_receipt,development_consumer="dense_fibre")
-            torch.cuda.synchronize();secs=time.perf_counter()-tic
+            with step_scope(t),span("pytorch.existing_step_fence"):
+                torch.cuda.synchronize()
+            secs=time.perf_counter()-tic
             if backend is not None:
                 q["resident_setup_seconds"]=spv_setup if t==step+1 else 0.
                 secs+=q["resident_setup_seconds"]
                 if t==end:
-                    close_start=time.perf_counter();backend.close()
+                    close_start=time.perf_counter()
+                    with step_scope(t),span("vulkan.resident_close"):backend.close()
                     q["resident_close_seconds"]=time.perf_counter()-close_start
                     secs+=q["resident_close_seconds"]
             if resident is not None:
@@ -633,6 +644,11 @@ def main_run(a):
                 peak_reserved_bytes=torch.cuda.max_memory_reserved(),
                 worker_parameter_bytes=0 if parts is None else sum(p.worker_parameter_bytes for p in parts))
             trace.append(q);print(json.dumps(q,allow_nan=False),flush=True)
+            if enabled():
+                with step_scope(t):mark("learning.step_receipt","observed",seconds=secs,
+                    target_tokens=q["target_tokens"],tokens_per_second=q["tokens_per_second"],
+                    peak_bytes=q["peak_bytes"],peak_reserved_bytes=q["peak_reserved_bytes"],
+                    accepted=q.get("accepted"),spv_forward=q.get("spv_forward"))
         check_pair_bytes(paired)
         require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"source changed")
         if registered_probe:
@@ -1103,5 +1119,8 @@ def main():
     p.add_argument("--future-edges",type=int,default=16);p.add_argument("--future-seconds",type=float,default=30.)
     p.add_argument("--future-resume",type=Path);p.add_argument("--future-resume-sha256")
     a=p.parse_args()
+    if enabled():
+        import sys
+        mark("child.command","observed",argv=sys.argv)
     with run_lock(a.output.resolve()):main_run(a)
 if __name__=="__main__":main()
