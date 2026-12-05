@@ -41,7 +41,8 @@ class Lease:
         return json.loads(self.state.read_text()) if self.state.exists() else None
     def check(self):
         old=self.read()
-        if old is not None and old["status"] not in ("complete","recovered") or old is not None and old.get("device")!=self.device:
+        if old is not None and (old.get("status")!="complete" or old.get("device")!=self.device
+                or old.get("boot_id")!=self.boot_id or old.get("physical_retirement_certified") is not False):
             raise ValueError(f"LILA device blocked: {self.state}; independent recovery admission required")
     @contextlib.contextmanager
     def lock(self,*,check=True):
@@ -59,7 +60,7 @@ class Lease:
     def arm(self,**fields):
         if self.armed:raise ValueError("device already armed")
         self.row=dict(schema="x369.device-lease.v1",status="active",device=self.device,
-            boot_id=self.boot_id,pid=os.getpid(),attempt_id=uuid.uuid4().hex,
+            boot_id=self.boot_id,pid=os.getpid(),attempt_id=uuid.uuid4().hex,reset_generation=None,
             realtime_ns=time.time_ns(),monotonic_ns=time.monotonic_ns(),**fields)
         self.persist();self.armed=True
     def stage(self,name):
@@ -74,16 +75,18 @@ class Lease:
     def adopt_fault(self,evidence,incident_boot_id):
         # Import an already preserved incident predating this owner.
         # This cannot admit recovery or replace an unresolved fault.
-        self.check()
+        old=self.read()
+        if old is not None and old.get("status") not in ("complete","recovered"):
+            raise ValueError("existing unresolved fault retained")
         self.row=dict(schema="x369.device-lease.v1",status="blocked",device=self.device,
-            boot_id=incident_boot_id,pid=None,attempt_id=uuid.uuid4().hex,
+            boot_id=incident_boot_id,pid=None,attempt_id=uuid.uuid4().hex,reset_generation=None,
             realtime_ns=time.time_ns(),stage="external_incident",
             incident_evidence_sha256=sha(evidence),incident_evidence_path=str(evidence.resolve()))
         self.persist()
     def recover(self,receipt,evidence):
         """External worker/operator attestation, not an automatic reset test."""
         old=self.read()
-        if old is None or old["status"] not in ("active","blocked"):
+        if old is None or old["status"] not in ("active","blocked","workload_returned"):
             raise ValueError("no pending fault to release")
         # No physical retirement/admission authority is deployed yet.
         # A caller-authored passed boolean (v1 or otherwise) must never clear a fault.
@@ -93,12 +96,18 @@ class Lease:
         """Called by the parent after wait(), under the same device lock."""
         old=self.read()
         if old is None or old.get("attempt_id")==attempt_before:
-            if returncode==0:raise ValueError("GPU child produced no lease attempt")
-            return
+            if returncode!=0 and journal.get("complete") is True and not journal.get("fault_lines"):
+                return  # CPU-only refusal before arm
+            self.row=dict(schema="x369.device-lease.v1",status="blocked",device=self.device,
+                boot_id=self.boot_id,pid=pid,attempt_id=uuid.uuid4().hex,
+                stage="missing_child_attempt",exit_returncode=returncode,kernel_observation=journal,
+                physical_retirement_certified=False)
+            self.persist()
+            raise ValueError("missing GPU child attempt; device blocked")
         if old.get("pid")!=pid or old.get("boot_id")!=self.boot_id:
             raise ValueError("child lease identity mismatch")
         self.row=dict(old,exit_returncode=returncode,exit_observed_ns=time.time_ns(),
-            kernel_observation=journal,physical_retirement_certified=False)
+            kernel_observation=journal,physical_retirement_certified=False,reset_generation=None)
         clean=(type(returncode) is int and returncode==0 and old["status"]=="workload_returned"
             and journal.get("complete") is True and not journal.get("fault_lines"))
         self.row["status"]="complete" if clean else "blocked"
