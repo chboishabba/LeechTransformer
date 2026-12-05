@@ -4,7 +4,7 @@ No score-based model selection, no CPU model fallback, no heldout.
 All candidate specifications bind the same original warm bytes and
 deterministic sampler. Every candidate child retains the <=90s deadline.
 """
-import copy,json,math,subprocess,sys,time
+import copy,json,math,os,subprocess,sys,time
 from pathlib import Path
 from scripts.x369_corpus_admission import require,strict_json
 from scripts.gfx803_moe_gpu_gate import file_sha256 as sha
@@ -55,6 +55,7 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
                 require(q["spec_sha256"]==sha(sp) and q["case"]==case,"attempt identity")
                 if q["status"]=="complete":
                     require(rp.is_file() and q["receipt_sha256"]==sha(rp),"attempt receipt changed")
+                if os.environ.get("X369_STOP_ON_CHILD_FAILURE")=="1":require(q["status"]=="complete","prior failed child preserved; stop")
                 return q
             cmd=[sys.executable,"-m","scripts.x369_geometric_p0","preflight",
                  "--spec",str(sp),"--output",str(d),"--method",method,"--objective","ar",
@@ -69,7 +70,9 @@ def select_execution(base,root,*,batches,modes,chunk,minimum,timeout,clock_budge
             if status=="complete":require(rp.is_file(),"complete probe needs receipt")
             q=dict(case=case,status=status,error=error,elapsed_seconds=elapsed,spec_sha256=sha(sp),
                 receipt_sha256=sha(rp) if status=="complete" else None)
-            exclusive_json(out,q);return q
+            exclusive_json(out,q)
+            if os.environ.get("X369_STOP_ON_CHILD_FAILURE")=="1":require(status=="complete","failed child preserved; stop")
+            return q
         def receipt(sp,d,case):
             rp=d/f"preflight_000000_{case}.json";mp=d/"registration.json"
             q=strict_json(rp.read_bytes());reg=strict_json(mp.read_bytes())
