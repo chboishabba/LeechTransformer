@@ -69,6 +69,15 @@ class Lease:
         self.row.update(status="complete" if error is None else "blocked",
             error_type=None if error is None else type(error).__name__,finished_ns=time.time_ns())
         self.persist()
+    def adopt_fault(self,evidence,incident_boot_id):
+        # Import an already preserved incident predating this owner.
+        # This cannot admit recovery or replace an unresolved fault.
+        self.check()
+        self.row=dict(schema="x369.device-lease.v1",status="blocked",device=self.device,
+            boot_id=incident_boot_id,pid=None,attempt_id=uuid.uuid4().hex,
+            realtime_ns=time.time_ns(),stage="external_incident",
+            incident_evidence_sha256=sha(evidence),incident_evidence_path=str(evidence.resolve()))
+        self.persist()
     def recover(self,receipt,evidence):
         """External worker/operator attestation, not an automatic reset test."""
         old=self.read()
@@ -104,10 +113,14 @@ def device_session():
 if __name__=="__main__":
     import argparse
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("status","recover"))
+    p.add_argument("action",choices=("status","adopt-fault","recover"))
     p.add_argument("--receipt",type=Path);p.add_argument("--evidence",type=Path)
+    p.add_argument("--incident-boot-id")
     a=p.parse_args();lease=local_lease()
     with lease.lock(check=False):
+        if a.action=="adopt-fault":
+            if a.evidence is None or not a.incident_boot_id:p.error("preserved fault evidence and incident boot ID required")
+            lease.adopt_fault(a.evidence,a.incident_boot_id)
         if a.action=="recover":
             if a.receipt is None or a.evidence is None:p.error("external receipt and evidence required")
             lease.recover(a.receipt,a.evidence)
