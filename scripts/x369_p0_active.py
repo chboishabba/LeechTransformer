@@ -24,8 +24,8 @@ from scripts.x369_dense_corpus_eval import geometry
 ROOT=Path(__file__).resolve().parents[1]
 SCHEMA_ID="x369.p0-active.v1"
 
-def load_model(path,config=None):
-    weights,saved=checkpoint_parts(path)
+def load_model(path,config=None,*,mmap=False):
+    weights,saved=checkpoint_parts(path,mmap=mmap)
     extra=strict_json(config.read_bytes()) if config else {}
     fields=set(LeechConfig.__dataclass_fields__)
     require(set(extra)<=fields,"unknown model config")
