@@ -125,6 +125,7 @@ def prepare(a):
             if shader_receipt.exists():require(strict_json(shader_receipt.read_bytes())==shader_result,"shader admission changed")
             else:exclusive_json(shader_receipt,shader_result)
             source_gate(probe_root,{"source_head":s["source_head"]},"spv",("tests.test_x369_spv_model","tests.test_x369_startup"))
+            source_gate(probe_root,{"source_head":s["source_head"]},"lifecycle",("tests.test_x369_bounded_supervision","tests.test_x369_gfx803_observer","tests.test_x369_fourier_credit","tests.test_x369_stage_trace"))
             import numpy as np
             train=np.load(s["train_ids"]["path"],mmap_mode="r",allow_pickle=False)
             require(all(type(b) is int and 1<=b<=len(train) for b in batches),
