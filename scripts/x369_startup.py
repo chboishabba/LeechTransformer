@@ -112,6 +112,19 @@ def prepare_c3(donor,geometry,probe):
         "ordinary coherent C2/C3 startup only")
     new=clone_c2_with_zero_c3_residual(donor,geometry).eval()
     require(buffer_digest(donor)==buffer_digest(new),"inherited nonpersistent buffers differ")
+    # Check actual inherited layout and alias partition before the donor
+    # is released. The native view must refer to the same carrier.
+    def signature(m):
+        rows=list(m.named_parameters(remove_duplicate=False))+list(m.named_buffers(remove_duplicate=False))
+        groups={};out={}
+        for name,t in rows:
+            if name.endswith(".c3_residual_weight"):continue
+            key=t.untyped_storage().data_ptr();first=groups.setdefault(key,name)
+            out[name]=(tuple(t.shape),tuple(t.stride()),str(t.dtype),t.storage_offset(),first)
+        return out
+    require(signature(donor)==signature(new),"inherited startup storage topology differs")
+    require([type(v) for v in donor.modules()]==[type(v) for v in new.modules()],"C2/C3 module topology differs")
+    copy_plan(new)
     require(equal(observe(donor,probe),observe(new,probe)),"CPU C2/C3 same-function probe")
     return new,dict(transplant=True,cpu_exact_probe=True,native_probe_separate=True,
         probe_shape=list(probe.shape),probe_sha256=hashlib.sha256(probe.numpy().tobytes()).hexdigest(),
@@ -140,7 +153,8 @@ def original_c2_view(m):
 
 @torch.no_grad()
 def native_probe(m,probe):
-    require(not m.training and all(not bool(b.moe.c3_residual_weight.count_nonzero()) for b in m.blocks),
+    require(next(m.parameters()).device.type=="cuda" and not m.training
+        and all(not bool(b.moe.c3_residual_weight.count_nonzero()) for b in m.blocks),
         "native probe requires actual zero-residual initial model")
     x=probe.to(next(m.parameters()).device)
     modes=[getattr(b.moe,"_fixed_executor","source") for b in m.blocks]
