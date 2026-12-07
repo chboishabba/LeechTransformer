@@ -60,6 +60,10 @@ def retained_route_fault_report(obs,k,limit=8):
             original_gap_bits=int(obs[b,t,3*k])) for b,t in sites[:limit]],
         observation_sha256=hashlib.sha256(obs.tobytes()).hexdigest())
 
+class RetainedRouteBaselineRefusal(ValueError):
+    """Only the unchanged-weight, already-fenced route guard rejected."""
+    pass
+
 class ResidentAR:
     def __init__(self,model,B,T,p):
         if (model.training or model.cfg.attention_mode!="kv"
@@ -733,7 +737,8 @@ def admit_local(backend,problem):
         local=route_reweight(m,problem,ctx["route_context"])
         if not source_exact(source,local[2:5]):raise ValueError("source route baseline differs")
         inc=backend.run(problem,full=True,route_parameter=p)
-        if inc is None or not exact(ref["readout"],inc["readout"]):raise ValueError("native retained route baseline differs")
+        if inc is None or not exact(ref["readout"],inc["readout"]):
+            raise RetainedRouteBaselineRefusal("native retained route baseline differs")
         # Exercise an actual changed relative coefficient, not common gauge.
         k=p.shape[-1]//2;old=p[0,k].clone()
         from scripts.x369_geometric_learning import RouteCellChanged
