@@ -222,6 +222,10 @@ class SignedPortObservation(unittest.TestCase):
         r=receipt([q],[(b,t)],allow_transport=True)
         self.assertFalse(r["raw_ordered_gate_passed"])
         self.assertTrue(verify(r,allow_transport=True,batch=1))
+        from copy import deepcopy
+        from models.x369_signed_port_observation import encode
+        changed=deepcopy(r);changed["registered"][0]["ids"]=encode(a,"<i8")
+        with self.assertRaises(ValueError):verify(changed,allow_transport=True,batch=1)
         with self.assertRaises(ValueError):receipt([q],[(a,s)],allow_transport=True)
         with self.assertRaises(ValueError):verify(r,allow_transport=False,batch=1)
         with self.assertRaises(ValueError):verify(r,allow_transport=True,batch=2)

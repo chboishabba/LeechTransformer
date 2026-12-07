@@ -48,24 +48,27 @@ def layer(lids,lsigns,lweights,nids,nsigns,nweights,*,allow_transport):
 
 def receipt(layers,registered_routes,*,allow_transport):
     need(len(layers)>0 and len(layers)==len(registered_routes),"registered layer coverage")
+    registered=[]
     for q,(ids,signs) in zip(layers,registered_routes):
         shape=tuple(q["shape"])
         need(np.array_equal(decode(q["native_ids"],"<i8",shape),ids)
              and np.array_equal(decode(q["native_signs"],"<f4",shape),signs),"raw registered/native ordered equality")
-    return dict(schema=SCHEMA,allow_transport=allow_transport,layers=layers,
+        registered.append(dict(ids=encode(ids,"<i8"),signs=encode(signs,"<f4")))
+    return dict(schema=SCHEMA,allow_transport=allow_transport,layers=layers,registered=registered,
         raw_ordered_gate_passed=all(q["raw_ids_exact"] and q["raw_signs_exact"] for q in layers),
         registered_ordered_exact=True,nonidentity_sites=sum(q["nonidentity_sites"] for q in layers))
 
 def verify(q,*,allow_transport,batch):
     need(q["schema"]==SCHEMA and q["allow_transport"] is allow_transport and q["registered_ordered_exact"] is True,"versioned observation contract")
     reconstructed=[];registered=[]
-    for record in q["layers"]:
+    need(len(q["registered"])==len(q["layers"]),"registered witness coverage")
+    for record,source in zip(q["layers"],q["registered"]):
         shape=tuple(record["shape"])
         need(len(shape)==3 and all(type(d) is int and d>0 for d in shape) and shape[0]==batch,"observation extent")
         names=("literal_ids","literal_signs","literal_weights","native_ids","native_signs","native_weights")
         arrays=[decode(record[n],"<i8" if n.endswith("_ids") else "<f4",shape) for n in names]
         _,actual=layer(*arrays,allow_transport=allow_transport)
         need(record==actual,"replayed signed port witness")
-        reconstructed.append(actual);registered.append((arrays[3],arrays[4]))
+        reconstructed.append(actual);registered.append((decode(source["ids"],"<i8",shape),decode(source["signs"],"<f4",shape)))
     need(q==receipt(reconstructed,registered,allow_transport=allow_transport),"observation summary identity")
     return True
