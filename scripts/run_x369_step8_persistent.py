@@ -22,7 +22,8 @@ MODULES=("tests.test_x369_queue_transition","tests.test_x369_runtime_phase_isola
     "tests.test_x369_persistent_transition","tests.test_x369_spv_model",
     "tests.test_x369_startup","tests.test_x369_parallel2_contract",
     "tests.test_x369_bounded_supervision","tests.test_x369_gfx803_observer",
-    "tests.test_x369_resident_decision_parity","tests.test_x369_gate_f_readiness")
+    "tests.test_x369_resident_decision_parity","tests.test_x369_gate_f_readiness",
+    "tests.test_x369_setup_inventory")
 
 def test_inventory():
     # Tests are not part of source_identity's executable root set, so
@@ -75,7 +76,8 @@ def check_readiness(root,plan):
             tests={name:sha(core/"tests"/name) for name in ("test_admitted_spirv.py","test_setup_reuse.py")}),"exact core cache CPU tests")
     versions={tool:subprocess.check_output([tool,"--version"],text=True,timeout=10).strip()
         for tool in ("glslc","spirv-val")}
-    require(versions==shader["tools"],"unchanged admitted shader toolchain")
+    from scripts.x369_shader_admission import tool_identity
+    require(versions==shader["tools"] and tool_identity()==shader["tool_identity"],"unchanged admitted shader toolchain")
     for row in shader["shaders"]:
         blob=root/"shader-binaries"/(row["spv_sha256"]+".spv")
         require(not blob.is_symlink() and sha(blob)==row["spv_sha256"] and sha(ROOT/row["path"])==row["sha256"],"exact retained admitted SPIR-V")
@@ -209,6 +211,9 @@ def run(a):
                             else:artifact,cp=check_artifact(root,phase,plan)
                             plans=list(dispatch.glob("plan-*.json"))
                             require(len(plans)==1 and sha(plans[0])==native["dispatch_plan_sha256"],"actual durable native dispatch plan")
+                            from scripts.x369_dispatch_plan import setup_inventory
+                            dp=read(plans[0]);require(dp["setup_reuse"]==setup_inventory(dp["programs"]),
+                                "actual exact setup reuse inventory")
                             with l.lock():
                                 state=l.read();j=state["kernel_observation"];group=j["process_group_observation"]
                                 require(state["status"]=="complete" and state["exit_returncode"]==0

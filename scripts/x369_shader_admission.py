@@ -3,9 +3,20 @@
 Same glslc invocation as DASHICORE compile_shader, with independent
 spirv-val, bounded child deadlines, and no mutations to the shader tree.
 """
-import hashlib,json,subprocess,tempfile
+import hashlib,json,subprocess,tempfile,shutil
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
+def tool_identity():
+    """Direct executable identity, not a claim of hermetic library closure."""
+    out={}
+    for tool in ("glslc","spirv-val"):
+        found=shutil.which(tool)
+        if found is None:raise ValueError("missing shader tool "+tool)
+        path=Path(found).resolve(strict=True)
+        with path.open("rb") as f:digest=hashlib.file_digest(f,"sha256").hexdigest()
+        out[tool]=dict(path=str(path),sha256=digest)
+    return out
+
 def validate(*,binary_dir=None):
     if binary_dir is not None:
         binary_dir=Path(binary_dir);binary_dir.mkdir(mode=0o700,exist_ok=False)
@@ -14,6 +25,7 @@ def validate(*,binary_dir=None):
     if not paths:raise ValueError("missing LILA shader sources")
     versions={tool:subprocess.check_output([tool,"--version"],text=True,timeout=10).strip()
         for tool in ("glslc","spirv-val")}
+    identities=tool_identity() if binary_dir is not None else None
     rows=[]
     with tempfile.TemporaryDirectory(prefix="x369-shader-admission-") as tmp:
         for path in paths:
@@ -32,6 +44,10 @@ def validate(*,binary_dir=None):
                     import os
                     with target.open("xb") as f:f.write(code);f.flush();os.fsync(f.fileno())
             rows.append(dict(path=str(path.relative_to(ROOT)),sha256=hashlib.sha256(raw).hexdigest(),spv_sha256=digest))
-    return dict(schema="x369.shader-admission.v1",passed=True,tools=versions,shaders=rows,
+    result=dict(schema="x369.shader-admission.v1",passed=True,tools=versions,shaders=rows,
         gpu_executed=False)
+    if identities is not None:
+        if tool_identity()!=identities:raise ValueError("shader executable identity changed during preparation")
+        result["tool_identity"]=identities
+    return result
 if __name__=="__main__":print(json.dumps(validate(),allow_nan=False))
