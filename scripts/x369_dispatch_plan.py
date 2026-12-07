@@ -3,7 +3,7 @@ import hashlib,json,os,re,uuid
 from pathlib import Path
 from scripts.x369_stage_trace import span
 
-def save_plan(stream,segments,layers,core_head):
+def save_plan(stream,segments,layers,core_head,*,initial_bank_seal=None):
     dest=Path(os.environ["X369_DISPATCH_PLAN_DIR"]).resolve(strict=True)
     if not dest.is_dir():raise ValueError("existing local diagnostic directory required")
     expected=os.environ["X369_RADV_SHA256"]
@@ -25,7 +25,10 @@ def save_plan(stream,segments,layers,core_head):
     if len(segments)!=len(layers):raise ValueError("segment layer ledger")
     body=dict(schema="x369.dispatch-plan.v1",core_head=core_head,pid=os.getpid(),
         driver_path=str(driver),driver_sha256=actual,queue=stream.device_info,
-        segments=[dict(segment=i,layer=layers[i],stages=list(p.shaders)) for i,p in enumerate(segments)])
+        segments=[dict(segment=i,layer=layers[i],stages=list(p.shaders)) for i,p in enumerate(segments)],
+        initial_bank_seal=initial_bank_seal,
+        programs=[dict(index=i,uploads=list(p.uploads),downloads=list(p.downloads),stages=list(p.shaders))
+            for i,p in enumerate(stream.programs)])
     with span("vulkan.setup.plan_encode"):
         raw=json.dumps(body,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
     digest=hashlib.sha256(raw).hexdigest()

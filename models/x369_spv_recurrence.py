@@ -42,13 +42,14 @@ def layout(m):
         raise ValueError("source history cap")
     return D,E,K,W,R,cap
 
-def packed_layout(m):
+def packed_layout(m,*,device_type="cuda"):
     """Single source ABI owner: ordered original tensor, transposed flag."""
+    if device_type not in ("cpu","cuda"):raise ValueError("explicit literal packing device")
     D,E,K,W,R,cap=layout(m)
     tensors=[]
     def add(p,shape,transpose=False):
-        if tuple(p.shape)!=shape or p.dtype!=torch.float32 or p.device.type!="cuda":
-            raise ValueError("actual native FP32 weight ABI")
+        if tuple(p.shape)!=shape or p.dtype!=torch.float32 or p.device.type!=device_type:
+            raise ValueError("actual FP32 weight ABI")
         tensors.append((p,transpose))
     def linear(p,i,o,bias=True,transpose=True):
         if not isinstance(p,nn.Linear) or (p.bias is not None)!=bias:

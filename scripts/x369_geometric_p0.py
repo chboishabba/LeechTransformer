@@ -509,6 +509,18 @@ def main_run(a,lease=None):
     if (a.action=="train" or registered_probe) and a.method=="federated":
         from scripts.x369_local_geometric_federation import Partition,owned_step
         parts=[Partition(b.moe,training_groups,"cuda:0") for b in model.blocks]
+    initial_banks=None
+    if a.action=="preflight" and a.preflight_case=="spv_setup":
+        require(queue_authority is not None and step==start==8 and spv is not None,"exact setup snapshot scope")
+        from models.x369_bank_snapshot import InitialBanks
+        from scripts.x369_queue_transition import sha
+        plan=strict_json((spec.parent/"plan.json").read_bytes())
+        manifest_path=spec.parent/"initial-bank-snapshot.json"
+        require(sha(manifest_path)==plan["initial_bank_snapshot_sha256"],"prepared snapshot receipt")
+        expected_snapshot=strict_json(manifest_path.read_bytes())
+        with span("snapshot.cpu.capture"):
+            initial_banks=InitialBanks(model,reg["initial_model_sha256"])
+        require(initial_banks.manifest==expected_snapshot,"actual CPU snapshot equals prepared manifest")
     final_upload()
     if resident is not None:
         from models.x369_resident_forward import attach
@@ -516,16 +528,21 @@ def main_run(a,lease=None):
     if a.action=="preflight" and a.preflight_case=="spv_setup":
         require(queue_authority is not None and step==start==8 and spv is not None,"exact step8 setup-only admission")
         from models.x369_spv_model import ResidentAR
-        before=model_digest(model)
+        with span("snapshot.hip.seal_before_vulkan"):
+            bank_seal=initial_banks.seal_native(model,expected_snapshot)
+        before=bank_seal["model_sha256"]
         with step_scope(step),span("vulkan.source_setup_only"):
-            with ResidentAR(model,s["batch"],tr.shape[1]-1,spv,setup_only=True) as backend:
+            with ResidentAR(model,s["batch"],tr.shape[1]-1,spv,setup_only=True,initial_banks=initial_banks) as backend:
                 require(backend.plan_sha is not None and backend.s.submissions==0 and backend.s.dispatches==0
                     and backend.s.setup_only,"record-only setup receipt")
                 result=dict(plan_sha256=backend.plan_sha,device=backend.s.device_info,
                     allocated_bytes=backend.s.allocated,programs=len(backend.s.programs),
-                    vulkan_submissions=0,vulkan_dispatches=0,checkpoint_written=False)
+                    vulkan_submissions=0,vulkan_dispatches=0,checkpoint_written=False,
+                    initial_bank_seal=bank_seal,initial_bind_bytes=backend.snapshot_bind_bytes,
+                    initial_bind_inputs_verified=True,initial_bind_submitted=False)
             require(backend.s.closed and not backend.s.poisoned,"setup-only clean Vulkan teardown")
-        require(model_digest(model)==before,"setup-only model changed")
+        with span("snapshot.hip.verify_after_vulkan_close"):
+            require(model_digest(model)==before,"setup-only model changed")
         require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"setup source changed")
         q=dict(case="spv_setup",step=step,registration_sha256=file_sha256(mp),model_before_sha256=before,
             result=result,checkpoint_written=False,release_admitted=False)

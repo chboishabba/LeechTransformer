@@ -74,7 +74,7 @@ class RetainedRouteBaselineRefusal(ValueError):
     pass
 
 class ResidentAR:
-    def __init__(self,model,B,T,p,*,setup_only=False):
+    def __init__(self,model,B,T,p,*,setup_only=False,initial_banks=None):
         if (model.training or model.cfg.attention_mode!="kv"
                 or not 1<=T<=min(model.cfg.block_size,512) or B<1):
             raise ValueError("ordinary original KV AR source domain")
@@ -87,6 +87,11 @@ class ResidentAR:
         if torch.cuda.memory_reserved(model.head.weight.device)+p["allocation_bytes"]>p["combined_budget_bytes"]:
             raise ValueError("startup HIP reservation plus Vulkan cap exceeds combined budget")
         self.setup_only=setup_only
+        self.initial_banks=initial_banks
+        if setup_only and initial_banks is None:raise ValueError("sealed pre-Vulkan initial bank snapshot required")
+        if initial_banks is not None:
+            if not setup_only or initial_banks._model is not model or initial_banks._signatures is None:
+                raise ValueError("snapshot authorized only for sealed record-only experiment")
         with span("vulkan.setup.core_import"):
             self.core=core_module(p["core_root"],p["core_head"])
         self.queue_diagnostic=p.get("queue_diagnostic")
@@ -137,8 +142,13 @@ class ResidentAR:
 
     def bank(self,n,tensors,pack,packed=None):
         if n in self.banks:raise ValueError("unique resident parameter port")
-        with span("vulkan.setup.pack_bank",bank=n):
-            a=pack()
+        snapshot=getattr(self,"initial_banks",None)
+        if snapshot is not None:
+            with span("vulkan.setup.consume_snapshot",bank=n):
+                a=snapshot.array(n,tensors,packed)
+        else:
+            with span("vulkan.setup.pack_bank",bank=n):
+                a=pack()
         self.buf(n,a.shape)
         self.banks[n]=(tuple(tensors),pack)
         self.bank_phase[n]=len(self.cuts)
@@ -325,6 +335,18 @@ class ResidentAR:
         self.credit_program=self.s.record((credit,),downloads=("head_credit",))
         self.resident_credit_program=self.s.record((credit,))
         self.init_program=self.s.record((),uploads=tuple(self.dummies))
+        if getattr(self,"setup_only",False):
+            self.initial_banks.complete()
+            # Exercise the exact initial bind input materialization without
+            # calling Program.run or repacking any source tensor.
+            values=self.initial_banks.initial_values(self.banks,self.bank_layouts)
+            if set(values)!=set(self.banks) or any(v.nbytes!=self.s.slots[n][-1] or v.flags.writeable for n,v in values.items()):
+                raise ValueError("immutable complete initial upload inputs")
+            self.snapshot_bind_bytes=sum(v.nbytes for v in values.values())
+            mark("vulkan.setup.initial_bind_ready","observed",banks=len(values),bytes=self.snapshot_bind_bytes)
+            self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
+            self.initial_loader=self.s.record((),uploads=tuple(self.banks))
+            if self.kind=="resident_ar_consumer_cut_v2":self.buf("coordinate_patch",(2,),np.uint32)
         if getattr(self,"queue_diagnostic",None) is not None:
             from scripts.x369_dispatch_plan import save_plan
             layers=[]
@@ -333,7 +355,8 @@ class ResidentAR:
                 if len(owners)!=1:raise ValueError("ambiguous segment layer")
                 layers.append(owners.pop())
             with span("vulkan.setup.persist_plan"):
-                self.plan_sha,path=save_plan(self.s,self.segments,layers,self.core_head)
+                self.plan_sha,path=save_plan(self.s,self.segments,layers,self.core_head,
+                    initial_bank_seal=None if getattr(self,"initial_banks",None) is None else self.initial_banks.receipt)
             mark("vulkan.dispatch_plan","observed",plan_sha256=self.plan_sha,path=path)
         if getattr(self,"setup_only",False):
             mark("vulkan.setup.no_submit_boundary","observed",programs=len(self.s.programs),allocated_bytes=self.s.allocated)
@@ -346,10 +369,12 @@ class ResidentAR:
 
     @traced("vulkan.bind")
     def bind(self):
+        if getattr(self,"setup_only",False):raise RuntimeError("setup-only forbids binding or learning")
         earliest=len(self.segments)
         signatures={n:tuple(fingerprint(t) for t in ts) for n,(ts,_) in self.banks.items()}
         if not self.weight_hashes:
-            values={n:pack() for n,(_,pack) in self.banks.items()}
+            with span("interop.hip.initial_bank_readback"):
+                values={n:pack() for n,(_,pack) in self.banks.items()}
             _,q=self.initial_loader.run(values)
             self.submissions+=1;self.revision_uploads+=len(values);self.revision_bytes+=q["upload_bytes"]
             self.weight_hashes={n:hashlib.sha256(a.tobytes()).hexdigest() for n,a in values.items()}
@@ -361,7 +386,9 @@ class ResidentAR:
         for n,(ts,pack) in self.banks.items():
             sig=signatures[n]
             if not any(t.untyped_storage().data_ptr() in dirty_storage for t in ts):continue
-            a=pack();digest=hashlib.sha256(a.tobytes()).hexdigest()
+            with span("interop.hip.dirty_bank_readback",bank=n):
+                a=pack()
+            digest=hashlib.sha256(a.tobytes()).hexdigest()
             if self.weight_hashes.get(n)!=digest:
                 _,q=self.loaders[n].run({n:a})
                 self.revision_uploads+=1;self.revision_bytes+=q["upload_bytes"];self.submissions+=1
@@ -380,7 +407,8 @@ class ResidentAR:
         if any(v is not None for v in (attn,mask,prefix)) or x.shape!=(self.B,self.T) or y.shape!=x.shape:
             raise ValueError("registered ordinary causal source rows")
         if self.model.training:raise ValueError("eval source only")
-        a=x.detach().cpu().numpy();b=y.detach().cpu().numpy()
+        with span("interop.hip.input_readback"):
+            a=x.detach().cpu().numpy();b=y.detach().cpu().numpy()
         if np.any(a<0) or np.any(a>=self.V) or np.any(b<0) or np.any(b>=self.V):raise ValueError("source token range")
         key=(a.tobytes(),b.tobytes());fresh=key!=self.input_key
         was_valid=self.valid;self.valid=False
@@ -483,8 +511,9 @@ class ResidentAR:
         q=dict(q,residual_receipt=res)
         g=a["head_credit"]
         if not np.isfinite(g).all():raise ValueError("finite native head credit")
-        out=torch.from_numpy(g.T.copy()).to(problem[0].device)
-        torch.cuda.synchronize(out.device)
+        with span("interop.hip.credit_upload"):
+            out=torch.from_numpy(g.T.copy()).to(problem[0].device)
+            torch.cuda.synchronize(out.device)
         self.wall_seconds+=time.perf_counter()-tic;self.check_budget()
         return out,q
 
@@ -534,12 +563,14 @@ class ResidentAR:
             raise ValueError("resident head proposal exceeded submission budget")
         flat=out["head_bank"]
         if not np.isfinite(flat).all():raise ValueError("finite resident head candidate")
-        p.copy_(torch.from_numpy(flat.reshape(self.D,self.V).T.copy()).to(p.device))
+        with span("interop.hip.candidate_mirror"):
+            p.copy_(torch.from_numpy(flat.reshape(self.D,self.V).T.copy()).to(p.device))
         # Bank bytes are the shader-produced candidate, not a new upload.
         self.weight_hashes["head_bank"]=hashlib.sha256(flat.tobytes()).hexdigest()
         self.bank_bytes["head_bank"]=flat.copy()
         if tied:
-            packed=np.concatenate([flat.reshape(self.D,self.V).T.copy().reshape(-1),cpu_array(m.pos_emb)])
+            with span("interop.hip.tied_embedding_tail_readback"):
+                packed=np.concatenate([flat.reshape(self.D,self.V).T.copy().reshape(-1),cpu_array(m.pos_emb)])
             self.weight_hashes["embedding"]=hashlib.sha256(packed.tobytes()).hexdigest()
             self.bank_bytes["embedding"]=packed.copy()
         for n in expected:self.signatures[n]=tuple(fingerprint(t) for t in self.banks[n][0])
@@ -576,7 +607,8 @@ class ResidentAR:
             if len(locations)!=1:return False
             owners.append((n,locations[0],sig))
         if not owners:return False
-        word=p.detach().view(-1)[index:index+1].cpu().numpy().view(np.uint32)[0]
+        with span("interop.hip.coordinate_readback"):
+            word=p.detach().view(-1)[index:index+1].cpu().numpy().view(np.uint32)[0]
         if not np.isfinite(np.asarray(word,dtype=np.uint32).view(np.float32)):raise ValueError("finite coordinate")
         tic=time.perf_counter()
         for n,j,_ in owners:
