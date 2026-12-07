@@ -837,7 +837,12 @@ def main_run(a,lease=None,*,persistent_owner=None):
             if floor is not None and floor>=900.:
                 current=[q for q in trace if step<q["step"]<=end]
                 tokens=sum(q["target_tokens"] for q in current);seconds=sum(q["seconds"] for q in current)
-                require(len(current)==end-step and seconds>0 and tokens/seconds>=floor,
+                require(len(current)==end-step and seconds>0,"complete measured learning chunk")
+                if tokens/seconds<floor and persistent_owner is not None:
+                    require(end==targets[-1],"only terminal joined persistent group may refuse cleanly")
+                    persistent_owner.performance_refusal(model,current,end,floor)
+                    return
+                require(tokens/seconds>=floor,
                     "production chunk below registered P0 learning throughput; checkpoint not advanced")
             if cont is not None:
                 parent=Path(cont["parent_run"]);t=cont["step"]

@@ -37,7 +37,7 @@ def root_for(device):
 class Lease:
     def __init__(self,root,device,boot_id):
         self.root=Path(root);self.device=device;self.boot_id=boot_id
-        self.state=self.root/"state.json";self.armed=False;self._numerical_refusal=None
+        self.state=self.root/"state.json";self.armed=False;self._numerical_refusal=None;self._performance_refusal=None
     def read(self):
         return json.loads(self.state.read_text()) if self.state.exists() else None
     def check(self):
@@ -82,6 +82,17 @@ class Lease:
                 or not set(report["flag_counts"])<={"2","16","18"}):
             raise ValueError("unqualified numerical refusal")
         self._numerical_refusal=(error,report)
+    def record_performance_refusal(self,row,digest):
+        if (not self.armed or self._performance_refusal is not None
+                or row.get("schema")!="x369.persistent-performance-refusal.v1"
+                or row.get("pid")!=os.getpid() or row.get("passed") is not False
+                or row.get("checkpoint_written") is not False or row.get("hip_synchronized") is not True
+                or not 0<row["target_tok_s"]<row["floor"] or row["floor"]<900):
+            raise ValueError("unqualified performance refusal")
+        self._performance_refusal=dict(kind="performance_floor",artifact_sha256=digest,
+            native_pid=row["native_pid"],session=row["session"],gate_passed=False,
+            hip_synchronized=True,checkpoint_written=False)
+
     def finish(self,error=None):
         if not self.armed:return
         clean_refusal=(error is not None and self._numerical_refusal is not None
@@ -93,6 +104,8 @@ class Lease:
             self.row["numerical_guard_receipt"]=dict(kind="retained_route_baseline",
                 fault=self._numerical_refusal[1],vulkan_closed_without_poison=True,
                 hip_synchronized=True,gate_passed=False)
+        if error is None and self._performance_refusal is not None:
+            self.row.update(status="performance_guard_returned",performance_guard_receipt=self._performance_refusal)
         self.persist()
     def adopt_fault(self,evidence,incident_boot_id):
         # Import an already preserved incident predating this owner.
@@ -327,10 +340,20 @@ class Lease:
             and refusal.get("kind")=="retained_route_baseline"
             and refusal.get("vulkan_closed_without_poison") is True
             and refusal.get("hip_synchronized") is True and refusal.get("gate_passed") is False)
-        clean=(type(returncode) is int and ((returncode==0 and old["status"]=="workload_returned") or numerical)
+        performance=old.get("performance_guard_receipt") or {}
+        group=journal.get("process_group_observation") or {}
+        performance_ok=(returncode==0 and old["status"]=="performance_guard_returned"
+            and old.get("requires_passive_observer") is True and bool(journal.get("observer_session_id"))
+            and group.get("pgid")==pid and group.get("leader_reaped") is True and group.get("group_absent") is True
+            and group.get("abnormal") is False and performance.get("kind")=="performance_floor"
+            and performance.get("gate_passed") is False and performance.get("checkpoint_written") is False
+            and performance.get("hip_synchronized") is True and type(performance.get("native_pid")) is int
+            and performance["native_pid"]!=pid)
+        clean=(type(returncode) is int and ((returncode==0 and old["status"]=="workload_returned") or numerical or performance_ok)
             and journal.get("complete") is True and not journal.get("fault_lines")
             and not any(self.root.glob("supervisor-fault-*.json")))
         if clean and numerical:self.row["workload_disposition"]="numerical_guard_refused"
+        if clean and performance_ok:self.row["workload_disposition"]="performance_refused"
         self.row["status"]="complete" if clean else "blocked"
         self.persist()
         if not clean:raise ValueError("GPU child exit not admitted; device blocked")

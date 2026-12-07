@@ -75,7 +75,7 @@ class PersistentFactory:
         require(self.group["pid"]==self.group["pgid"]==self.group["sid"],"HIP lease-owning group leader")
         self.prior=validate_live_predecessor(lease,root,self.plan,phase)
         self.cp,self.cp_sha,self.model_sha=checkpoint_identity(root,phase,self.s,self.out,self.start)
-        self.snapshot=None;self.proxy=None;self.child=None;self.closed=False;self.native_receipt=None
+        self.snapshot=None;self.proxy=None;self.child=None;self.closed=False;self.native_receipt=None;self.refusal=None
 
     def validate_child(self,s,spec,a,lease,authority):
         require(s==self.s and spec==self.spec and a.output.resolve()==self.out and lease is self.lease
@@ -144,6 +144,34 @@ class PersistentFactory:
                 and r["fences_retired"] is True and no_radv(),"actual native fence and close evidence")
         torch.cuda.synchronize()
         self.native_receipt=r;self.closed=True
+
+    def performance_refusal(self,model,rows,end,floor):
+        import math,torch
+        from scripts.x369_source_acceptance import model_digest
+        require(self.case is None and self.closed and self.native_receipt is not None and self.refusal is None
+                and self.native_receipt["model_sha256"]==model_digest(model)
+                and self.native_receipt["settled"]["step"]==end and sha(self.cp)==self.cp_sha,
+                "actual settled native and HIP model; unchanged input checkpoint")
+        require(not (self.out/f"step_{end:06d}.pt").exists() and not (self.out/f"receipt_{end:06d}.json").exists()
+                and floor==self.s["min_training_tok_s"] and floor>=900
+                and [v["step"] for v in rows]==list(range(self.start+1,end+1))
+                and all(v["baseline_route_guard"] is True and v["registered_source_objective_acceptance"] is True
+                        and v["backward_calls"]==0 and v["native_model_calls"]>0
+                        and type(v["target_tokens"]) is int and v["target_tokens"]>0
+                        and math.isfinite(v["seconds"]) and v["seconds"]>0 for v in rows),"original failed rate only")
+        torch.cuda.synchronize()
+        total=sum(v["target_tokens"] for v in rows);seconds=sum(v["seconds"] for v in rows)
+        require(total/seconds<floor,"actual rate refusal")
+        path=self.root/(self.phase+".performance-refusal.json")
+        from scripts.x369_corpus_admission import canonical_trace
+        row=dict(schema="x369.persistent-performance-refusal.v1",phase=self.phase,
+            start=self.start,end=end,target_tokens=total,seconds=seconds,target_tok_s=total/seconds,
+            floor=floor,trace=canonical_trace(rows),plan_sha256=sha(self.root/"plan.json"),
+            native_sha256=sha(self.root/(self.phase+".native.json")),input_checkpoint_sha256=self.cp_sha,
+            pid=os.getpid(),native_pid=self.child.pid,session=self.session,
+            checkpoint_written=False,passed=False,hip_synchronized=True,release_admitted=False)
+        write_atomic(path,row);self.refusal=(path,row)
+        self.lease.record_performance_refusal(row,sha(path))
 
 class JoinedResident:
     """Delegate the actual existing learner API; only this owns process join."""
@@ -221,6 +249,14 @@ def hip_worker(root,phase):
         a=parse_args(cmd)
         with run_lock(f.out):main_run(a,lease,persistent_owner=f)
         require(f.closed and f.native_receipt is not None,"actual joined resident owner")
+        if f.refusal is not None:
+            artifact,row=f.refusal
+            write_atomic(root/(phase+".returned.json"),dict(schema="x369.persistent-group-returned.v1",
+                phase=phase,pid=os.getpid(),native_pid=f.child.pid,session=f.session,boot_id=lease.boot_id,
+                plan_sha256=sha(root/"plan.json"),artifact_sha256=sha(artifact),checkpoint_sha256=None,
+                native_sha256=sha(root/(phase+".native.json")),passed=False,
+                disposition="performance_refused",release_admitted=False))
+            return
         if f.case:
             artifact=f.out/f"preflight_{f.start:06d}_{f.case}.json";cp_hash=None
             require(f.native_receipt["model_sha256"]==MODEL,"disposable preflight native mirror restored")

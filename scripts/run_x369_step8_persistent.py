@@ -176,7 +176,26 @@ def run(a):
                             supervised_group_run([sys.executable,"-m","scripts.x369_persistent_owner",
                                 "--root",str(root),"--phase",phase],cwd=ROOT,timeout=90)
                             returned=read(root/(phase+".returned.json"));native=read(root/(phase+".native.json"))
-                            artifact,cp=check_artifact(root,phase,plan)
+                            refused=returned.get("disposition")=="performance_refused"
+                            if refused:
+                                rp=root/(phase+".performance-refusal.json");rr=read(rp)
+                                spec,out,case,start=phase_scope(root,phase);end=12 if phase=="split12" else 16
+                                require(case is None and rr["schema"]=="x369.persistent-performance-refusal.v1"
+                                    and rr["phase"]==phase and rr["start"]==start and rr["end"]==end
+                                    and rr["passed"] is False and rr["checkpoint_written"] is False
+                                    and rr["plan_sha256"]==sha(root/"plan.json") and rr["native_sha256"]==sha(root/(phase+".native.json"))
+                                    and rr["pid"]==returned["pid"] and rr["native_pid"]==native["pid"]
+                                    and rr["session"]==native["session"] and native["settled"]["step"]==end
+                                    and rr["hip_synchronized"] is True
+                                    and rr["floor"]==read(spec)["min_training_tok_s"]
+                                    and [v["step"] for v in rr["trace"]]==list(range(start+1,end+1))
+                                    and sum(v["target_tokens"] for v in rr["trace"])==rr["target_tokens"]
+                                    and sum(v["seconds"] for v in rr["trace"])==rr["seconds"]
+                                    and 0<rr["target_tok_s"]==rr["target_tokens"]/rr["seconds"]<rr["floor"]
+                                    and not (out/f"step_{end:06d}.pt").exists() and not (out/f"receipt_{end:06d}.json").exists(),
+                                    "exact performance-only refusal")
+                                artifact,cp=sha(rp),None
+                            else:artifact,cp=check_artifact(root,phase,plan)
                             plans=list(dispatch.glob("plan-*.json"))
                             require(len(plans)==1 and sha(plans[0])==native["dispatch_plan_sha256"],"actual durable native dispatch plan")
                             with l.lock():
@@ -191,7 +210,9 @@ def run(a):
                                         and state["physical_retirement_certified"] is False
                                         and returned["schema"]=="x369.persistent-group-returned.v1"
                                         and returned["plan_sha256"]==sha(root/"plan.json") and returned["phase"]==phase
-                                        and returned["session"]==native["session"] and returned["passed"] is True
+                                        and returned["session"]==native["session"] and returned["passed"] is (not refused)
+                                        and (not refused or (state.get("workload_disposition")=="performance_refused"
+                                            and state["performance_guard_receipt"]["artifact_sha256"]==artifact))
                                         and returned["artifact_sha256"]==artifact and returned["checkpoint_sha256"]==cp
                                         and returned["native_sha256"]==sha(root/(phase+".native.json"))
                                         and native["closed"] is True and native["hip_initialized"] is False
@@ -199,10 +220,12 @@ def run(a):
                                         "independently observed settled group and original artifact")
                                 publish(root/(phase+".lease.json"),state)
                                 publish(root/(phase+".observed.json"),dict(schema="x369.persistent-group-observed.v1",
-                                    phase=phase,passed=True,plan_sha256=sha(root/"plan.json"),
+                                    phase=phase,passed=not refused,plan_sha256=sha(root/"plan.json"),
                                     artifact_sha256=artifact,checkpoint_sha256=cp,lease_state_sha256=sha(l.state),
                                     lease_copy_sha256=sha(root/(phase+".lease.json")),
                                     returned_sha256=sha(root/(phase+".returned.json")),release_admitted=False))
+                            if refused:
+                                raise ValueError("performance floor refused after clean observed group; no checkpoint or further group")
                         ar,ap,ah=final_payload(root,"uninterrupted");br,bp,bh=final_payload(root,"split")
                         for k in ("source","runtime","objective","method","prefix","rounds","sigma",
                                 "initial_model_sha256","transfer","execution","trainable"):
