@@ -137,8 +137,17 @@ class InitialBanks:
         return self._raw["basis"]
 
     def adopt_retired_hip_seal(self,m,seal,basis):
-        """CPU-only record worker. Caller validates predecessor exit and
-        plan/source/boot binding; native bytes are never recomputed on CPU."""
+        """Serial diagnostic: caller validates actual predecessor exit."""
+        self._adopt_sealed_hip_bytes(m,seal,basis)
+
+    def adopt_live_hip_seal(self,m,seal,basis):
+        """Live isolated peer: caller validates the active supervised group,
+        exact source and synchronized HIP seal; no retirement claim."""
+        self._adopt_sealed_hip_bytes(m,seal,basis)
+        self._live_peer_imported=True
+
+    def _adopt_sealed_hip_bytes(self,m,seal,basis):
+        """Literal source ABI and original HIP normalization bytes only."""
         require(m is self._model and self._signatures is None,"one CPU phase seal")
         require(seal.get("schema")=="x369.initial-bank-native-seal.v1"
                 and seal.get("model_sha256")==self.manifest["model_sha256"]

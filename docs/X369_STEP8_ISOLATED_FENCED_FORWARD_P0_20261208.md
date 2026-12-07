@@ -147,3 +147,20 @@ restoration. The final receiver forces a complete replay, requires
 byte-identical baseline outputs and restored bank hashes and registered
 source guard, then allows explicit shutdown. Missing shutdown or channel
 EOF is a refusal. No new GPU runs; integrated launch wiring next.
+
+## Persistent controller source binding and original runner bridge
+
+Separate persistent source authority checks the exact original executable
+inventory plus explicit changed/added owner files, actual original parent
+spec/receipt/checkpoint and a separate sealed implementation. The old
+serial diagnostic remains strictly refused at changed sources. CPU
+prepare reuses its original spec construction and immutable source
+chain checks; persistent plan additionally binds a freshly recomputed
+exact PID47013 evidence certificate from pinned evidence blobs. The
+original geometric runner accepts the dedicated persistent factory
+only from the new controller, retains original args, registration,
+RNG/sampler, decision schedule and checkpoint publication. It captures
+the actual current CPU model before final HIP upload, then supplies the
+persistent owner to both original preflights and original learner.
+The live HIP seal import is explicitly distinct from retired serial
+seal; both verify exact literal bytes and native basis, not retirement.

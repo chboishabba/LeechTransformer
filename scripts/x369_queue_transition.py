@@ -115,7 +115,7 @@ def validate_spec(old,s):
         return p
     require(normalize(old)==normalize(s),"unapproved original spec difference")
 
-def validate_transition(s,src,root):
+def validate_transition(s,src,root,*,persistent=False):
     q=s["queue_transition"];link=s["continuation"];parent=Path(link["run"]).resolve(strict=True)
     require(str(parent)==link["run"],"canonical parent")
     mp=parent/"registration.json";rp=parent/"receipt_000008.json";cp=parent/"step_000008.pt"
@@ -131,8 +131,12 @@ def validate_transition(s,src,root):
             and receipt["checkpoint_sha256"]==CHECKPOINT and receipt["model_sha256"]==MODEL,
             "retained original step8 receipt")
     validate_spec(old["spec"],s)
-    check_source_delta(old["source"],src)
-    impl=source_seal(root,src)
+    if persistent:
+        from scripts.x369_persistent_transition import persistent_source_seal
+        impl=persistent_source_seal(old["source"],src,root)
+    else:
+        check_source_delta(old["source"],src)
+        impl=source_seal(root,src)
     core=Path(s["spv_forward"]["core_root"]).resolve(strict=True)
     require(git(core,"rev-parse","HEAD").decode().strip()==CORE
             and not git(core,"status","--porcelain","--untracked-files=no").strip(),"exact clean diagnostic core")

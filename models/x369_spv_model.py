@@ -101,6 +101,8 @@ class ResidentAR:
             and getattr(initial_banks,"_phase_imported",False) is True
             and model.head.weight.device.type=="cpu")
         if isolated_forward and not self.cpu_record_phase:raise ValueError("isolated forward requires imported CPU bank seal")
+        if peer_hip_reserved is not None and not getattr(initial_banks,"_live_peer_imported",False):
+            raise ValueError("persistent owner requires active isolated peer seal")
         if self.cpu_record_phase:
             if torch.cuda.is_initialized():raise ValueError("record worker must not initialize HIP")
             if self._peer_hip_reserved+p["allocation_bytes"]>p["combined_budget_bytes"]:raise ValueError("isolated peer HIP reservation plus Vulkan cap")

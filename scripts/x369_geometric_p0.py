@@ -216,7 +216,7 @@ def evaluate(model,dev,reg,device,start,end,*,quality=False,extended=False):
         q.update(quality_join(stats),bits_per_token=q["ce_nats"]/math.log(2))
     return q
 
-def main_run(a,lease=None):
+def main_run(a,lease=None,*,persistent_owner=None):
     spec=a.spec.resolve();s=strict_json(spec.read_bytes());assets=admission(s,spec.parent)
     resident_chunks=getattr(a,"resident_chunks",1)
     require(type(resident_chunks) is int and 1<=resident_chunks<=100,"bounded resident chunk count")
@@ -248,8 +248,10 @@ def main_run(a,lease=None):
     queue_authority=None
     if "queue_transition" in s:
         from scripts.x369_queue_transition import validate_transition,validate_child
-        queue_authority=validate_transition(s,src,ROOT)
-        validate_child(s,spec,a,lease)
+        queue_authority=validate_transition(s,src,ROOT,persistent=persistent_owner is not None)
+        if persistent_owner is None:validate_child(s,spec,a,lease)
+        else:persistent_owner.validate_child(s,spec,a,lease,queue_authority)
+    else:require(persistent_owner is None,"persistent owner requires original queue transition")
     from scripts.x369_startup import host_admission,model_bytes,prepare_c3,upload_complete,native_probe
     from scripts.x369_device_lease import write_atomic
     cpu_first=s.get("spv_forward") is not None
@@ -510,6 +512,8 @@ def main_run(a,lease=None):
         from scripts.x369_local_geometric_federation import Partition,owned_step
         parts=[Partition(b.moe,training_groups,"cuda:0") for b in model.blocks]
     initial_banks=None
+    if persistent_owner is not None:
+        persistent_owner.capture(model,step,d/f"step_{step:06d}.pt" if last is not None else assets["teacher"])
     if a.action=="preflight" and a.preflight_case=="spv_setup":
         require(queue_authority is not None and step==start==8 and spv is not None,"exact setup snapshot scope")
         from models.x369_bank_snapshot import InitialBanks
@@ -557,13 +561,21 @@ def main_run(a,lease=None):
         before=model_digest(model);pr=problem(ids,reg,s["seed"]+start+1)
         with step_scope(step),span("vulkan.source_admission",case=a.preflight_case):
             try:
-                with ResidentAR(model,s["batch"],pr[0].shape[1],spv) as backend:
-                    result=(admit_local if a.preflight_case=="spv_local" else admit)(backend,pr)
+                if persistent_owner is not None:
+                    with persistent_owner.open(model,s["batch"],pr[0].shape[1],spv) as backend:
+                        from scripts.x369_spv_learning import source_observe
+                        source,routes=source_observe(model,pr)
+                        backend.begin_step(step+1,source,routes)
+                        result=(admit_local if a.preflight_case=="spv_local" else admit)(backend,pr)
+                        result["isolated_forced_restore"]=backend.finish_preflight(pr)
+                else:
+                    with ResidentAR(model,s["batch"],pr[0].shape[1],spv) as backend:
+                        result=(admit_local if a.preflight_case=="spv_local" else admit)(backend,pr)
             except RetainedRouteBaselineRefusal as exc:
                 # Context exit already ran vkDeviceWaitIdle and destruction.
                 # The pinned stream catches VkErrorDeviceLost and sets poison,
                 # so successful context exit alone is NOT positive evidence.
-                require(a.preflight_case=="spv_local" and backend.s.closed
+                require(persistent_owner is None and a.preflight_case=="spv_local" and backend.s.closed
                         and not backend.s.poisoned,"unqualified Vulkan refusal teardown")
                 with span("hip.numerical_refusal_fence"):
                     torch.cuda.synchronize()
@@ -679,7 +691,8 @@ def main_run(a,lease=None):
                 from models.x369_spv_model import ResidentAR
                 setup_start=time.perf_counter()
                 with span("vulkan.resident_setup"):
-                    backend=ResidentAR(model,s["batch"],tr.shape[1]-1,spv)
+                    backend=(ResidentAR(model,s["batch"],tr.shape[1]-1,spv) if persistent_owner is None else
+                        persistent_owner.open(model,s["batch"],tr.shape[1]-1,spv))
                 spv_setup=time.perf_counter()-setup_start
             for t in range(step+1,end+1):
                 rows=deterministic_indices(len(tr),s["batch"],t,s["seed"])
@@ -1255,7 +1268,7 @@ def main_run(a,lease=None):
         print(json.dumps(q,ensure_ascii=False,allow_nan=False))
     else:print(json.dumps(dict(step=step,target=s["steps"],trace=[] if saved is None else saved["trace"])))
 
-def main():
+def parse_args(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("action",choices=("train","eval","quality_eval","quality_eval_v2","retention_eval","competence_eval","generate","status","federation","federation_process","federation_process_codec","geometry_replay","future_decision","paired_eval","stream_eval","kv_fit","kv_replay","fibre_assay","fibre_rank_assay","preflight"))
     p.add_argument("--spec",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
@@ -1292,7 +1305,10 @@ def main():
     p.add_argument("--leech-lift",type=Path);p.add_argument("--leech-lift-sha256")
     p.add_argument("--future-edges",type=int,default=16);p.add_argument("--future-seconds",type=float,default=30.)
     p.add_argument("--future-resume",type=Path);p.add_argument("--future-resume-sha256")
-    a=p.parse_args()
+    return p.parse_args(argv)
+
+def main():
+    a=parse_args()
     if enabled():
         import sys
         mark("child.command","observed",argv=sys.argv)
