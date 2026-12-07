@@ -326,6 +326,7 @@ class ResidentAR:
     @torch.no_grad()
     @traced("vulkan.evaluation")
     def run(self,problem,*,full=False,force=False,route_parameter=None):
+        self.last_route_fault=None
         tic=time.perf_counter()
         x,y,attn,mask,prefix=problem
         if any(v is not None for v in (attn,mask,prefix)) or x.shape!=(self.B,self.T) or y.shape!=x.shape:
@@ -355,6 +356,7 @@ class ResidentAR:
             if q["submit_to_fence_seconds"]>.5:raise ValueError("retained route segment exceeded submission budget")
             if np.any(o[self.route_obs][...,3*self.route_k+1]):
                 report=retained_route_fault_report(o[self.route_obs],self.route_k)
+                self.last_route_fault=report
                 mark("vulkan.retained_route_refusal","observed",**report,
                     submit_to_fence_seconds=q["submit_to_fence_seconds"])
                 self.route_cut_refusals+=1;self.submissions+=1
@@ -737,8 +739,13 @@ def admit_local(backend,problem):
         local=route_reweight(m,problem,ctx["route_context"])
         if not source_exact(source,local[2:5]):raise ValueError("source route baseline differs")
         inc=backend.run(problem,full=True,route_parameter=p)
-        if inc is None or not exact(ref["readout"],inc["readout"]):
-            raise RetainedRouteBaselineRefusal("native retained route baseline differs")
+        if inc is None:
+            report=getattr(backend,"last_route_fault",None)
+            # A nonfinite or unknown fault is NOT the typed clean guard refusal.
+            if report and report["flag_counts"] and set(report["flag_counts"])<={"2","16","18"}:
+                raise RetainedRouteBaselineRefusal("native retained route baseline differs")
+            raise ValueError("native retained route baseline differs")
+        if not exact(ref["readout"],inc["readout"]):raise ValueError("native retained route baseline differs")
         # Exercise an actual changed relative coefficient, not common gauge.
         k=p.shape[-1]//2;old=p[0,k].clone()
         from scripts.x369_geometric_learning import RouteCellChanged
