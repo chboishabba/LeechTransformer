@@ -114,14 +114,7 @@ class Lease:
         # A caller-authored passed boolean (v1 or otherwise) must never clear a fault.
         raise ValueError("physical recovery authority unavailable; fault retained")
 
-    def check_current_cold_boot(self):
-        """Read-only eligibility check; never replace or clear a lease.
-
-        The next supervised child must independently close the journal gap
-        under the existing supervisor lock and have a live passive observer.
-        """
-        self.check()
-        old=self.read()
+    def _verify_boot_receipt(self,old):
         if not old or old.get("requires_passive_observer") is not True:
             raise ValueError("no existing monitored cold-boot admission")
         link=old.get("cold_boot_receipt") or {}
@@ -141,7 +134,84 @@ class Lease:
                 or sha(path.parent/"kernel.jsonl")!=q.get("journal_sha256")
                 or not (old.get("kernel_observation") or {}).get("end_cursor")):
             raise ValueError("existing cold-boot receipt not admitted")
+        return q
+
+    def check_current_cold_boot(self):
+        """Read-only eligibility check; never replace or clear a lease.
+
+        The next supervised child must independently close the journal gap
+        under the existing supervisor lock and have a live passive observer.
+        """
+        self.check()
+        old=self.read()
+        self._verify_boot_receipt(old)
         return old
+
+    def requalify_software_refusal(self,*,accept_missing_teardown_risk=False,
+            proc_root=Path("/proc"),kfd_proc_root=Path("/sys/class/kfd/kfd/proc"),
+            pci_root=Path("/sys/bus/pci/devices")):
+        """Scoped same-boot operational requalification for a prior software-only
+        refusal whose historical teardown receipt was not recorded.
+
+        Preserves original blocked state bytes and attempt history; never
+        fabricates a teardown receipt or certifies physical retirement.
+        """
+        if accept_missing_teardown_risk is not True:
+            raise ValueError("explicit missing-teardown risk acknowledgement required")
+        if any(self.root.glob("supervisor-fault-*.json")):
+            raise ValueError("unresolved supervisor fault cannot be requalified")
+        old=self.read()
+        if (old is None or old.get("status")!="blocked"
+                or old.get("device")!=self.device or old.get("boot_id")!=self.boot_id
+                or old.get("physical_retirement_certified") is not False):
+            raise ValueError("same-boot blocked software refusal required for requalification")
+        self._verify_boot_receipt(old)
+        if (old.get("exit_returncode")!=1
+                or old.get("error_type") not in ("ValueError","RetainedRouteBaselineRefusal")
+                or not old.get("finished_ns") or not old.get("exit_observed_ns")):
+            raise ValueError("prior exit is not an ordinary Python software refusal")
+        pid=old.get("pid")
+        if type(pid) is not int or pid<=0 or (Path(proc_root)/str(pid)).exists():
+            raise ValueError("prior child process is not confirmed reaped")
+        ko=old.get("kernel_observation") or {}
+        if (ko.get("complete") is not True or ko.get("fault_lines")
+                or not ko.get("observer_session_id") or not ko.get("end_cursor")
+                or (ko.get("coredump_info") or {}).get("returncode",1)==0):
+            raise ValueError("prior kernel or coredump observation does not support software-only refusal")
+        kfd_root=Path(kfd_proc_root)
+        if kfd_root.exists() and any(kfd_root.iterdir()):
+            raise ValueError("active KFD process ownership remains; refuse requalification")
+        dev_dir=Path(pci_root)/self.device
+        if (dev_dir/"devcoredump").exists() or any((dev_dir/"drm").glob("card*/device/devcoredump")):
+            raise ValueError("AMDGPU devcoredump present; refuse requalification")
+        full_boot=kernel_full_boot(self.device,self.boot_id)
+        gap=kernel_since(ko["end_cursor"])
+        if gap.get("complete") is not True or gap.get("fault_lines"):
+            raise ValueError("intervening kernel fault prevents requalification")
+        prior_sha=sha(self.state)
+        archive=self.root/("same-boot-requal-"+uuid.uuid4().hex+".json")
+        receipt=dict(schema="x369.same-boot-software-requal.v1",device=self.device,
+            boot_id=self.boot_id,prior_attempt_id=old.get("attempt_id"),prior_pid=pid,
+            prior_state_sha256=prior_sha,prior_error_type=old.get("error_type"),
+            prior_exit_returncode=old.get("exit_returncode"),
+            pid_reaped=True,kfd_active_procs=0,devcoredump_present=False,
+            full_boot_kernel_rows=full_boot["rows"],full_boot_kernel_faults=0,
+            historical_teardown_receipt_missing=True,
+            operator_missing_teardown_risk_accepted=True,
+            physical_retirement_certified=False,real_recovery_admitted=False,
+            gpu_commands=0,realtime_ns=time.time_ns(),
+            scope="same-boot operational requalification after software-only refusal with zero observed GPU faults; not physical retirement")
+        write_atomic(archive,receipt)
+        self.row=dict(schema="x369.device-lease.v1",status="complete",device=self.device,
+            boot_id=self.boot_id,pid=None,attempt_id=uuid.uuid4().hex,reset_generation=None,
+            stage="same_boot_software_refusal_requalified",
+            physical_retirement_certified=False,requires_passive_observer=True,
+            real_recovery_admitted=False,historical_teardown_receipt_missing=True,
+            cold_boot_receipt=old["cold_boot_receipt"],
+            same_boot_requal_receipt=dict(path=str(archive),sha256=sha(archive)),
+            kernel_observation=gap,realtime_ns=time.time_ns())
+        self.persist()
+        return self.row
 
     def admit_cold_boot(self,gfx_root,evidence,incident_boot_id,*,new_boot=False):
         """New OS lifetime only; never clear same-boot recovery or invent proof.
@@ -289,6 +359,21 @@ FAULT_PATTERN=re.compile(r"amdgpu.*(?:timeout|timed out|GPU reset|GPU fault|page
 # Cold journal pages may require disk I/O; this is an evidence-read bound,
 # not an extension of the registered GPU child execution deadline.
 KERNEL_JOURNAL_TIMEOUT_SECONDS=20
+
+def kernel_full_boot(device,boot_id):
+    q=subprocess.run(["journalctl","-k","-b","-o","json","--no-pager"],
+        capture_output=True,text=True,timeout=KERNEL_JOURNAL_TIMEOUT_SECONDS,check=True)
+    rows=[json.loads(line) for line in q.stdout.splitlines() if line.strip()]
+    if not rows:raise ValueError("current boot kernel journal required")
+    if any(r.get("_BOOT_ID","").replace("-","")!=boot_id.replace("-","") for r in rows):
+        raise ValueError("journal boot mismatch")
+    if not any("Linux version " in str(r.get("MESSAGE","")) for r in rows):
+        raise ValueError("kernel boot-start record missing; journal coverage not admitted")
+    if not any(device in str(r.get("MESSAGE","")) and "amdgpu" in str(r.get("MESSAGE","")).lower() for r in rows):
+        raise ValueError("selected device initialization evidence missing")
+    if any(FAULT_PATTERN.search(str(r.get("MESSAGE",""))) for r in rows):
+        raise ValueError("current boot contains GPU fault/reset evidence")
+    return dict(complete=True,rows=len(rows),end_cursor=rows[-1].get("__CURSOR"))
 
 def kernel_cursor():
     q=subprocess.run(["journalctl","-k","-b","-n","1","-o","json","--no-pager"],
@@ -476,13 +561,24 @@ def device_session():
 if __name__=="__main__":
     import argparse
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("status","adopt-fault","recover","admit-cold-boot","admit-new-boot","check-cold-boot"))
+    p.add_argument("action",choices=("status","adopt-fault","recover","admit-cold-boot","admit-new-boot","check-cold-boot","requalify-software-refusal"))
     p.add_argument("--receipt",type=Path);p.add_argument("--evidence",type=Path)
     p.add_argument("--incident-boot-id")
     p.add_argument("--gfx803-root",type=Path)
     p.add_argument("--cold-power-cycle-confirmed",action="store_true")
     p.add_argument("--accept-residual-state-risk",action="store_true")
+    p.add_argument("--accept-missing-teardown-risk",action="store_true")
     a=p.parse_args();lease=local_lease()
+    if a.action=="requalify-software-refusal":
+        if not a.accept_missing_teardown_risk:
+            p.error("explicit missing-teardown risk acknowledgement (--accept-missing-teardown-risk) required")
+        lease.root.mkdir(parents=True,exist_ok=True,mode=0o700)
+        with (lease.root/"supervisor.lock").open("a") as guard:
+            fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with lease.lock(check=False):
+                lease.requalify_software_refusal(accept_missing_teardown_risk=True)
+        print(json.dumps(dict(state_path=str(lease.state),state=lease.read()),indent=2))
+        raise SystemExit(0)
     if a.action in ("admit-cold-boot","admit-new-boot"):
         new_boot=a.action=="admit-new-boot"
         if not (a.gfx803_root and a.evidence and a.incident_boot_id

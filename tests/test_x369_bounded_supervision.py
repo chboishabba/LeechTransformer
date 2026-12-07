@@ -271,4 +271,67 @@ class BoundedSupervision(unittest.TestCase):
                     with begin_supervision():pass
                 monitor.admit.assert_called_once_with(90)
 
+    def test_same_boot_software_refusal_requalification_and_refusals(self):
+        from scripts.x369_device_lease import NEW_BOOT_CHECKER_HEAD,NEW_BOOT_CHECKER_BLOB,write_atomic,sha
+        def make_blocked(root,*,returncode=1,error_type="ValueError",fault_lines=None,boot_id="boot-1",pid=999999):
+            archive=root/"new-boot-test";archive.mkdir()
+            (archive/"kernel.jsonl").write_text("{}\n")
+            rec=dict(schema="gfx803.new-boot-operational.v1",device="0000:01:00.0",boot_id="boot-1",
+                journal_sha256=sha(archive/"kernel.jsonl"),operational_candidate=True,
+                physical_retirement_certified=False,recovery_admitted=False,
+                operator_residual_state_risk_accepted=True,power_removal_verified=False,
+                hardware_generation=None,gpu_commands=0)
+            write_atomic(archive/"receipt.json",rec)
+            state=dict(schema="x369.device-lease.v1",status="blocked",device="0000:01:00.0",
+                boot_id=boot_id,pid=pid,attempt_id="att-prior",reset_generation=None,
+                requires_passive_observer=True,physical_retirement_certified=False,
+                error_type=error_type,exit_returncode=returncode,finished_ns=10,exit_observed_ns=11,
+                cold_boot_receipt=dict(path=str(archive/"receipt.json"),sha256=sha(archive/"receipt.json"),
+                    checker_head=NEW_BOOT_CHECKER_HEAD,checker_blob=NEW_BOOT_CHECKER_BLOB),
+                kernel_observation=dict(complete=True,cursor="c0",end_cursor="c1",rows=0,
+                    fault_lines=fault_lines or [],observer_session_id="obs-1",
+                    coredump_info=dict(returncode=1,stdout="",stderr="No coredumps found.\n")))
+            write_atomic(root/"state.json",state)
+            return Lease(root,"0000:01:00.0","boot-1")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"ok";root.mkdir();proc=Path(tmp)/"proc";proc.mkdir()
+            kfd=Path(tmp)/"kfd";kfd.mkdir();pci=Path(tmp)/"pci";(pci/"0000:01:00.0/drm").mkdir(parents=True)
+            lease=make_blocked(root)
+            prior_sha=sha(lease.state)
+            with patch("scripts.x369_device_lease.kernel_full_boot",return_value=dict(complete=True,rows=42,end_cursor="c2")), \
+                 patch("scripts.x369_device_lease.kernel_since",return_value=dict(complete=True,fault_lines=[],end_cursor="c2")):
+                with self.assertRaisesRegex(ValueError,"missing-teardown"):
+                    lease.requalify_software_refusal(accept_missing_teardown_risk=False,proc_root=proc,kfd_proc_root=kfd,pci_root=pci)
+                row=lease.requalify_software_refusal(accept_missing_teardown_risk=True,proc_root=proc,kfd_proc_root=kfd,pci_root=pci)
+            self.assertEqual(row["status"],"complete")
+            self.assertEqual(row["stage"],"same_boot_software_refusal_requalified")
+            self.assertTrue(row["historical_teardown_receipt_missing"])
+            self.assertFalse(row["physical_retirement_certified"])
+            self.assertFalse(row["real_recovery_admitted"])
+            req=json.loads(Path(row["same_boot_requal_receipt"]["path"]).read_text())
+            self.assertEqual(req["prior_state_sha256"],prior_sha)
+            self.assertTrue(req["historical_teardown_receipt_missing"])
+        for label,kw in [
+            ("sigabrt",dict(returncode=-6,error_type="CalledProcessError")),
+            ("kernel_fault",dict(fault_lines=[{"MESSAGE":"ring gfx timeout"}])),
+            ("foreign_boot",dict(boot_id="boot-other")),
+        ]:
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)/label;root.mkdir();proc=Path(tmp)/"proc";proc.mkdir()
+                kfd=Path(tmp)/"kfd";kfd.mkdir();pci=Path(tmp)/"pci";(pci/"0000:01:00.0/drm").mkdir(parents=True)
+                lease=make_blocked(root,**kw)
+                with patch("scripts.x369_device_lease.kernel_full_boot",return_value=dict(complete=True,rows=42,end_cursor="c2")), \
+                     patch("scripts.x369_device_lease.kernel_since",return_value=dict(complete=True,fault_lines=[],end_cursor="c2")):
+                    with self.assertRaises(ValueError):
+                        lease.requalify_software_refusal(accept_missing_teardown_risk=True,proc_root=proc,kfd_proc_root=kfd,pci_root=pci)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"kfd_busy";root.mkdir();proc=Path(tmp)/"proc";proc.mkdir()
+            kfd=Path(tmp)/"kfd";kfd.mkdir();(kfd/"1234").mkdir()
+            pci=Path(tmp)/"pci";(pci/"0000:01:00.0/drm").mkdir(parents=True)
+            lease=make_blocked(root)
+            with patch("scripts.x369_device_lease.kernel_full_boot",return_value=dict(complete=True,rows=42,end_cursor="c2")), \
+                 patch("scripts.x369_device_lease.kernel_since",return_value=dict(complete=True,fault_lines=[],end_cursor="c2")):
+                with self.assertRaisesRegex(ValueError,"active KFD"):
+                    lease.requalify_software_refusal(accept_missing_teardown_risk=True,proc_root=proc,kfd_proc_root=kfd,pci_root=pci)
+
 if __name__=="__main__":unittest.main()
