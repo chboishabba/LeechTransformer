@@ -109,16 +109,16 @@ class Lease:
         if not old or old.get("requires_passive_observer") is not True:
             raise ValueError("no existing monitored cold-boot admission")
         link=old.get("cold_boot_receipt") or {}
-        if (link.get("checker_head")!=COLD_BOOT_CHECKER_HEAD
-                or link.get("checker_blob")!=COLD_BOOT_CHECKER_BLOB):
-            raise ValueError("cold-boot checker identity mismatch")
+        if (link.get("checker_head"),link.get("checker_blob")) not in (
+                (COLD_BOOT_CHECKER_HEAD,COLD_BOOT_CHECKER_BLOB),
+                (NEW_BOOT_CHECKER_HEAD,NEW_BOOT_CHECKER_BLOB)):
+            raise ValueError("boot checker identity mismatch")
         path=Path(link["path"])
         raw=path.read_bytes()
         q=json.loads(raw)
         if (hashlib.sha256(raw).hexdigest()!=link.get("sha256")
-                or q.get("schema")!="gfx803.cold-boot-operational.v1"
+                or not operational_boot_scope(q,link["checker_head"])
                 or q.get("device")!=self.device or q.get("boot_id")!=self.boot_id
-                or q.get("operator_cold_power_cycle_confirmed") is not True
                 or q.get("operational_candidate") is not True
                 or q.get("physical_retirement_certified") is not False
                 or q.get("recovery_admitted") is not False
@@ -127,7 +127,7 @@ class Lease:
             raise ValueError("existing cold-boot receipt not admitted")
         return old
 
-    def admit_cold_boot(self,gfx_root,evidence,incident_boot_id):
+    def admit_cold_boot(self,gfx_root,evidence,incident_boot_id,*,new_boot=False):
         """New OS lifetime only; never clear same-boot recovery or invent proof.
 
         Caller holds both supervisor and lease locks. Execute the pinned
@@ -137,6 +137,8 @@ class Lease:
             raise ValueError("cold start after the retained fault required")
         old=self.read()
         if old is None:
+            if new_boot:
+                raise ValueError("retained lease inventory required for reboot admission")
             self.adopt_fault(evidence,incident_boot_id)
             old=self.read()
         if old.get("device")!=self.device or old.get("boot_id")==self.boot_id:
@@ -149,27 +151,45 @@ class Lease:
             boot_id=incident_boot_id,incident_evidence_sha256=sha(evidence),
             incident_evidence_path=str(evidence.resolve())))
         paths.append(incident)
+        if new_boot:
+            # Independently bind the second known incident, even if it was
+            # accidentally omitted from the current lease/sidecar inventory.
+            second_boot="6ad08eab-b1c6-4eb5-a0da-1b81ea28237c"
+            second_raw=subprocess.run(["git","-C",str(gfx_root),"show",
+                "993a55cbf92bc64c3e2199806d97f764fa280c5c:docs/receipts/gfx803_x369_display_reset_20261205.json"],
+                capture_output=True,timeout=5,check=True).stdout
+            second=self.root/("new-boot-incident-"+uuid.uuid4().hex+".json")
+            with second.open("xb") as f:
+                f.write(second_raw);f.flush();os.fsync(f.fileno())
+            record=self.root/("new-boot-fault-"+uuid.uuid4().hex+".json")
+            write_atomic(record,dict(schema="x369.external-incident.v1",device=self.device,
+                boot_id=second_boot,incident_evidence_sha256=sha(second),
+                incident_evidence_path=str(second.resolve())))
+            paths.append(record)
+        head,blob,script,flag=(NEW_BOOT_CHECKER_HEAD,NEW_BOOT_CHECKER_BLOB,
+            "gfx803_new_boot_admission.py","--accept-residual-state-risk") if new_boot else (
+            COLD_BOOT_CHECKER_HEAD,COLD_BOOT_CHECKER_BLOB,
+            "gfx803_cold_boot_admission.py","--cold-power-cycle-confirmed")
         raw=[p.read_bytes() for p in paths]
         checker=subprocess.run(["git","-C",str(gfx_root),"show",
-            COLD_BOOT_CHECKER_HEAD+":scripts/gfx803_cold_boot_admission.py"],
+            head+":scripts/"+script],
             capture_output=True,timeout=5,check=True).stdout
-        if hashlib.sha1(b"blob "+str(len(checker)).encode()+b"\0"+checker).hexdigest()!=COLD_BOOT_CHECKER_BLOB:
-            raise ValueError("independent cold-boot checker identity")
-        archive=self.root/("cold-boot-"+uuid.uuid4().hex)
+        if hashlib.sha1(b"blob "+str(len(checker)).encode()+b"\0"+checker).hexdigest()!=blob:
+            raise ValueError("independent boot checker identity")
+        archive=self.root/(("new-boot-" if new_boot else "cold-boot-")+uuid.uuid4().hex)
         source=self.root/(archive.name+".py")
         with source.open("xb") as f:f.write(checker);f.flush();os.fsync(f.fileno())
         import sys
         cmd=[sys.executable,str(source),"--device",self.device,"--output",str(archive),
-             "--cold-power-cycle-confirmed"]
+             flag]
         for p in paths:cmd.extend(["--fault",str(p)])
         q=subprocess.run(cmd,capture_output=True,timeout=20)
         if q.returncode:
             raise ValueError("independent cold-boot checker refused: "+q.stderr.decode(errors="replace")[-4000:])
         receipt=json.loads(q.stdout)
         if (receipt!=json.loads((archive/"receipt.json").read_bytes())
-                or receipt.get("schema")!="gfx803.cold-boot-operational.v1"
+                or not operational_boot_scope(receipt,head)
                 or receipt.get("device")!=self.device or receipt.get("boot_id")!=self.boot_id
-                or receipt.get("operator_cold_power_cycle_confirmed") is not True
                 or receipt.get("operational_candidate") is not True
                 or receipt.get("physical_retirement_certified") is not False
                 or receipt.get("recovery_admitted") is not False
@@ -190,10 +210,10 @@ class Lease:
         finally:os.close(fd)
         self.row=dict(schema="x369.device-lease.v1",status="complete",device=self.device,
             boot_id=self.boot_id,pid=None,attempt_id=uuid.uuid4().hex,reset_generation=None,
-            stage="cold_boot_operational_candidate",physical_retirement_certified=False,
+            stage="new_boot_operational_candidate" if new_boot else "cold_boot_operational_candidate",physical_retirement_certified=False,
             requires_passive_observer=True,real_recovery_admitted=False,
             cold_boot_receipt=dict(path=str(archive/"receipt.json"),sha256=sha(archive/"receipt.json"),
-                checker_head=COLD_BOOT_CHECKER_HEAD,checker_blob=COLD_BOOT_CHECKER_BLOB),
+                checker_head=head,checker_blob=blob),
             kernel_observation=gap,realtime_ns=time.time_ns())
         self.persist()
 
@@ -222,6 +242,21 @@ class Lease:
 
 COLD_BOOT_CHECKER_HEAD="0d320de39ff19073bfd14c0de2fe3bf878b74c3d"
 COLD_BOOT_CHECKER_BLOB="1adf0b305f9fbb852b40f753df13cf50eddc4daa"
+NEW_BOOT_CHECKER_HEAD="0a1fc480e53f6f002acdd5a05178dd1ef980e345"
+NEW_BOOT_CHECKER_BLOB="939e67dd558977d94d1a4560bbab4bc7080bf944"
+
+def operational_boot_scope(receipt,head):
+    if head==COLD_BOOT_CHECKER_HEAD:
+        return (receipt.get("schema")=="gfx803.cold-boot-operational.v1"
+                and receipt.get("operator_cold_power_cycle_confirmed") is True)
+    if head==NEW_BOOT_CHECKER_HEAD:
+        return (receipt.get("schema")=="gfx803.new-boot-operational.v1"
+                and receipt.get("operator_residual_state_risk_accepted") is True
+                and receipt.get("power_removal_verified") is False
+                and receipt.get("hardware_generation") is None
+                and receipt.get("gpu_commands")==0)
+    return False
+
 GATE_OBSERVER=None
 
 FAULT_PATTERN=re.compile(r"amdgpu.*(?:timeout|timed out|GPU reset|GPU fault|page fault|VM fault|VRAM.*lost|failed to (?:evict|preempt|quiesce))|\bkfd\b.*(?:timeout|timed out|failed|hang)|QCM.*(?:timeout|timed out)",re.I)
@@ -413,20 +448,26 @@ def device_session():
 if __name__=="__main__":
     import argparse
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("status","adopt-fault","recover","admit-cold-boot","check-cold-boot"))
+    p.add_argument("action",choices=("status","adopt-fault","recover","admit-cold-boot","admit-new-boot","check-cold-boot"))
     p.add_argument("--receipt",type=Path);p.add_argument("--evidence",type=Path)
     p.add_argument("--incident-boot-id")
     p.add_argument("--gfx803-root",type=Path)
     p.add_argument("--cold-power-cycle-confirmed",action="store_true")
+    p.add_argument("--accept-residual-state-risk",action="store_true")
     a=p.parse_args();lease=local_lease()
-    if a.action=="admit-cold-boot":
-        if not (a.cold_power_cycle_confirmed and a.gfx803_root and a.evidence and a.incident_boot_id):
-            p.error("cold power cycle confirmation, pinned gfx803 checkout, incident evidence and boot ID required")
+    if a.action in ("admit-cold-boot","admit-new-boot"):
+        new_boot=a.action=="admit-new-boot"
+        if not (a.gfx803_root and a.evidence and a.incident_boot_id
+                and (a.accept_residual_state_risk if new_boot else a.cold_power_cycle_confirmed)):
+            p.error("explicit operational scope acknowledgement, pinned gfx803 checkout, incident evidence and boot ID required")
         lease.root.mkdir(parents=True,exist_ok=True,mode=0o700)
         with (lease.root/"supervisor.lock").open("a") as guard:
             fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
             with lease.lock(check=False):
-                lease.admit_cold_boot(a.gfx803_root,a.evidence,a.incident_boot_id)
+                if new_boot:
+                    lease.admit_cold_boot(a.gfx803_root,a.evidence,a.incident_boot_id,new_boot=True)
+                else:
+                    lease.admit_cold_boot(a.gfx803_root,a.evidence,a.incident_boot_id)
         print(json.dumps(dict(state_path=str(lease.state),state=lease.read()),indent=2))
         raise SystemExit(0)
     with lease.lock(check=False):
