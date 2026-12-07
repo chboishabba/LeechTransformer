@@ -110,6 +110,8 @@ def run(a):
         state=l.read()
         require(state is not None and state["status"]=="complete" and state.get("cold_boot_receipt")
                 and state["boot_id"]==l.boot_id,"existing independent new-boot admission")
+        l._verify_boot_receipt(state)
+        initial_lease_state_sha256=sha(l.state)
     with run_lock(root):
         require(not (root/"run-start.json").exists() and not (root/"result.json").exists()
                 and not any((root/k).exists() for k in ("uninterrupted","split")),
@@ -127,7 +129,8 @@ def run(a):
             X369_DISPATCH_PLAN_DIR=str(session),X369_TRANSITION_PLAN_SHA=sha(root/"plan.json"),
             DASHI_VULKAN_SETUP_TRACE="1")
         publish(root/"run-start.json",dict(plan_sha256=sha(root/"plan.json"),boot_id=l.boot_id,
-            local_capture=str(session),setup_only=True,phase_isolation=True,physical_recovery_certified=False,release_admitted=False))
+            local_capture=str(session),setup_only=True,phase_isolation=True,
+            initial_lease_state_sha256=initial_lease_state_sha256,physical_recovery_certified=False,release_admitted=False))
         obs=SimpleNamespace(output=session,gfx803_observer_root=gfx,gfx803_observer_head=OBSERVER,gfx803_observer_seconds=900)
         with (session/"watcher.log").open("xb") as log:
             w=subprocess.Popen([sys.executable,str(watcher),"--bdf",l.device,"--output",str(session),
@@ -164,9 +167,12 @@ def run(a):
                                     and receipt["identity"]==identity(root,plan,phase,l.boot_id)
                                     and receipt["passed"] is True and receipt["checkpoint_written"] is False,
                                     "supervisor-observed phase return")
+                                # Preserve the actual state, not only a claimed hash.
+                                publish(root/(phase+".lease.json"),state)
                                 publish(root/(phase+".exit.json"),dict(identity=receipt["identity"],
                                     receipt_sha256=sha(rp),pid=state["pid"],status=state["status"],
                                     returncode=state["exit_returncode"],lease_state_sha256=sha(l.state),
+                                    lease_copy_sha256=sha(root/(phase+".lease.json")),
                                     physical_retirement_certified=False))
                             require(w.poll() is None,"dump watcher ended after phase")
                         pre=checked_predecessor(root,plan,"hip_before",l.boot_id)

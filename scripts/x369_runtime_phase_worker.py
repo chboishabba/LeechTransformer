@@ -18,9 +18,20 @@ def checked_predecessor(root,plan,phase,boot_id):
     require(r["identity"]==identity(root,plan,phase,boot_id) and r["passed"] is True
             and e["identity"]==r["identity"] and e["receipt_sha256"]==sha(receipt)
             and e["pid"]==r["pid"] and e["status"]=="complete"
-            and e["returncode"]==0 and e["physical_retirement_certified"] is False,
+            and e["returncode"]==0 and e["physical_retirement_certified"] is False
+            and e["lease_copy_sha256"]==sha(root/(phase+".lease.json")),
             "prior independently observed phase exit")
+    state=read(root/(phase+".lease.json"))
+    require(state["status"]=="complete" and state["pid"]==r["pid"] and state["boot_id"]==boot_id
+            and state["source_head"]==plan["source_head"] and state["exit_returncode"]==0
+            and state["kernel_observation"]["complete"] is True and not state["kernel_observation"]["fault_lines"]
+            and state["physical_retirement_certified"] is False,"actual predecessor lease observation")
     return r
+
+def require_current_predecessor(root,phase,lease,begin):
+    expected=(begin["initial_lease_state_sha256"] if phase=="hip_before" else
+              read(root/(PHASES[PHASES.index(phase)-1]+".exit.json"))["lease_state_sha256"])
+    require(sha(lease.state)==expected,"intervening lease attempt or changed boot admission")
 
 def no_radv():
     return "libvulkan_radeon.so" not in Path("/proc/self/maps").read_text()
@@ -57,6 +68,7 @@ def run(root,phase,lease):
     if phase=="hip_after":
         recorded=checked_predecessor(root,plan,"vulkan_record",lease.boot_id)
         require(recorded["seal"]==previous["seal"],"recorded source bank identity")
+    require_current_predecessor(root,phase,lease,begin)
     require(not torch.cuda.is_initialized() and no_radv(),"fresh process, no initialized HIP or mapped RADV")
     assets=admission(s,root);p=policy(s)
     torch.use_deterministic_algorithms(True)
@@ -70,6 +82,7 @@ def run(root,phase,lease):
     snapshot=InitialBanks(m,MODEL);expected=read(root/"initial-bank-snapshot.json")
     require(snapshot.manifest==expected,"exact prepared CPU bank manifest")
     require(not torch.cuda.is_initialized() and no_radv(),"CPU preparation must not initialize either runtime")
+    require_current_predecessor(root,phase,lease,begin)
     lease.arm(source_head=s["source_head"],spec_sha256=sha(spec),output=str(root),
               stage="runtime_phase."+phase)
     if phase=="vulkan_record":
