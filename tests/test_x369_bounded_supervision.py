@@ -33,6 +33,56 @@ class BoundedSupervision(unittest.TestCase):
                 lease.row["status"]="blocked";lease.persist()
                 with self.assertRaises(ValueError):lease.check_current_cold_boot()
 
+    def test_new_boot_receipt_scope_and_continuation(self):
+        from scripts.x369_device_lease import (
+            NEW_BOOT_CHECKER_HEAD,NEW_BOOT_CHECKER_BLOB,COLD_BOOT_CHECKER_HEAD,
+            operational_boot_scope,sha)
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot-new")
+            journal=lease.root/"kernel.jsonl";journal.write_text("observed")
+            receipt=lease.root/"receipt.json"
+            q=dict(schema="gfx803.new-boot-operational.v1",
+                device="device",boot_id="boot-new",
+                operator_residual_state_risk_accepted=True,power_removal_verified=False,
+                hardware_generation=None,gpu_commands=0,operational_candidate=True,
+                physical_retirement_certified=False,recovery_admitted=False,
+                journal_sha256=sha(journal))
+            self.assertTrue(operational_boot_scope(q,NEW_BOOT_CHECKER_HEAD))
+            self.assertFalse(operational_boot_scope(q,COLD_BOOT_CHECKER_HEAD))
+            for fields in (dict(power_removal_verified=True),
+                           dict(operator_residual_state_risk_accepted=False),
+                           dict(hardware_generation=1),dict(gpu_commands=1)):
+                self.assertFalse(operational_boot_scope(dict(q,**fields),NEW_BOOT_CHECKER_HEAD))
+            receipt.write_text(json.dumps(q))
+            with lease.lock():
+                lease.arm();pid=lease.row["pid"];lease.finish()
+            with lease.lock(check=False):
+                lease.observe_exit(pid,0,None,dict(complete=True,fault_lines=[],end_cursor="old"))
+                lease.row.update(requires_passive_observer=True,cold_boot_receipt=dict(
+                    checker_head=NEW_BOOT_CHECKER_HEAD,checker_blob=NEW_BOOT_CHECKER_BLOB,
+                    path=str(receipt),sha256=sha(receipt)))
+                lease.persist()
+                before=lease.state.read_bytes()
+                self.assertEqual(lease.check_current_cold_boot()["status"],"complete")
+                self.assertEqual(lease.state.read_bytes(),before)
+                with self.assertRaises(ValueError):
+                    Lease(lease.root,"device","another-boot").check_current_cold_boot()
+                journal.write_text("changed")
+                with self.assertRaises(ValueError):lease.check_current_cold_boot()
+
+    def test_new_boot_refuses_missing_inventory_and_same_boot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot-new")
+            evidence=lease.root/"evidence";evidence.write_text("incident")
+            with patch("scripts.x369_device_lease.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError,"retained lease"):
+                    lease.admit_cold_boot(Path(tmp),evidence,"boot-old",new_boot=True)
+                lease.adopt_fault(evidence,"boot-new")
+                with self.assertRaises(ValueError):
+                    lease.admit_cold_boot(Path(tmp),evidence,"boot-old",new_boot=True)
+                run.assert_not_called()
+            self.assertEqual(lease.read()["status"],"blocked")
+
     def test_headless_admission_refuses_display_manager_and_graphical_session(self):
         from scripts.x369_headless_admission import snapshot
         with patch("scripts.x369_headless_admission.query",return_value="active"):
