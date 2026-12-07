@@ -37,3 +37,8 @@ class Transition(unittest.TestCase):
         check_source_delta(old,src)
         src["files"]["models/model.py"]="bad"
         with self.assertRaises(ValueError):check_source_delta(old,src)
+
+    def test_both_incident_boots_refused(self):
+        self.assertTrue(failed_boot(FAILED_BOOT))
+        self.assertTrue(failed_boot("2708a364-abcd"))
+        self.assertFalse(failed_boot("another-boot"))
