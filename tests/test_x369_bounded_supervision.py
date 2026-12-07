@@ -83,6 +83,44 @@ class BoundedSupervision(unittest.TestCase):
                 run.assert_not_called()
             self.assertEqual(lease.read()["status"],"blocked")
 
+    def test_specific_numerical_refusal_is_not_hardware_admission_or_gate_pass(self):
+        class RetainedRouteBaselineRefusal(ValueError):
+            pass
+        for rc,observed,faults,sidecar,qualified in (
+            (1,True,[],False,True),(1,False,[],False,False),
+            (1,True,["GPU reset"],False,False),(1,True,[],True,False),
+            (-6,True,[],False,False)):
+            with tempfile.TemporaryDirectory() as tmp:
+                lease=Lease(Path(tmp),"device","boot")
+                lease.arm()
+                lease.row["requires_passive_observer"]=True
+                error=RetainedRouteBaselineRefusal("fixture")
+                lease.record_retained_route_refusal(error,{"flag_counts":{"16":1}})
+                lease.finish(error)
+                self.assertEqual(lease.read()["status"],"numerical_guard_returned")
+                if sidecar:(lease.root/"supervisor-fault-fixture.json").write_text("{}")
+                journal=dict(complete=observed,fault_lines=faults,observer_session_id="session")
+                if qualified:
+                    lease.observe_exit(lease.row["pid"],rc,None,journal)
+                    self.assertEqual(lease.read()["status"],"complete")
+                    self.assertEqual(lease.read()["workload_disposition"],"numerical_guard_refused")
+                    self.assertFalse(lease.read()["numerical_guard_receipt"]["gate_passed"])
+                    self.assertFalse(lease.read()["physical_retirement_certified"])
+                else:
+                    with self.assertRaises(ValueError):
+                        lease.observe_exit(lease.row["pid"],rc,None,journal)
+                    self.assertEqual(lease.read()["status"],"blocked")
+
+    def test_arbitrary_value_error_does_not_become_clean_refusal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lease=Lease(Path(tmp),"device","boot")
+            lease.arm()
+            error=ValueError("arbitrary")
+            with self.assertRaises(ValueError):
+                lease.record_retained_route_refusal(error,{"flag_counts":{"16":1}})
+            lease.finish(error)
+            self.assertEqual(lease.read()["status"],"blocked")
+
     def test_headless_admission_refuses_display_manager_and_graphical_session(self):
         from scripts.x369_headless_admission import snapshot
         with patch("scripts.x369_headless_admission.query",return_value="active"):
