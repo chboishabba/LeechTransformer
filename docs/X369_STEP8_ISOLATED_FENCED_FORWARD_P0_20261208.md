@@ -345,3 +345,77 @@ Nix rebuild, CI or checkpoint publication. Driver-native pipeline
 cache persistence, actual setup/terminal timing and authoritative
 E8 spectral writer remain open. Separate bounded qualification
 candidate; not production admission.
+
+## 8 December — device-bound cache transport and immutable bank reuse
+
+DASHICORE queue branch 2fce981d1a8f872a94d898d766fd5b7e1d2663a0 implements Vulkan pipeline-cache
+creation, bounded raw CFFI retrieval and same-campaign opaque byte
+transport. Recovered upstream realitix/vulkan generated bindings
+(vulkan/__init__.py, _vulkan.py, vulkan.cdef.h): ffi and lib are
+exported; high-level vkGetPipelineCacheData is absent in inspected
+wrapper, C declaration available. Khronos reference:
+https://docs.vulkan.org/refpages/latest/refpages/source/vkGetPipelineCacheData.html
+and VkPipelineCacheHeaderVersionOne / VkPipelineCacheCreateInfo.
+Use two calls, strict VK_SUCCESS, 32..64MiB bound, version-one
+32-byte header, vendor/device/UUID, actual mapped RADV digest,
+driver/API version, exact current plan and shader manifest. No
+arbitrary outside cache, retry on VK_INCOMPLETE or silent fallback.
+Actual installed binding is checked without dispatch in CPU prepare.
+The first physical preflight is cold; only a successful independently
+observed group in the same sealed campaign may supply the next
+seed. Cache receipt and opaque blob are written after clean close,
+with actual settled fence evidence, and bound to native/parent
+receipts. No persisted device handles, state, admission or physical
+retirement inference. Cache export and seed loading are charged
+inside original group/learning timing as applicable. Warm learning
+rates are not standalone cold-start rates; first-preflight compilation
+and cache production still cost actual campaign time. A driver
+may return no useful cache or decline it; actual acceleration not
+guaranteed. Unsupported/zero/incomplete cache data fails closed.
+No physical cache qualification here.
+
+LILA 8f745c92 joins that exact core pin, retains three core tests
+and checks installed raw Vulkan API in CPU prepare, binds each
+observed cache receipt before advancing. Original learning and
+retained guards, dispatch order, fence deadline, complete 90s
+workload deadline and 900 tok/s floor unchanged. Old serial
+diagnostic source pin remains unchanged. ad9dc74c removes redundant
+initial native rehash/copy on the verified live bank seal only:
+after existing exact source and bank digest verification, freeze
+raw byte mapping and private digest mapping, require actual
+readonly NumPy view base identity, source signatures/layout,
+receipt equality and complete inventory at bind. Use these digests
+and immutable views as initial bank owners; copy only an affected
+bank before an actual word mutation. Existing revised-bank
+digest and full independent repack checks retained. Original
+nonpersistent bind continues rehashing/copying. No change to
+CPU model, HIP normalization, GPU arithmetic or actual source
+readback/rollback obligations.
+
+Executed local CPU: exact core helper blob 78d7fa7d4dc4bce1779d3f16fa7141e14329992f
+and test blob 22cce63c2660e69c6260d6b969fdb13df7d43cea reproduced
+with git hash-object; 2/2 unittest groups PASS, 0.016s, synthetic
+opaque header/blob/context controls and actual cffi allocation
+with mock driver function (including incomplete, oversize,
+changed returned length). One separate extracted initial_values_and_hashes
+and writable_bank test group PASS with two immutable byte-owner
+fixtures, signed zero, copy-on-write, incomplete inventory,
+mock stale signature, changed receipt and missing live authority.
+Not full model fixture, full repo import, native driver call or
+shader compiler execution. Container has no Vulkan module,
+glslc or /dev/dri. New tracked full model regression written.
+Source inventory remains seven changed and thirteen added
+original executable files, no shader changes.
+
+E8 #1580 latest 38026bd5 adds ordinary finite-sum reconstruction
+on original rank carrier and explicit centered rank-40 reference.
+That is a useful receiver identity, not evidence that a model
+coordinate edit has sparse spectral support. Preserve actual
+SLR native writer and chart-specific sector closure obligation.
+Do not add a separate Python spectral algorithm or alter learning
+for this acceptance tranche. No GPU, CI, lease modification,
+Nix rebuild or production checkpoint promotion. Historical
+throughput refusal still requires legitimate current operational
+admission. Next: integrated CPU qualification, actual observed
+cache/whole-group timing and original physical split acceptance,
+then optimize remaining measured terminal and spectral costs.
