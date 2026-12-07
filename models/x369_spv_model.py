@@ -38,7 +38,7 @@ def policy(spec):
         if (not isinstance(q,dict) or set(q)!={"policy","fence_timeout_ns"}
                 or q["policy"]!="graphics_compute_required" or type(q["fence_timeout_ns"]) is not int
                 or not 500_000_000<=q["fence_timeout_ns"]<=2_000_000_000
-                or p["core_head"] not in ("bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda","458ee2f7d614f5f28e67df0b3ae250e0523ffb3b") or p.get("port_mode")!="parallel2"
+                or p["core_head"] not in ("bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda","2fce981d1a8f872a94d898d766fd5b7e1d2663a0") or p.get("port_mode")!="parallel2"
                 or p.get("tile_tokens")!=16):
             raise ValueError("pinned changed-topology diagnostic policy")
     return p

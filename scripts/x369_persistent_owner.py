@@ -229,10 +229,12 @@ def native_worker(root,phase,fd):
                 settled=dict(step=owner.step,bank_hashes=owner.committed.copy()),
                 fences_retired=True,model_sha256=model_digest(m),dispatch_plan_sha256=b.plan_sha,
                 native=b.receipt())
+            b.s.seal_pipeline_cache()
         require(b.s.closed and not b.s.poisoned and not torch.cuda.is_initialized()
                 and source_identity(ROOT,s["source_head"])==src and admission(s,root)==assets
                 and sha(cp)==cp_sha,"actual clean isolated native return")
-        receipt.update(closed=True,hip_initialized=False,physical_retirement_certified=False)
+        require(b.s.pipeline_cache_receipt is not None,"actual settled pipeline cache output")
+        receipt.update(closed=True,hip_initialized=False,physical_retirement_certified=False,pipeline_cache=b.s.pipeline_cache_receipt)
         write_atomic(root/(phase+".native.json"),receipt)
 
 def hip_worker(root,phase):

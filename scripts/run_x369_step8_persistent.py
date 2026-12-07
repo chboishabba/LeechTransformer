@@ -47,10 +47,11 @@ def prepare_persistent(a):
     publish(root/"persistent-shader-admission.json",shader)
     source_gate(root,{"source_head":src["head"]},"persistent",MODULES)
     core=Path(read(root/"uninterrupted.json")["spv_forward"]["core_root"])
-    for name in ("test_admitted_spirv.py","test_setup_reuse.py"):
+    for name in ("test_admitted_spirv.py","test_setup_reuse.py","test_pipeline_cache.py"):
         subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p",name],cwd=core,check=True,timeout=90)
+    subprocess.run([sys.executable,"-c","import vulkan as v; assert callable(v.lib.vkGetPipelineCacheData) and callable(v.vkCreatePipelineCache) and callable(v.vkDestroyPipelineCache); assert v.ffi.sizeof('size_t')>0"],cwd=core,check=True,timeout=30)
     publish(root/"persistent-core-cache-tests.json",dict(core_head=shader["core_head"],passed=True,gpu_children_started=0,
-        tests={name:sha(core/"tests"/name) for name in ("test_admitted_spirv.py","test_setup_reuse.py")}))
+        tests={name:sha(core/"tests"/name) for name in ("test_admitted_spirv.py","test_setup_reuse.py","test_pipeline_cache.py")}))
     require(source_identity(ROOT,plan["source_head"])==src and test_inventory()==tests,"unchanged source during CPU readiness")
     publish(root/"persistent-readiness.json",dict(schema="x369.persistent-readiness.v1",passed=True,
         source_head=src["head"],plan_sha256=sha(root/"plan.json"),tests=tests,modules=list(MODULES),
@@ -73,7 +74,7 @@ def check_readiness(root,plan):
     core=Path(read(root/"uninterrupted.json")["spv_forward"]["core_root"]);cache=read(root/"persistent-core-cache-tests.json")
     require(q["core_cache_test_sha256"]==sha(root/"persistent-core-cache-tests.json")
         and cache==dict(core_head=shader["core_head"],passed=True,gpu_children_started=0,
-            tests={name:sha(core/"tests"/name) for name in ("test_admitted_spirv.py","test_setup_reuse.py")}),"exact core cache CPU tests")
+            tests={name:sha(core/"tests"/name) for name in ("test_admitted_spirv.py","test_setup_reuse.py","test_pipeline_cache.py")}),"exact core cache CPU tests")
     versions={tool:subprocess.check_output([tool,"--version"],text=True,timeout=10).strip()
         for tool in ("glslc","spirv-val")}
     from scripts.x369_shader_admission import tool_identity
@@ -181,11 +182,17 @@ def run(a):
                 with passive_observation(obs,sha(root/"plan.json")):
                     lease.GATE_OBSERVER=obs._gfx803_observer
                     try:
+                        cache_seed=None
                         for phase in PHASES:
                             require(w.poll() is None,"watcher ended before group")
                             with l.lock():validate_live_predecessor(l,root,plan,phase)
                             dispatch=session/phase;dispatch.mkdir(mode=0o700)
                             os.environ["X369_DISPATCH_PLAN_DIR"]=str(dispatch)
+                            os.environ["X369_DRIVER_PIPELINE_CACHE"]="1"
+                            os.environ.pop("X369_PIPELINE_CACHE_SEED",None);os.environ.pop("X369_PIPELINE_CACHE_SEED_SHA",None)
+                            if cache_seed is not None:
+                                os.environ["X369_PIPELINE_CACHE_SEED"]=str(cache_seed[0])
+                                os.environ["X369_PIPELINE_CACHE_SEED_SHA"]=cache_seed[1]
                             supervised_group_run([sys.executable,"-m","scripts.x369_persistent_owner",
                                 "--root",str(root),"--phase",phase],cwd=ROOT,timeout=90)
                             returned=read(root/(phase+".returned.json"));native=read(root/(phase+".native.json"))
@@ -214,6 +221,15 @@ def run(a):
                             from scripts.x369_dispatch_plan import setup_inventory
                             dp=read(plans[0]);require(dp["setup_reuse"]==setup_inventory(dp["programs"]),
                                 "actual exact setup reuse inventory")
+                            cache_path=dispatch/"pipeline-cache.json";cache=read(cache_path);blob=dispatch/"pipeline-cache.bin"
+                            require(cache==native["pipeline_cache"] and cache["schema"]=="dashi.vulkan.pipeline-cache.v1"
+                                and cache["driver_returned"] is True and cache["identity"]["driver_sha256"]==RADV
+                                and cache["identity"]["plan_sha256"]==sha(root/"plan.json")
+                                and cache["identity"]["shader_manifest_sha256"]==sha(root/"persistent-shader-admission.json")
+                                and cache["seed_receipt_sha256"]==(None if cache_seed is None else cache_seed[1])
+                                and not blob.is_symlink() and not cache_path.is_symlink()
+                                and 32<=blob.stat().st_size==cache["bytes"]<=64*1024*1024 and sha(blob)==cache["sha256"],
+                                "actual returned compatible pipeline cache bytes")
                             with l.lock():
                                 state=l.read();j=state["kernel_observation"];group=j["process_group_observation"]
                                 require(state["status"]=="complete" and state["exit_returncode"]==0
@@ -239,9 +255,10 @@ def run(a):
                                     phase=phase,passed=not refused,plan_sha256=sha(root/"plan.json"),
                                     artifact_sha256=artifact,checkpoint_sha256=cp,lease_state_sha256=sha(l.state),
                                     lease_copy_sha256=sha(root/(phase+".lease.json")),
-                                    returned_sha256=sha(root/(phase+".returned.json")),release_admitted=False))
+                                    returned_sha256=sha(root/(phase+".returned.json")),pipeline_cache_receipt_sha256=sha(cache_path),release_admitted=False))
                             if refused:
                                 raise ValueError("performance floor refused after clean observed group; no checkpoint or further group")
+                            cache_seed=(cache_path,sha(cache_path))
                         ar,ap,ah=final_payload(root,"uninterrupted");br,bp,bh=final_payload(root,"split")
                         for k in ("source","runtime","objective","method","prefix","rounds","sigma",
                                 "initial_model_sha256","transfer","execution","trainable"):
@@ -254,7 +271,10 @@ def run(a):
                             groups={p:sha(root/(p+".observed.json")) for p in PHASES},
                             checks=checks,target_tok_s=rates,checkpoint_sha256={"uninterrupted":ah,"split":bh},
                             production_checkpoint_promoted=False,physical_recovery_certified=False,release_admitted=False)
-                    finally:lease.GATE_OBSERVER=None
+                    finally:
+                        lease.GATE_OBSERVER=None
+                        for key in ("X369_DRIVER_PIPELINE_CACHE","X369_PIPELINE_CACHE_SEED","X369_PIPELINE_CACHE_SEED_SHA"):
+                            os.environ.pop(key,None)
                 require(w.poll() is None,"watcher ended before result")
             finally:
                 if sys.exc_info()[0] is None and w.poll() is None:w.terminate();w.wait(timeout=5)
