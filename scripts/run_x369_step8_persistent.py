@@ -1,0 +1,180 @@
+"""One-shot original step8->16 persistent HIP/Vulkan qualification.
+
+CPU prepare, then explicit residual-risk consent. Two original preflights
+and three actual bounded learning groups; no checkpoint promotion.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+from scripts.x369_queue_transition import require,sha,read,git,GFX,OBSERVER,RADV
+from scripts.x369_persistent_transition import PHASES,phase_scope,score_predecessor,validate_live_predecessor
+from scripts.run_x369_step8_queue_transition import prepare,final_payload,rate,publish
+ROOT=Path(__file__).resolve().parents[1]
+
+def prepare_persistent(a):
+    predecessor=score_predecessor(a.prior_fenced,a.score_cross,a.evidence_root)
+    prepare(a,predecessor=predecessor)
+
+def check_artifact(root,phase,plan):
+    from scripts.x369_geometric_p0 import chain
+    spec,out,case,start=phase_scope(root,phase);s=read(spec)
+    reg=read(out/"registration.json")
+    require(reg["spec"]==s and reg["source"]["head"]==plan["source_head"],
+            "actual persistent registration")
+    # Registration model identity is the original model digest, not the
+    # serialized checkpoint file digest.
+    from scripts.x369_queue_transition import MODEL
+    require(reg["initial_model_sha256"]==MODEL and reg["method"]=="adaptive_unified"
+            and reg["objective"]=="ar","actual original registered owners")
+    if case:
+        path=out/f"preflight_{start:06d}_{case}.json";q=read(path);r=q["result"]
+        require(q["case"]==case and q["step"]==start and q["registration_sha256"]==sha(out/"registration.json")
+                and q["model_before_sha256"]==MODEL and q["disposable_model_after_sha256"]==MODEL
+                and q["checkpoint_written"] is False and r["passed"] is True
+                and r["isolated_forced_restore"]["restored_bitwise"] is True,"actual restored preflight")
+        if case=="spv_model":
+            from models.x369_signed_port_observation import verify
+            v=r["literal_signed_port_observation"]
+            require(verify(v,allow_transport=True,batch=s["batch"])
+                and r["route_ids_exact"] is all(x["raw_ids_exact"] for x in v["layers"])
+                and r["signs_exact"] is all(x["raw_signs_exact"] for x in v["layers"])
+                and all(r[k] is True for k in ("registered_ordered_routes_exact","registered_ordered_signs_exact",
+                    "registered_source_guard_verified","replay_bitwise","retained_suffix_bitwise",
+                    "retained_source_guard_bitwise","native_head_update_verified","coordinate_patch_verified",
+                    "live_weight_revision_verified")),"complete original model preflight")
+        else:
+            require(r["restored_bitwise"] is True and (not r["route_available"] or r["route_cut_verified"] is True)
+                    and (not r["even_available"] or r["even_cut_verified"] is True),"complete original local preflight")
+        return sha(path),None
+    end=12 if phase=="split12" else 16
+    cursor,q=chain(out,reg)
+    require(cursor==end and q["step"]==end and q["start_step"]==start,"actual original chunk chain")
+    rows=q["trace"][start:end]
+    require(len(rows)==end-start and [r["step"] for r in rows]==list(range(start+1,end+1))
+            and all(r["baseline_route_guard"] is True and r["registered_source_objective_acceptance"] is True
+                and r["backward_calls"]==0 and r["native_model_calls"]>0 and r["seconds"]>0 for r in rows),
+            "actual original registered update trace")
+    require(sum(r["target_tokens"] for r in rows)/sum(r["seconds"] for r in rows)>=s["min_training_tok_s"],
+            "registered throughput floor")
+    cp=out/f"step_{end:06d}.pt"
+    require(q["checkpoint_sha256"]==sha(cp),"actual diagnostic checkpoint bytes")
+    return sha(out/f"receipt_{end:06d}.json"),sha(cp)
+
+def run(a):
+    from scripts import x369_device_lease as lease
+    from scripts.x369_group_supervision import supervised_group_run
+    from scripts.x369_gfx803_observer import passive_observation
+    from scripts.x369_source_acceptance import source_identity
+    from scripts.x369_p0_learner import run_lock
+    from scripts.x369_queue_transition import validate_transition
+    from scripts.x369_resume_parity import match_payloads,match_learning_decisions
+    root=a.output.resolve(strict=True);plan=read(root/"plan.json")
+    require(a.accept_residual_gpu_risk and plan["schema"]=="x369.step8-persistent-plan.v1"
+            and not os.environ.get("RADV_QUEUE_DISABLE"),"explicit persistent changed-runtime risk")
+    src=source_identity(ROOT,plan["source_head"])
+    pred=plan["predecessor"]
+    require(score_predecessor(pred["fenced"],pred["cross"],pred["evidence"])==pred,"reopened exact local score certificate")
+    gfx=a.gfx803_root.resolve(strict=True);local=a.local_output.resolve(strict=True)
+    require(local.is_dir() and not local.is_relative_to(root) and not root.is_relative_to(local),
+            "separate local observer capture")
+    l=lease.local_lease()
+    with l.lock():validate_live_predecessor(l,root,plan,PHASES[0])
+    with run_lock(root):
+        require(not (root/"run-start.json").exists() and not (root/"result.json").exists()
+                and not any((root/k).exists() for k in ("uninterrupted","split")),
+                "one-shot persistent qualification; no retry")
+        for label in ("uninterrupted","split"):
+            sp=root/(label+".json")
+            require(sha(sp)==plan["specs"][label] and validate_transition(read(sp),src,ROOT,persistent=True)==plan["authorities"][label],
+                    "sealed actual registered spec")
+        require(sha(root/"initial-bank-snapshot.json")==plan["initial_bank_snapshot_sha256"],"prepared bank snapshot")
+        session=local/("persistent-"+sha(root/"plan.json")[:16]);session.mkdir(mode=0o700,exist_ok=False)
+        watcher=session/"watcher.py";watcher.write_bytes(git(gfx,"show",GFX+":scripts/gfx803_bounded_devcoredump.py"))
+        os.environ.update(X369_STAGE_TRACE="1",X369_RADV_SHA256=RADV,
+            X369_TRANSITION_PLAN_SHA=sha(root/"plan.json"),DASHI_VULKAN_SETUP_TRACE="1")
+        publish(root/"run-start.json",dict(schema="x369.persistent-run-start.v1",plan_sha256=sha(root/"plan.json"),
+            boot_id=l.boot_id,initial_lease_state_sha256=pred["lease_state_sha256"],local_capture=str(session),
+            physical_recovery_certified=False,release_admitted=False))
+        obs=SimpleNamespace(output=session,gfx803_observer_root=gfx,gfx803_observer_head=OBSERVER,gfx803_observer_seconds=900)
+        with (session/"watcher.log").open("xb") as log:
+            w=subprocess.Popen([sys.executable,str(watcher),"--bdf",l.device,"--output",str(session),"--seconds","900"],
+                stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+            try:
+                deadline=time.monotonic()+5
+                while time.monotonic()<deadline:
+                    ready=list(session.glob("devcoredump-*/ready.json"))
+                    if len(ready)==1:break
+                    require(w.poll() is None,"independent dump watcher ended");time.sleep(.1)
+                require(len(ready)==1 and read(ready[0])["boot_id"]==l.boot_id and w.poll() is None,
+                        "independent dump watcher ready")
+                with passive_observation(obs,sha(root/"plan.json")):
+                    lease.GATE_OBSERVER=obs._gfx803_observer
+                    try:
+                        for phase in PHASES:
+                            require(w.poll() is None,"watcher ended before group")
+                            with l.lock():validate_live_predecessor(l,root,plan,phase)
+                            dispatch=session/phase;dispatch.mkdir(mode=0o700)
+                            os.environ["X369_DISPATCH_PLAN_DIR"]=str(dispatch)
+                            supervised_group_run([sys.executable,"-m","scripts.x369_persistent_owner",
+                                "--root",str(root),"--phase",phase],cwd=ROOT,timeout=90)
+                            returned=read(root/(phase+".returned.json"));native=read(root/(phase+".native.json"))
+                            artifact,cp=check_artifact(root,phase,plan)
+                            plans=list(dispatch.glob("plan-*.json"))
+                            require(len(plans)==1 and sha(plans[0])==native["dispatch_plan_sha256"],"actual durable native dispatch plan")
+                            with l.lock():
+                                state=l.read();j=state["kernel_observation"];group=j["process_group_observation"]
+                                require(state["status"]=="complete" and state["exit_returncode"]==0
+                                        and state["pid"]==returned["pid"]==group["pgid"]==native["pgid"]
+                                        and returned["native_pid"]==native["pid"]!=state["pid"]
+                                        and group["leader_reaped"] is True and group["group_absent"] is True
+                                        and group["abnormal"] is False and state["boot_id"]==l.boot_id
+                                        and state["source_head"]==src["head"] and j["complete"] is True and not j["fault_lines"]
+                                        and j["observer_session_id"]==obs._gfx803_observer.id
+                                        and state["physical_retirement_certified"] is False
+                                        and returned["plan_sha256"]==sha(root/"plan.json") and returned["phase"]==phase
+                                        and returned["session"]==native["session"] and returned["passed"] is True
+                                        and returned["artifact_sha256"]==artifact and returned["checkpoint_sha256"]==cp
+                                        and returned["native_sha256"]==sha(root/(phase+".native.json"))
+                                        and native["closed"] is True and native["hip_initialized"] is False
+                                        and native["fences_retired"] is True and w.poll() is None,
+                                        "independently observed settled group and original artifact")
+                                publish(root/(phase+".lease.json"),state)
+                                publish(root/(phase+".observed.json"),dict(schema="x369.persistent-group-observed.v1",
+                                    phase=phase,passed=True,plan_sha256=sha(root/"plan.json"),
+                                    artifact_sha256=artifact,checkpoint_sha256=cp,lease_state_sha256=sha(l.state),
+                                    lease_copy_sha256=sha(root/(phase+".lease.json")),
+                                    returned_sha256=sha(root/(phase+".returned.json")),release_admitted=False))
+                        ar,ap,ah=final_payload(root,"uninterrupted");br,bp,bh=final_payload(root,"split")
+                        for k in ("source","runtime","objective","method","prefix","rounds","sigma",
+                                "initial_model_sha256","transfer","execution","trainable"):
+                            require(ar[k]==br[k],"original paired registration "+k)
+                        checks=match_payloads(ap,bp);checks["learning_decisions"]=match_learning_decisions(ap,bp)
+                        rates={"uninterrupted":rate(ap),"split":rate(bp)}
+                        require(all(checks.values()) and all(x>=900 for x in rates.values()),"actual split resume and throughput")
+                        result=dict(schema="x369.step8-persistent-result.v1",passed=True,
+                            plan_sha256=sha(root/"plan.json"),source_head=src["head"],boot_id=l.boot_id,
+                            groups={p:sha(root/(p+".observed.json")) for p in PHASES},
+                            checks=checks,target_tok_s=rates,checkpoint_sha256={"uninterrupted":ah,"split":bh},
+                            production_checkpoint_promoted=False,physical_recovery_certified=False,release_admitted=False)
+                    finally:lease.GATE_OBSERVER=None
+                require(w.poll() is None,"watcher ended before result")
+            finally:
+                if sys.exc_info()[0] is None and w.poll() is None:w.terminate();w.wait(timeout=5)
+        publish(root/"result.json",result)
+        print(json.dumps(result,allow_nan=False))
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="action",required=True)
+    a=sub.add_parser("prepare")
+    for key in ("spec","parent-run","old-checkout","core-root","output","prior-fenced","score-cross","evidence-root"):
+        a.add_argument("--"+key,type=Path,required=True)
+    b=sub.add_parser("run")
+    for key in ("output","gfx803-root","local-output"):b.add_argument("--"+key,type=Path,required=True)
+    b.add_argument("--accept-residual-gpu-risk",action="store_true",required=True)
+    a=p.parse_args();(prepare_persistent if a.action=="prepare" else run)(a)
+if __name__=="__main__":main()

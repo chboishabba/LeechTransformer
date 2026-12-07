@@ -164,3 +164,26 @@ the actual current CPU model before final HIP upload, then supplies the
 persistent owner to both original preflights and original learner.
 The live HIP seal import is explicitly distinct from retired serial
 seal; both verify exact literal bytes and native basis, not retirement.
+
+## Joined source-bound persistent controller
+
+scripts/run_x369_step8_persistent.py now has CPU prepare and explicit
+risk-accepted one-shot run. It reopens the exact PID47013 certificate
+and checks the actual current complete lease, then uses the existing
+pinned observer and dump watcher around five independently supervised
+groups: spv_model, spv_local, uninterrupted 8->16, split 8->12, and
+fresh split 12->16. Each group is limited to 90s. The HIP lease-owning
+leader execs a fresh native child via a private inherited socketpair;
+both check their session/group and inherited supervisor lock inode.
+The child verifies actual active leader identity, checkpoint/spec/source,
+original CPU ABI and synchronized live HIP basis/peer memory before
+Vulkan opens. No HIP initialization in Vulkan owner or RADV mapping in
+HIP owner. Explicit shutdown consumes settled transaction, joins the
+native child and checks clean close before the original runner can
+publish the diagnostic artifact. Parent observes whole-group absence,
+actual journal/observer, original preflight, original checkpoint and
+rate, exact final payload plus learning decisions. No promotion of
+diagnostic artifacts into the step8 parent; no retry/recovery clearance.
+Current evidence remains local; controller refuses missing or changed
+predecessor. Source seal is separately committed after executable audit.
+No integrated test or physical run yet.
