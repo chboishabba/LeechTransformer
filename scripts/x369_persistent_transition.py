@@ -32,7 +32,7 @@ def persistent_source_seal(old,src,root):
     impl=seal["implementation_head"]
     require(isinstance(impl,str) and len(impl)==40,"sealed implementation head")
     # Reject unreviewed executable changes after the separate seal commit.
-    require(not git(root,"diff","--name-only",impl,src["head"],"--","models","scripts","spv/comp").strip(),
+    require(not git(root,"diff","--name-only",impl,src["head"],"--","models","scripts","spv/comp","tests").strip(),
             "unsealed persistent executable change")
     import subprocess
     require(subprocess.run(["git","-C",str(root),"merge-base","--is-ancestor",ANCHOR,impl],
@@ -52,6 +52,17 @@ def previous_hash(root,plan,phase):
     require(q["schema"]=="x369.persistent-group-observed.v1" and q["phase"]==PHASES[i-1]
             and q["plan_sha256"]==sha(root/"plan.json") and q["passed"] is True,
             "actual previous observed group")
+    old=PHASES[i-1];r=read(root/(old+".returned.json"));state=read(root/(old+".lease.json"))
+    j=state["kernel_observation"];group=j["process_group_observation"]
+    require(q["returned_sha256"]==sha(root/(old+".returned.json"))
+            and q["lease_copy_sha256"]==sha(root/(old+".lease.json"))
+            and r["schema"]=="x369.persistent-group-returned.v1" and r["phase"]==old
+            and r["plan_sha256"]==q["plan_sha256"] and r["passed"] is True
+            and r["artifact_sha256"]==q["artifact_sha256"] and r["checkpoint_sha256"]==q["checkpoint_sha256"]
+            and r["pid"]==state["pid"]==group["pgid"] and group["group_absent"] is True
+            and group["leader_reaped"] is True and group["abnormal"] is False
+            and state["status"]=="complete" and state["exit_returncode"]==0
+            and j["complete"] is True and not j["fault_lines"],"actual observed predecessor evidence chain")
     return q["lease_state_sha256"]
 
 def score_predecessor(fenced,cross,evidence):
@@ -86,6 +97,9 @@ def validate_live_predecessor(lease,root,plan,phase):
             and lease.device=="0000:01:00.0" and sha(lease.state)==previous_hash(root,plan,phase),
             "current complete observed predecessor; no intervening GPU attempt")
     state=lease.read()
+    i=PHASES.index(phase)
+    copy=(Path(plan["predecessor"]["cross"])/"lease-copy.json" if i==0 else root/(PHASES[i-1]+".lease.json"))
+    require(state==read(copy),"live state agrees with actual observed lease copy")
     require(state["status"]=="complete" and state["exit_returncode"]==0
             and state["requires_passive_observer"] is True
             and state["kernel_observation"]["complete"] is True and not state["kernel_observation"]["fault_lines"],

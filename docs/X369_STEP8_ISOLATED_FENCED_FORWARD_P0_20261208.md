@@ -187,3 +187,23 @@ diagnostic artifacts into the step8 parent; no retry/recovery clearance.
 Current evidence remains local; controller refuses missing or changed
 predecessor. Source seal is separately committed after executable audit.
 No integrated test or physical run yet.
+
+### Host qualification and evidence hardening
+
+CPU prepare now requires original shader compilation plus 14 named
+CPU regression modules, bound to exact source/plan, clean full tracked
+Python test inventory and receipt hashes; run refuses missing readiness.
+The controller reopens actual predecessor returned/lease-copy bytes
+and group absence before each following group; current live state
+must agree with the actual copy. Parent checks all 12x64x63x2 port
+observations. Recheck physical VRAM headroom after HIP allocation
+before native open, and release redundant HIP host snapshot after
+verified join. Additional preflight full restore/shutdown negative
+tests and launch scope/actual IPC controls written.
+Local focused CPU extraction before this final hardening: 4/4 groups
+passed, 0.901s (phase scope, lease identity/refusals, session binding,
+real private exec socketpair preserving a signed-zero bitword and
+inherited FD). This is not a full repository run or the final
+strengthened predecessor test. No raw operator PID47013 receipt
+available here and no physical work. Full host readiness at sealed
+head is still required; no claim native coexistence or split parity.

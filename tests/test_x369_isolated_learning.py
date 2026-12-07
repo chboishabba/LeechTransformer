@@ -26,7 +26,7 @@ class Backend:
     def run(self,pr,**kwargs):
         self.bind();self.calls+=1
         v=2. if tensor_bytes(self.p)==np.array([[1.,2.]],np.float32).tobytes() else 1.
-        return dict(objective=v,ce=v,targets=2,routes=routes())
+        return dict(objective=v,ce=v,targets=2,routes=routes(),readout={"actual":self.p.detach().numpy().copy()})
     def patch_coordinate(self,p,index):self.bind();return True
     def receipt(self):return {"calls":self.calls}
 
@@ -34,8 +34,8 @@ def routes():return [(np.array([[[0,1],[0,1]]]),np.ones((1,2,2),np.float32))]
 def tokens():return [np.array([[1,2]],np.int64),np.array([[2,3]],np.int64)]
 
 class IsolatedLearning(unittest.TestCase):
-    def fixture(self):
-        b=Backend();o=NativeOwner(b,"a"*64,9)
+    def fixture(self,preflight=False):
+        b=Backend();o=NativeOwner(b,"a"*64,9,preflight=preflight)
         def call(op,**args):
             return o.exchange(dict(session="a"*64,seq=o.seq+1,hip_reserved=1,op=op,args=args))["value"]
         call("hello",seal=b.initial_banks.receipt,topology=named(b.model,"cpu")[2])
@@ -78,3 +78,28 @@ class IsolatedLearning(unittest.TestCase):
         t=torch.tensor([[1.,-0.],[3.,4.]],dtype=torch.float32)
         self.assertEqual(mirror_array(t.T).tobytes(),t.T.contiguous().numpy().tobytes())
         with self.assertRaises(ValueError):cpu_array(t)
+
+    def test_disposable_full_replay_and_shutdown(self):
+        b,o,call=self.fixture(preflight=True)
+        old=tensor_bytes(b.p);raw=np.array([[.5,2.]],np.float32).tobytes()
+        call("replace",name="head.weight",raw=raw,sha256=sha(raw))
+        call("run",tokens=tokens(),route=None,full=True,force=False)
+        call("replace",name="head.weight",raw=old,sha256=sha(old))
+        call("run",tokens=tokens(),route=None,full=True,force=False)
+        r=call("finish_preflight",tokens=tokens())
+        self.assertTrue(r["restored_bitwise"])
+        self.assertEqual(call("shutdown")["bank_hashes"],{"head_bank":sha(old)})
+        self.assertTrue(o.shutdown)
+
+    def test_open_transaction_cannot_shutdown(self):
+        b,o,call=self.fixture()
+        with self.assertRaises(ValueError):call("shutdown")
+        self.assertTrue(o.poisoned)
+
+    def test_preflight_nonrestored_source_refused(self):
+        b,o,call=self.fixture(preflight=True)
+        raw=np.array([[.5,2.]],np.float32).tobytes()
+        call("replace",name="head.weight",raw=raw,sha256=sha(raw))
+        call("run",tokens=tokens(),route=None,full=True,force=False)
+        with self.assertRaises(ValueError):call("finish_preflight",tokens=tokens())
+        self.assertTrue(o.poisoned)

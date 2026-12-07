@@ -16,9 +16,52 @@ from scripts.x369_persistent_transition import PHASES,phase_scope,score_predeces
 from scripts.run_x369_step8_queue_transition import prepare,final_payload,rate,publish
 ROOT=Path(__file__).resolve().parents[1]
 
+MODULES=("tests.test_x369_queue_transition","tests.test_x369_runtime_phase_isolation",
+    "tests.test_x369_bank_snapshot","tests.test_x369_isolated_forward",
+    "tests.test_x369_isolated_learning","tests.test_x369_group_supervision",
+    "tests.test_x369_persistent_transition","tests.test_x369_spv_model",
+    "tests.test_x369_startup","tests.test_x369_parallel2_contract",
+    "tests.test_x369_bounded_supervision","tests.test_x369_gfx803_observer",
+    "tests.test_x369_resident_decision_parity","tests.test_x369_gate_f_readiness")
+
+def test_inventory():
+    # Tests are not part of source_identity's executable root set, so
+    # separately require the exact tracked test inventory and file hashes.
+    tracked={n for n in git(ROOT,"ls-files","-z","--","tests").decode().split("\\x00") if n.endswith(".py")}
+    actual={str(p.relative_to(ROOT)) for p in (ROOT/"tests").rglob("*.py")}
+    require(actual==tracked and not git(ROOT,"status","--porcelain","--untracked-files=no","--","tests").strip()
+            and not any((ROOT/n).is_symlink() for n in tracked),"exact clean tracked CPU test inventory")
+    return {n:sha(ROOT/n) for n in sorted(tracked)}
+
 def prepare_persistent(a):
+    from scripts.x369_gate_f_run import source_gate
+    from scripts.x369_shader_admission import validate
+    from scripts.x369_source_acceptance import source_identity
     predecessor=score_predecessor(a.prior_fenced,a.score_cross,a.evidence_root)
     prepare(a,predecessor=predecessor)
+    root=a.output.resolve();plan=read(root/"plan.json")
+    src=source_identity(ROOT,plan["source_head"]);tests=test_inventory()
+    shader=dict(validate(),source_head=src["head"],core_head=read(root/"uninterrupted.json")["spv_forward"]["core_head"])
+    publish(root/"persistent-shader-admission.json",shader)
+    source_gate(root,{"source_head":src["head"]},"persistent",MODULES)
+    require(source_identity(ROOT,plan["source_head"])==src and test_inventory()==tests,"unchanged source during CPU readiness")
+    publish(root/"persistent-readiness.json",dict(schema="x369.persistent-readiness.v1",passed=True,
+        source_head=src["head"],plan_sha256=sha(root/"plan.json"),tests=tests,modules=list(MODULES),
+        source_gate_sha256=sha(root/"source_gate_persistent.json"),
+        shader_sha256=sha(root/"persistent-shader-admission.json"),gpu_children_started=0))
+
+def check_readiness(root,plan):
+    q=read(root/"persistent-readiness.json")
+    gate=read(root/"source_gate_persistent.json");shader=read(root/"persistent-shader-admission.json")
+    require(q["schema"]=="x369.persistent-readiness.v1" and q["passed"] is True
+            and q["source_head"]==plan["source_head"] and q["plan_sha256"]==sha(root/"plan.json")
+            and q["tests"]==test_inventory() and q["modules"]==list(MODULES)
+            and q["source_gate_sha256"]==sha(root/"source_gate_persistent.json")
+            and q["shader_sha256"]==sha(root/"persistent-shader-admission.json") and q["gpu_children_started"]==0
+            and gate["source_head"]==plan["source_head"] and gate["modules"]==list(MODULES) and gate["passed"] is True
+            and shader["source_head"]==plan["source_head"] and shader["passed"] is True and shader["gpu_executed"] is False
+            and shader["core_head"]==read(root/"uninterrupted.json")["spv_forward"]["core_head"],
+            "actual source-bound CPU readiness and shader compilation")
 
 def check_artifact(root,phase,plan):
     from scripts.x369_geometric_p0 import chain
@@ -40,7 +83,8 @@ def check_artifact(root,phase,plan):
         if case=="spv_model":
             from models.x369_signed_port_observation import verify
             v=r["literal_signed_port_observation"]
-            require(verify(v,allow_transport=True,batch=s["batch"])
+            require(len(v["layers"])==12 and all(x["shape"]==[64,63,2] for x in v["layers"])
+                and verify(v,allow_transport=True,batch=s["batch"])
                 and r["route_ids_exact"] is all(x["raw_ids_exact"] for x in v["layers"])
                 and r["signs_exact"] is all(x["raw_signs_exact"] for x in v["layers"])
                 and all(r[k] is True for k in ("registered_ordered_routes_exact","registered_ordered_signs_exact",
@@ -77,6 +121,7 @@ def run(a):
     require(a.accept_residual_gpu_risk and plan["schema"]=="x369.step8-persistent-plan.v1"
             and not os.environ.get("RADV_QUEUE_DISABLE"),"explicit persistent changed-runtime risk")
     src=source_identity(ROOT,plan["source_head"])
+    check_readiness(root,plan)
     pred=plan["predecessor"]
     require(score_predecessor(pred["fenced"],pred["cross"],pred["evidence"])==pred,"reopened exact local score certificate")
     gfx=a.gfx803_root.resolve(strict=True);local=a.local_output.resolve(strict=True)
@@ -136,6 +181,7 @@ def run(a):
                                         and state["source_head"]==src["head"] and j["complete"] is True and not j["fault_lines"]
                                         and j["observer_session_id"]==obs._gfx803_observer.id
                                         and state["physical_retirement_certified"] is False
+                                        and returned["schema"]=="x369.persistent-group-returned.v1"
                                         and returned["plan_sha256"]==sha(root/"plan.json") and returned["phase"]==phase
                                         and returned["session"]==native["session"] and returned["passed"] is True
                                         and returned["artifact_sha256"]==artifact and returned["checkpoint_sha256"]==cp

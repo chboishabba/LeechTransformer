@@ -98,8 +98,10 @@ class PersistentFactory:
                 "one isolated owner per group")
         seal=self.snapshot.seal_native(model,self.snapshot.manifest)
         reserved=int(torch.cuda.memory_reserved(model.head.weight.device))
-        require(reserved>0 and reserved+policy["allocation_bytes"]<=policy["combined_budget_bytes"],
-                "actual live HIP reserve plus Vulkan cap")
+        dev=Path("/sys/bus/pci/devices")/self.lease.device
+        free=int((dev/"mem_info_vram_total").read_text())-int((dev/"mem_info_vram_used").read_text())
+        require(reserved>0 and reserved+policy["allocation_bytes"]<=policy["combined_budget_bytes"]
+                and policy["allocation_bytes"]<=free,"actual live HIP reserve and physical headroom plus Vulkan cap")
         attempt=self.lease.row["attempt_id"]
         ident=session_id(self.root,self.phase,attempt,self.model_sha)
         a,b=socket.socketpair()
@@ -121,6 +123,9 @@ class PersistentFactory:
         except BaseException:
             conn.close();raise
         self.session=ident
+        # Native child already reconstructed and verified the complete seal.
+        # Do not retain a second host-side packed bank snapshot in HIP.
+        self.snapshot=None
         return JoinedResident(self)
 
     def close(self):
