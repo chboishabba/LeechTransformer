@@ -27,7 +27,7 @@ MODULES=("tests.test_x369_queue_transition","tests.test_x369_runtime_phase_isola
 def test_inventory():
     # Tests are not part of source_identity's executable root set, so
     # separately require the exact tracked test inventory and file hashes.
-    tracked={n for n in git(ROOT,"ls-files","-z","--","tests").decode().split("\\x00") if n.endswith(".py")}
+    tracked={n for n in git(ROOT,"ls-files","-z","--","tests").decode().split("\x00") if n.endswith(".py")}
     actual={str(p.relative_to(ROOT)) for p in (ROOT/"tests").rglob("*.py")}
     require(actual==tracked and not git(ROOT,"status","--porcelain","--untracked-files=no","--","tests").strip()
             and not any((ROOT/n).is_symlink() for n in tracked),"exact clean tracked CPU test inventory")
@@ -62,6 +62,9 @@ def check_readiness(root,plan):
             and shader["source_head"]==plan["source_head"] and shader["passed"] is True and shader["gpu_executed"] is False
             and shader["core_head"]==read(root/"uninterrupted.json")["spv_forward"]["core_head"],
             "actual source-bound CPU readiness and shader compilation")
+    versions={tool:subprocess.check_output([tool,"--version"],text=True,timeout=10).strip()
+        for tool in ("glslc","spirv-val")}
+    require(versions==shader["tools"],"unchanged admitted shader toolchain")
 
 def check_artifact(root,phase,plan):
     from scripts.x369_geometric_p0 import chain

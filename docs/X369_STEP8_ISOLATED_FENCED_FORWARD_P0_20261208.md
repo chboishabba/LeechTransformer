@@ -207,3 +207,16 @@ inherited FD). This is not a full repository run or the final
 strengthened predecessor test. No raw operator PID47013 receipt
 available here and no physical work. Full host readiness at sealed
 head is still required; no claim native coexistence or split parity.
+
+Final CPU extraction after strengthened observed predecessor chain:
+4/4 focused controls passed in 0.900s using copied exact phase_scope,
+previous_hash, validate_live_predecessor and session_id definitions and
+a real CPU private socketpair/exec test. The stronger controls bind
+actual mock returned and lease-copy bytes and reject intervening lease,
+changed phase/plan/returned hashes and altered blocked lease copy.
+No full repository imports, original assets, raw PID47013 receipt,
+live lease or GPU were used. The actual host readiness receipt must
+be generated at the sealed source by the controller's CPU prepare.
+Fixed literal NUL delimiter in tracked test inventory and exact
+signed-zero test payload; runtime also checks unchanged compiler tool
+versions. Keep prior original step8 and raw evidence immutable.

@@ -63,7 +63,7 @@ class PersistentTransition(unittest.TestCase):
                 child=subprocess.Popen([sys.executable,"-c",program,str(b.fileno()),str(fd)],pass_fds=(fd,b.fileno()))
                 conn=Connection(a.detach());b.close()
                 with conn:
-                    q={"revision":b"\\x00\\x00\\x00\\x80","seq":1};conn.send(q)
+                    q={"revision":b"\x00\x00\x00\x80","seq":1};conn.send(q)
                     self.assertTrue(conn.poll(5));r=conn.recv()
                     self.assertEqual(r["q"],q);self.assertEqual(r["pid"],child.pid)
                     self.assertEqual(r["pgid"],os.getpgrp());self.assertEqual(r["inode"],os.fstat(fd).st_ino)
