@@ -92,3 +92,21 @@ type and exact source head mirror. Added CPU protocol controls with
 a mock stream (not actual physical fences or source arithmetic).
 Controller must use actual initial HIP allocation, not a fabricated
 positive value. Launch integration and test execution remain pending.
+
+Local execution: exact receiver blob 548582d5 and test blob 8b14ccfe
+were reproduced and four unittest groups passed with retrieved original
+dependency definitions and CPU mock native stream. This is not full
+repository import, physical stream execution, or remote HIP proxy
+qualification. Added explicit process-group supervisor candidate:
+fresh session, guard FD inherited by both controlled owners, normal
+leader exit insufficient while any group member survives, independent
+durable fault latch before group kill, 2s bounded cleanup, journal
+observation records actual group absence. Existing single-child
+supervision unchanged. Group supervisor does not authorize escaped
+descendants or prove hardware retirement. Both owners must check session
+and inherited FD before runtime work. CPU real-subprocess controls added.
+Current old diagnostic source seal deliberately refuses this changed
+executable inventory; a new reviewed source-bound persistent controller
+and seal, actual current score-cross lease chain and full original
+revision/replay preflight are still required. Do not run old diagnostic
+or edit lease state to bypass this boundary.

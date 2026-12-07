@@ -482,6 +482,8 @@ def end_supervision(pid,returncode,token):
                 capture_output=True,text=True,timeout=5)
             journal["coredump_info"]=dict(returncode=q.returncode,stdout=q.stdout[-65536:],stderr=q.stderr[-4096:])
         except Exception as exc:journal["coredump_info_error"]=repr(exc)
+    group=getattr(token,"group_observation",None)
+    if group is not None:journal["process_group_observation"]=group
     if getattr(token,"cleanup_failed",False):
         journal.update(complete=False,supervisor_cleanup_failed=True)
     with lease.lock(check=False):
