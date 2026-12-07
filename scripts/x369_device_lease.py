@@ -37,7 +37,7 @@ def root_for(device):
 class Lease:
     def __init__(self,root,device,boot_id):
         self.root=Path(root);self.device=device;self.boot_id=boot_id
-        self.state=self.root/"state.json";self.armed=False
+        self.state=self.root/"state.json";self.armed=False;self._numerical_refusal=None
     def read(self):
         return json.loads(self.state.read_text()) if self.state.exists() else None
     def check(self):
@@ -73,10 +73,26 @@ class Lease:
         if not self.armed:raise ValueError("device lease not armed")
         self.row.update(stage=name,stage_monotonic_ns=time.monotonic_ns(),stage_realtime_ns=time.time_ns())
         self.persist()
+    def record_retained_route_refusal(self,error,report):
+        """Called ONLY after checked Vulkan close and HIP synchronization.
+        This is operational return evidence, never a physical recovery receipt.
+        """
+        if (not self.armed or type(error).__name__!="RetainedRouteBaselineRefusal"
+                or not report.get("flag_counts")
+                or not set(report["flag_counts"])<={"2","16","18"}):
+            raise ValueError("unqualified numerical refusal")
+        self._numerical_refusal=(error,report)
     def finish(self,error=None):
         if not self.armed:return
-        self.row.update(status="workload_returned" if error is None else "blocked",
+        clean_refusal=(error is not None and self._numerical_refusal is not None
+                       and self._numerical_refusal[0] is error)
+        self.row.update(status=("numerical_guard_returned" if clean_refusal else
+                                "workload_returned" if error is None else "blocked"),
             error_type=None if error is None else type(error).__name__,finished_ns=time.time_ns())
+        if clean_refusal:
+            self.row["numerical_guard_receipt"]=dict(kind="retained_route_baseline",
+                fault=self._numerical_refusal[1],vulkan_closed_without_poison=True,
+                hip_synchronized=True,gate_passed=False)
         self.persist()
     def adopt_fault(self,evidence,incident_boot_id):
         # Import an already preserved incident predating this owner.
@@ -233,9 +249,18 @@ class Lease:
             raise ValueError("child lease identity mismatch")
         self.row=dict(old,exit_returncode=returncode,exit_observed_ns=time.time_ns(),
             kernel_observation=journal,physical_retirement_certified=False,reset_generation=None)
-        clean=(type(returncode) is int and returncode==0 and old["status"]=="workload_returned"
+        refusal=old.get("numerical_guard_receipt") or {}
+        numerical=(returncode==1 and old["status"]=="numerical_guard_returned"
+            and old.get("error_type")=="RetainedRouteBaselineRefusal"
+            and old.get("requires_passive_observer") is True
+            and bool(journal.get("observer_session_id"))
+            and refusal.get("kind")=="retained_route_baseline"
+            and refusal.get("vulkan_closed_without_poison") is True
+            and refusal.get("hip_synchronized") is True and refusal.get("gate_passed") is False)
+        clean=(type(returncode) is int and ((returncode==0 and old["status"]=="workload_returned") or numerical)
             and journal.get("complete") is True and not journal.get("fault_lines")
             and not any(self.root.glob("supervisor-fault-*.json")))
+        if clean and numerical:self.row["workload_disposition"]="numerical_guard_refused"
         self.row["status"]="complete" if clean else "blocked"
         self.persist()
         if not clean:raise ValueError("GPU child exit not admitted; device blocked")
@@ -372,6 +397,8 @@ def end_supervision(pid,returncode,token):
                 capture_output=True,text=True,timeout=5)
             journal["coredump_info"]=dict(returncode=q.returncode,stdout=q.stdout[-65536:],stderr=q.stderr[-4096:])
         except Exception as exc:journal["coredump_info_error"]=repr(exc)
+    if getattr(token,"cleanup_failed",False):
+        journal.update(complete=False,supervisor_cleanup_failed=True)
     with lease.lock(check=False):
         lease.observe_exit(pid,returncode,token[0],journal)
 
@@ -407,6 +434,7 @@ def cleanup_supervised(p,token,monitor=None,primary=None):
         try:resources=monitor.finish()
         except BaseException as exc:errors.append(exc)
     if p.poll() is not None:
+        if errors and isinstance(token,SupervisionToken):token.cleanup_failed=True
         try:end_supervision(p.pid,p.returncode,token)
         except BaseException as exc:errors.append(exc)
     return resources,errors
