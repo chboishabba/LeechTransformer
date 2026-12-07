@@ -419,3 +419,94 @@ throughput refusal still requires legitimate current operational
 admission. Next: integrated CPU qualification, actual observed
 cache/whole-group timing and original physical split acceptance,
 then optimize remaining measured terminal and spectral costs.
+
+## Actual dependency incidence and synchronized source handoff
+
+9d1b54c8 narrows isolated changed-bank acquisition from a packed-bank
+clique to actual changed tensor signatures and their storage aliases.
+For each bank n with old signatures present, include storage of t
+only if its current signature differs. Reopen every bank incident to
+one of those storages. Explicit missing signature means forced full
+repack and conservatively charges all aliases of that bank, including
+the named bank even if empty. No change to original bank hash, loader,
+source/numerical guard, revision rollback, signature extent or topology
+authority. Other nonisolated bind path unchanged. This is structural
+coverage under the exclusive versioned source mutation contract, not
+a claim that every reopened bank differs numerically.
+
+Local actual CPU Torch 2.10.0 controls, deterministic seed369: 1000
+randomized 8-owner/12-bank layouts with shared storage views, actual
+packed-byte comparison before/after in-place add; exact affected
+banks agreed 1000/1000. Independent forced-repack incidence controls
+1000/1000 PASS. Copied fingerprint and changed_bank_closure algorithm,
+not full repository import or integrated test suite. Added tracked
+regression for mixed-bank neighbour, alias, forced bank, extent and
+empty-bank cases. No native work or throughput measured.
+
+10c4279b6 removes redundant initial full HIP model digest at proxy
+join only for the actual InitialBanks owner that already computed
+the digest and verified buffer bytes after model upload, normalized
+native basis and synchronized. It captures private canonical seal
+and complete named parameter/buffer versions (including outside
+packed ABI), then checks actual same model object, HIP device,
+original seal bytes, full alias topology and all signatures before
+joining. Native structural mirror retains independent digest and
+bank verification. No new GPU mutation between seal and join is
+authorized; version checks do not prove safety for arbitrary .data
+or external writes, which original exclusive owner forbids.
+Legacy constructor without snapshot retains original digest.
+CPU refusal regression written; no physical positive join test run.
+
+## Original chart packet obstruction — E8/J+1 writer frontier
+
+Audited actual metric_chart, wave3, real_fourier9_basis and
+LearnedRouteResidualSession on learning PR5 0c6b9abd. These are
+the native 16 x 24 blocks (eight triads), four conjugate pairs
+per lane, and the current Rust owner accepts four packets, each
+containing all 16 blocks and 3 lanes for a pair. This packet
+partition is not a sparse original-coordinate write partition.
+
+In one 24D block, put F=real Fourier basis of the nine-point plane,
+f_j its row, f_0 distinguished centre. The metric transform is
+wave3 followed by z -> z+2 mean(z) and F[1:]. Since sum_j f_j=0,
+the response of one punctured coordinate j is f_j - f_0/4
+on its wave3 lanes. For each pair p, the two-dimensional norm
+of f_j,p equals sqrt(2/9), as does f_0,p. Reverse triangle
+inequality gives pair norm >= (3/4)sqrt(2/9). Every original
+coordinate has wave3 DC coefficient 1/sqrt(3), so the DC-pair
+response >= (3/4)sqrt(2/27)>0 for every p. Hence every single
+source coordinate structurally touches all four global packets
+of its block; no other block is touched. Exact structural
+claim is ideal-real, not a guarantee of nonzero rounded
+innovation for any small update or cancellation between edits.
+
+Executed CPU copied source definitions (actual original site order,
+frequency representatives, wave3, metric chart) with the 384
+coordinate unit rows in FP32 and FP64: all 384/384 rows in each
+dtype have only their 24D block and all four pairs nonzero, min
+DC-pair norm 0.20412412285804749 FP32, 0.2041241452319315 FP64.
+No native SLR or GPU executed. Actual 24D block arithmetic
+can be reopened from source; bitwise FP equivalence of a
+different GEMM batching/lowering is not established.
+
+Required native SLR refinement: authoritative packets keyed
+(block,pair), preserve three lanes/two coefficients per pair
+and original global consumer sum/reopening with signed receipt.
+For changed block set B, structurally pay B x {0,1,2,3}, not
+global all-block packets. With 16 blocks a one-block edit
+has 4/64 block-pair incidence, i.e. 24/384 coefficients per
+side (not measured speedup). Actual learned design can change
+all blocks as batch/observer changes; require exact source writer
+identity, changed-block closure and actual native represented
+bytes for both fields. Do not equate weight-only writes with
+unchanged design. Existing full advance remains authority;
+no Python spectral acquisition or new production semantics.
+
+Terminal audit: step-16 reported 8.687s contains source guard,
+native evaluation and close. Do not delete source/native
+final model/alias/receipt checks, per-step fences, checkpoint
+roundtrip or whole-group observation. Separate costs by existing
+stage trace before any further removal. Integrated readiness at
+new sealed pins still outstanding; no raw local current receipts,
+no GPU, CI, lease clearance, Nix rebuild or checkpoint promotion.
+Original floor and timing boundary unchanged.

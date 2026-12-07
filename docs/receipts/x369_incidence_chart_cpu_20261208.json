@@ -1,0 +1,53 @@
+{
+  "schema": "x369.incidence-chart-cpu-extraction.v1",
+  "implementation_head": "10c4279b6e6fc3759b5db284c3b17ba0848e8771",
+  "source_chart_head": "0c6b9abd8d9c743fec4387afe949e818ebaa730b",
+  "scope": "local CPU Torch copied source algorithms, not full repository import or native implementation",
+  "torch": "2.10.0+cpu",
+  "bank": {
+    "seed": 369,
+    "owners": 8,
+    "banks": 12,
+    "actual_packed_bytes_passed": 1000,
+    "forced_repack_passed": 1000
+  },
+  "chart": {
+    "width": 384,
+    "blocks": 16,
+    "pairs": 4,
+    "fp32_passed": 384,
+    "fp64_passed": 384,
+    "min_dc_pair_norm_fp32": 0.20412412285804749,
+    "min_dc_pair_norm_fp64": 0.2041241452319315
+  },
+  "native_join_test_executed": false,
+  "changed_executable_files": [
+    "models/x369_spv_model.py",
+    "models/x369_spv_recurrence.py",
+    "scripts/x369_device_lease.py",
+    "scripts/x369_gate_f_run.py",
+    "scripts/x369_geometric_p0.py",
+    "scripts/x369_shader_admission.py",
+    "scripts/x369_spv_learning.py"
+  ],
+  "added_executable_files": [
+    "models/x369_bank_snapshot.py",
+    "models/x369_signed_port_observation.py",
+    "scripts/run_x369_step8_persistent.py",
+    "scripts/run_x369_step8_queue_transition.py",
+    "scripts/x369_dispatch_plan.py",
+    "scripts/x369_group_supervision.py",
+    "scripts/x369_isolated_forward.py",
+    "scripts/x369_isolated_learning.py",
+    "scripts/x369_parallel2_contract.py",
+    "scripts/x369_persistent_owner.py",
+    "scripts/x369_persistent_transition.py",
+    "scripts/x369_queue_transition.py",
+    "scripts/x369_runtime_phase_worker.py"
+  ],
+  "full_integrated_readiness": false,
+  "gpu_children_started": 0,
+  "throughput_measured": false,
+  "lease_modified": false,
+  "ci_used": false
+}
