@@ -228,3 +228,14 @@ def completed_action(sheet,sector_shift,torus_shift):
 def native_action(x,sector_shift,torus_shift):
     for _ in range(sector_shift%3):x=rotate3(x)
     return native_translate(x,torus_shift)
+
+
+@torch.no_grad()
+def certified_transported_score(features, weight, *, tolerance, native_executable):
+    """Opt-in certified consumer on the original real Fourier-pair chart.
+    Not a drop-in replacement for transported_score or the ordered router.
+    The full represented chart is read to pay the residual certificate.
+    """
+    from models.x369_native_spectral_consumer import native_pair_scores
+    return native_pair_scores(features, weight, tolerance=tolerance,
+                              executable=native_executable)
