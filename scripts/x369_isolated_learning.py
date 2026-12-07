@@ -47,6 +47,9 @@ def token_carrier(problem):
     require(a is None and b is None and c is None,"original ordinary AR carrier")
     return (x.detach().cpu().numpy().copy(),y.detach().cpu().numpy().copy())
 
+def token_key(tokens):
+    return tuple((tuple(a.shape),str(a.dtype),sha(a.tobytes())) for a in tokens)
+
 def problem_from(tokens):
     require(len(tokens)==2 and all(isinstance(a,np.ndarray) and a.dtype==np.int64 and a.ndim==2 for a in tokens),"exact token carrier")
     return torch.from_numpy(tokens[0].copy()),torch.from_numpy(tokens[1].copy()),None,None,None
@@ -61,7 +64,8 @@ class NativeOwner:
                 and type(first_step) is int and first_step>=1,"source-bound owner identity")
         require(backend.isolated_forward and not backend.setup_only
                 and backend.kind=="resident_ar_consumer_cut_v2"
-                and not torch.cuda.is_initialized() and not getattr(backend,"_isolated_revision_owner",False),
+                and not torch.cuda.is_initialized() and not getattr(backend,"_isolated_revision_owner",False)
+                and getattr(backend,"_peer_hip_reserved",0)>0,
                 "fresh isolated consumer-cut owner")
         self.b=backend;self.session=session;self.first_step=first_step;self.seq=0
         self.step=first_step-1;self.active=False;self.poisoned=False;self.hello=False
@@ -74,8 +78,12 @@ class NativeOwner:
     def parameter(self,name):
         require(self.active and self.baseline is not None and name in self.mutable,"active actual parameter owner")
         require(self.parameter_name in (None,name),"one original parameter per transaction")
+        p=self.mutable[name]
+        banks=[n for n,(ts,_) in self.b.banks.items() if any(t is p for t in ts)]
+        require(banks and all(n in self.b.bank_layouts and any(t is p for t,_ in self.b.bank_layouts[n]) for n in banks),
+                "complete literal affected bank owner")
         self.parameter_name=name;self.candidate=None
-        return self.mutable[name]
+        return p
 
     def check_native(self):
         require(not torch.cuda.is_initialized() and not self.b.s.poisoned and not self.b.s.closed,"isolated native owner alive")
@@ -97,11 +105,13 @@ class NativeOwner:
         if op=="begin":
             require(not self.active and a["step"]==self.step+1,"monotone absolute learning step")
             self.active=True;self.step=a["step"];self.baseline=None;self.candidate=None
-            self.parameter_name=None;self.source_before=a["source"];self.routes_before=a["routes"]
+            self.parameter_name=None;self.source_before=a["source"];self.routes_before=a["routes"];self.tokens=None
             return True
         require(self.active,"explicit open learning transaction")
         if op=="run":
-            pr=problem_from(a["tokens"])
+            pr=problem_from(a["tokens"]);key=token_key(a["tokens"])
+            require(self.tokens is None or self.tokens==key,"immutable learning step token carrier")
+            self.tokens=key
             route=None if a["route"] is None else self.mutable[a["route"]]
             require(route is None or a["route"]==self.parameter_name,"actual retained route owner")
             q=b.run(pr,full=a["full"],force=a["force"],route_parameter=route)
@@ -134,7 +144,7 @@ class NativeOwner:
             return bool(result)
         if op=="head":
             p=self.parameter(a["name"])
-            require(p is b.model.head.weight,"native head owner")
+            require(p is b.model.head.weight and self.tokens==token_key(a["tokens"]),"native head owner and immutable input")
             q=b.head_propose(problem_from(a["tokens"]),a["lr"])
             self.retired();raw=tensor_bytes(p)
             return dict(receipt=q,raw=raw,sha256=sha(raw))
@@ -147,7 +157,8 @@ class NativeOwner:
                         and matches(a["source"],a["routes"],self.candidate),
                         "unchanged registered native/source improving decision")
                 self.retired()
-                require(all(b.signatures.get(n)==tuple(__import__("models.x369_spv_model",fromlist=["fingerprint"]).fingerprint(t) for t in ts)
+                from models.x369_spv_model import fingerprint
+                require(all(b.signatures.get(n)==tuple(fingerprint(t) for t in ts)
                             for n,(ts,_) in b.banks.items()),"candidate actual bank ownership")
                 self.committed=dict(b.weight_hashes)
             else:
@@ -163,7 +174,7 @@ class NativeOwner:
     def exchange(self,q):
         require(not self.poisoned,"isolated transaction poisoned")
         try:
-            require(q["session"]==self.session and q["seq"]==self.seq+1
+            require(q["session"]==self.session and type(q["seq"]) is int and q["seq"]==self.seq+1
                     and type(q["hip_reserved"]) is int and q["hip_reserved"]>=0,"exact owner sequence and peer reservation")
             self.seq=q["seq"];self.b._peer_hip_reserved=q["hip_reserved"]
             self.check_native()
@@ -205,6 +216,11 @@ class RemoteResident:
 
     def signatures(self):return {n:signature(t) for n,t in self.owners.items()}
 
+    def check_topology(self):
+        owners,mutable,topology=named(self.model,"cuda")
+        require(topology==self.topology and set(owners)==set(self.owners) and set(mutable)==set(self.mutable)
+                and all(owners[n] is t for n,t in self.owners.items()),"unchanged actual source alias topology")
+
     def changed(self):
         now=self.signatures();changed=[n for n in now if now[n]!=self.known[n]]
         require(all(n in self.mutable for n in changed) and len(changed)<=1,"only one actual mutable source owner")
@@ -235,6 +251,7 @@ class RemoteResident:
     def receipt(self):return self.call("receipt")
 
     def begin_step(self,t,source,routes):
+        self.check_topology()
         require(not self.active and t==self.step+1 and not self.changed()[1],"exact next source transaction")
         require(self.call("begin",step=t,source=source_tuple(source),routes=source_routes(routes)) is True,"native transaction begin")
         self.active=True;self.step=t
@@ -260,11 +277,12 @@ class RemoteResident:
         raw=q["raw"]
         require(type(raw) is bytes and len(raw)==p.numel()*4 and sha(raw)==q["sha256"],"actual shader candidate bytes")
         p.copy_(torch.from_numpy(np.frombuffer(raw,dtype=np.float32).copy().reshape(tuple(p.shape))).to(p.device))
-        require(tensor_bytes(p)==raw,"exact native candidate HIP mirror")
+        require(tensor_bytes(p)==raw and self.changed()[1]==[name],"exact native candidate HIP mirror")
         self.known=self.signatures()
         return q["receipt"]
 
     def finish_step(self,accepted,source,routes):
+        self.check_topology()
         require(self.active and type(accepted) is bool,"active source decision")
         if accepted:require(not self.changed()[1],"accepted source must equal last native candidate")
         else:self.sync()

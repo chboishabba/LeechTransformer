@@ -79,3 +79,16 @@ launch or physical work here. Existing isolated forward remains
 immutable by default; existing serial diagnostic not re-run. Need
 integrated CPU protocol/negative tests, native coexistence and revision
 qualification, full local/replay checks, split-resume and throughput.
+
+Follow-up hardening: exact CPU literal mirror helper is separate from
+the CUDA-only original cpu_array (including tied embedding tail).
+Explicit live peer HIP reservation must be passed BEFORE opening
+Vulkan and charged against the combined cap; native owner refuses
+ordinary diagnostic without this precondition. Bind enforces the
+existing 0.5s revision submission bound, literal affected bank closure,
+same token carrier throughout each transaction, strict source alias
+topology, entire parameter digest for sparse patch, monotone request
+type and exact source head mirror. Added CPU protocol controls with
+a mock stream (not actual physical fences or source arithmetic).
+Controller must use actual initial HIP allocation, not a fabricated
+positive value. Launch integration and test execution remain pending.

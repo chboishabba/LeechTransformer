@@ -49,6 +49,13 @@ def cpu_array(t):
     if not np.isfinite(a).all():raise ValueError("finite source tensor")
     return a
 
+def mirror_array(t):
+    # Exact layout transport on an isolated CPU structural mirror only.
+    if t.dtype!=torch.float32 or t.device.type!="cpu":raise ValueError("literal FP32 mirror tensor")
+    a=t.detach().contiguous().numpy().reshape(-1)
+    if not np.isfinite(a).all():raise ValueError("finite mirror tensor")
+    return a
+
 def fingerprint(t):
     # Valid under exclusive source owner: all admitted updates use copy_
     # or add_, never .data / foreign alias writes. Full checkpoint digest
@@ -74,7 +81,7 @@ class RetainedRouteBaselineRefusal(ValueError):
     pass
 
 class ResidentAR:
-    def __init__(self,model,B,T,p,*,setup_only=False,initial_banks=None,isolated_forward=False):
+    def __init__(self,model,B,T,p,*,setup_only=False,initial_banks=None,isolated_forward=False,peer_hip_reserved=None):
         if (model.training or model.cfg.attention_mode!="kv"
                 or not 1<=T<=min(model.cfg.block_size,512) or B<1):
             raise ValueError("ordinary original KV AR source domain")
@@ -87,13 +94,16 @@ class ResidentAR:
         if type(isolated_forward) is not bool or (setup_only and isolated_forward):
             raise ValueError("exclusive isolated forward authority")
         self.isolated_forward=isolated_forward
+        if peer_hip_reserved is not None and (not isolated_forward or type(peer_hip_reserved) is not int or peer_hip_reserved<=0):
+            raise ValueError("explicit live peer reservation")
+        self._peer_hip_reserved=peer_hip_reserved or 0
         self.cpu_record_phase=((setup_only or isolated_forward) and initial_banks is not None
             and getattr(initial_banks,"_phase_imported",False) is True
             and model.head.weight.device.type=="cpu")
         if isolated_forward and not self.cpu_record_phase:raise ValueError("isolated forward requires imported CPU bank seal")
         if self.cpu_record_phase:
             if torch.cuda.is_initialized():raise ValueError("record worker must not initialize HIP")
-            if p["allocation_bytes"]>p["combined_budget_bytes"]:raise ValueError("Vulkan cap")
+            if self._peer_hip_reserved+p["allocation_bytes"]>p["combined_budget_bytes"]:raise ValueError("isolated peer HIP reservation plus Vulkan cap")
         elif torch.cuda.memory_reserved(model.head.weight.device)+p["allocation_bytes"]>p["combined_budget_bytes"]:
             raise ValueError("startup HIP reservation plus Vulkan cap exceeds combined budget")
         self.setup_only=setup_only
@@ -415,13 +425,14 @@ class ResidentAR:
                 # Only literal ABI packing is legal on this structural mirror.
                 # Never recompute native basis or other derived banks on CPU.
                 if n not in self.bank_layouts:raise ValueError("isolated derived bank revision refused")
-                a=np.concatenate([cpu_array(t.T if tr else t) for t,tr in self.bank_layouts[n]])
+                a=np.concatenate([mirror_array(t.T if tr else t) for t,tr in self.bank_layouts[n]])
             else:
                 with span("interop.hip.dirty_bank_readback",bank=n):
                     a=pack()
             digest=hashlib.sha256(a.tobytes()).hexdigest()
             if self.weight_hashes.get(n)!=digest:
                 _,q=self.loaders[n].run({n:a})
+                if isolated and q["submit_to_fence_seconds"]>.5:raise ValueError("isolated bank revision exceeded submission budget")
                 self.revision_uploads+=1;self.revision_bytes+=q["upload_bytes"];self.submissions+=1
                 self.weight_hashes[n]=digest
                 if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":self.bank_bytes[n]=a.copy()
@@ -608,7 +619,8 @@ class ResidentAR:
         self.bank_bytes["head_bank"]=flat.copy()
         if tied:
             with span("interop.hip.tied_embedding_tail_readback"):
-                packed=np.concatenate([flat.reshape(self.D,self.V).T.copy().reshape(-1),cpu_array(m.pos_emb)])
+                tail=mirror_array(m.pos_emb) if getattr(self,"isolated_forward",False) else cpu_array(m.pos_emb)
+                packed=np.concatenate([flat.reshape(self.D,self.V).T.copy().reshape(-1),tail])
             self.weight_hashes["embedding"]=hashlib.sha256(packed.tobytes()).hexdigest()
             self.bank_bytes["embedding"]=packed.copy()
         for n in expected:self.signatures[n]=tuple(fingerprint(t) for t in self.banks[n][0])
