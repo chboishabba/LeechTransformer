@@ -138,7 +138,7 @@ class ResidentAR:
     def check_budget(self):
         # Conservative: charge all Vulkan allocations incl host-visible
         # staging plus Torch reserve; driver overhead separately monitored.
-        paid=self.s.allocated+(0 if getattr(self,"cpu_record_phase",False) else torch.cuda.memory_reserved(self.device))
+        paid=self.s.allocated+(getattr(self,"_peer_hip_reserved",0) if getattr(self,"cpu_record_phase",False) else torch.cuda.memory_reserved(self.device))
         self.combined_peak=max(self.combined_peak,paid)
         if paid>self.combined_budget:raise ValueError("combined Vulkan/Torch resident allocation budget")
 
@@ -402,7 +402,7 @@ class ResidentAR:
             if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":self.bank_bytes={n:a.copy() for n,a in values.items()}
             self.signatures=signatures
             return 0
-        if isolated:
+        if isolated and not getattr(self,"_isolated_revision_owner",False):
             if signatures!=self.signatures:raise ValueError("isolated immutable source revision changed")
             return earliest
         dirty_storage={t.untyped_storage().data_ptr() for n,(ts,_) in self.banks.items()
@@ -410,8 +410,15 @@ class ResidentAR:
         for n,(ts,pack) in self.banks.items():
             sig=signatures[n]
             if not any(t.untyped_storage().data_ptr() in dirty_storage for t in ts):continue
-            with span("interop.hip.dirty_bank_readback",bank=n):
-                a=pack()
+            if isolated:
+                # The persistent owner received exact source tensor bytes.
+                # Only literal ABI packing is legal on this structural mirror.
+                # Never recompute native basis or other derived banks on CPU.
+                if n not in self.bank_layouts:raise ValueError("isolated derived bank revision refused")
+                a=np.concatenate([cpu_array(t.T if tr else t) for t,tr in self.bank_layouts[n]])
+            else:
+                with span("interop.hip.dirty_bank_readback",bank=n):
+                    a=pack()
             digest=hashlib.sha256(a.tobytes()).hexdigest()
             if self.weight_hashes.get(n)!=digest:
                 _,q=self.loaders[n].run({n:a})
@@ -428,7 +435,8 @@ class ResidentAR:
         self.last_route_fault=None
         tic=time.perf_counter()
         x,y,attn,mask,prefix=problem
-        if getattr(self,"isolated_forward",False) and (x.device.type!="cpu" or y.device.type!="cpu" or route_parameter is not None):
+        if getattr(self,"isolated_forward",False) and (x.device.type!="cpu" or y.device.type!="cpu" or
+                (route_parameter is not None and not getattr(self,"_isolated_revision_owner",False))):
             raise ValueError("isolated forward requires host token carrier and no proposal")
         if any(v is not None for v in (attn,mask,prefix)) or x.shape!=(self.B,self.T) or y.shape!=x.shape:
             raise ValueError("registered ordinary causal source rows")
@@ -553,7 +561,7 @@ class ResidentAR:
         Tied aliases are updated together. Original source guard still
         decides whether to commit; rollback invalidates the candidate.
         """
-        if getattr(self,"isolated_forward",False):raise ValueError("isolated baseline forbids head proposals")
+        if getattr(self,"isolated_forward",False) and not getattr(self,"_isolated_revision_owner",False):raise ValueError("isolated baseline forbids head proposals")
         if self.kind!="resident_ar_consumer_cut_v2" or not self.valid:
             raise ValueError("admitted resident consumer-cut baseline")
         x,y,*_=problem
@@ -616,7 +624,7 @@ class ResidentAR:
         only this coordinate changed; all other revision identities are
         checked here. Unknown/derived layouts use the original full bind.
         """
-        if getattr(self,"isolated_forward",False):raise ValueError("isolated baseline forbids coordinate proposals")
+        if getattr(self,"isolated_forward",False) and not getattr(self,"_isolated_revision_owner",False):raise ValueError("isolated baseline forbids coordinate proposals")
         if self.kind!="resident_ar_consumer_cut_v2" or not self.valid or self.pending_cut is not None:
             return False
         if not p.is_contiguous() or not 0<=index<p.numel():return False

@@ -45,3 +45,37 @@ exact helper's first version passed local synthetic controls (48,384
 sites); registered-array retention revision 18b3efed passed full-shape
 JSON roundtrip and rehashed changed registered ID refusal locally.
 No actual full captured witness replay or native build/learning run.
+
+## Persistent owner implementation tranche (qualification-only)
+
+Added scripts/x369_isolated_learning.py: one sealed native ResidentAR
+owner, one actual HIP-authoritative proxy, private inherited connection
+request/response loop, source-bound session/monotone request and step
+sequence, exact initial source seal and alias topology, one actual
+mutable owner per original step, actual native/source baseline and
+candidate matches, source and native strict improvement, and explicit
+settled rollback to the prior bank hashes before advancing. Original
+consumer_cut_step schedule is reused by the proxy (same run, native
+head, coordinate patch, receipts), with begin/finish only for this
+explicit protocol. Native head uses existing shader readback and exact
+HIP mirror. Source coordinate uses one bitword plus entire actual
+parameter digest, checked against reconstructed mirror before dispatch.
+Other source revisions use exact actual parameter bytes; literal
+bank packing on the CPU structural mirror is byte transport only, never
+CPU forward, basis normalization or source proposal arithmetic.
+Retained-route run still uses the original ordered cell guard. Native
+budget includes the current peer HIP allocator reservation. Rejected
+steps consume the restoration with existing native loaders and
+invalidate retained output; later full replay is still a qualification
+obligation, bank hashes alone are not a device readback proof.
+
+This is an actual proxy and persistent receiver implementation, NOT a
+qualified execution entrypoint. Controller must still launch/join both
+owners inside one bounded observed process group, bind session to actual
+current PID47013 exit, original step8 checkpoint, plan/boot/source/ICD,
+and ensure failure cannot publish checkpoint or continue. Private
+connection only; do not use pickle from an untrusted peer. No owner
+launch or physical work here. Existing isolated forward remains
+immutable by default; existing serial diagnostic not re-run. Need
+integrated CPU protocol/negative tests, native coexistence and revision
+qualification, full local/replay checks, split-resume and throughput.
