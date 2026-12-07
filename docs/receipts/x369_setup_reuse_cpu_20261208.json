@@ -1,0 +1,41 @@
+{
+  "schema": "x369.setup-reuse-cpu-extraction.v1",
+  "implementation_head": "c3a29be2217712e03c908f272c45144cd638162f",
+  "core_head": "458ee2f7d614f5f28e67df0b3ae250e0523ffb3b",
+  "scope": "Exact committed test blobs with copied pure helper definitions; no full repository import or native Vulkan calls",
+  "test_blobs": [
+    "fb34357c939d956ea56f5ad70ec1baa1bcc1319e",
+    "4fb4a97460b646c7320e1507a4b71998f91ead1b"
+  ],
+  "passed": 3,
+  "total": 3,
+  "changed_executable_files": [
+    "models/x369_spv_model.py",
+    "models/x369_spv_recurrence.py",
+    "scripts/x369_device_lease.py",
+    "scripts/x369_gate_f_run.py",
+    "scripts/x369_geometric_p0.py",
+    "scripts/x369_shader_admission.py",
+    "scripts/x369_spv_learning.py"
+  ],
+  "added_executable_files": [
+    "models/x369_bank_snapshot.py",
+    "models/x369_signed_port_observation.py",
+    "scripts/run_x369_step8_persistent.py",
+    "scripts/run_x369_step8_queue_transition.py",
+    "scripts/x369_dispatch_plan.py",
+    "scripts/x369_group_supervision.py",
+    "scripts/x369_isolated_forward.py",
+    "scripts/x369_isolated_learning.py",
+    "scripts/x369_parallel2_contract.py",
+    "scripts/x369_persistent_owner.py",
+    "scripts/x369_persistent_transition.py",
+    "scripts/x369_queue_transition.py",
+    "scripts/x369_runtime_phase_worker.py"
+  ],
+  "gpu_children_started": 0,
+  "physical_qualification": false,
+  "throughput_measured": false,
+  "lease_modified": false,
+  "ci_used": false
+}

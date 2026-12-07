@@ -298,3 +298,50 @@ certificate; no production spectral math added. PNP projective-column
 and paid joint incidence are exact bounded-chart donors, not evidence
 for unconditional compression or universal acquisition. Keep them
 separate from immediate compilation and lease qualification.
+
+## 8 December — exact local setup reuse, latest donor crosswalk
+
+PNP #1548 1423b3eb (§104-107 full joint boundary, exact local table
+key and paid incidence), E8/J+1 #1580 18504cd47 (transported
+observer and signed innovation, not arbitrary bitwise C30 action),
+Fourier #1576 723c632e (exact geometry and compiler identity;
+native #5 8ab69803). Reuse the principle, not different arithmetic
+or unqualified Fourier executor. Share immutable objects only on
+complete binding identity; preserve every dispatch occurrence.
+
+DASHICORE queue branch 458ee2f7d614f5f28e67df0b3ae250e0523ffb3b: in explicit admitted SPIR-V mode,
+intern descriptor/pipeline-layout pairs by original storage-buffer
+arity and compute push extent; immutable descriptor sets by actual
+layout identity and ordered resident slots and ranges. A slot
+cannot be replaced via stream API. Access flags remain in plan,
+barriers unchanged. One command pool per stream/queue family, no
+individual reset/free before retirement, still distinct command
+buffer and fence per program. Existing pipeline objects still use
+shader, arity, push extent keys and original source/binary hashes.
+No cross-process Vulkan object sharing, driver cache serialization,
+dispatch removal or reordering. Legacy no-manifest setup unchanged.
+Actual setup object counts checked against independent stage
+inventory before first compute and in parent. Later dynamic programs
+outside initial setup count snapshot. CPU prepare runs both core
+cache and setup tests and 15 LILA modules; direct tool executable
+paths/digests bound in addition to versions (not hermetic closure).
+
+Actual local CPU execution: test blobs fb34357c939d956ea56f5ad70ec1baa1bcc1319e
+and 4fb4a97460b646c7320e1507a4b71998f91ead1b reproduced using git
+hash-object; 3/3 unittest groups PASS using copied setup_object,
+descriptor_key and setup_inventory definitions. Negative controls
+distinguish ordered bindings, layout/slot identity, push extents
+and failed object creation. No full repository import, Vulkan
+binding, glslc or GPU available here. Complete original CPU gate
+and physical native creation/retirement remain unexecuted at
+new pins; no measured speedup. At the previous observed 222-program
+setup, one pool instead of one per program would remove 221 pool
+creations/destructions if the setup extent is unchanged; actual
+recorded count must decide. Keep 900 tok/s, 90s, setup and close
+charges, original guards and split parity unchanged.
+
+Historical blocked lease remains untouched. No further GPU run,
+Nix rebuild, CI or checkpoint publication. Driver-native pipeline
+cache persistence, actual setup/terminal timing and authoritative
+E8 spectral writer remain open. Separate bounded qualification
+candidate; not production admission.
