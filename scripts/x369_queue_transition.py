@@ -9,7 +9,7 @@ from pathlib import Path
 ORIGINAL="ca603439528ed5137b2506f9df64f6e3e27b5080"
 OLD_CORE="6a47eb1bcc435c32c80fe679d87c6b0b33d3def5"
 CORE="bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda"
-BASE="7dd9cbf2cb10aae0616c263b495fde034f8b01cb"
+BASE="0f407e70e69127b7dad9e3c6dd7592138f4d79fc"
 CHECKPOINT="88e74c7ffd4cce3e9f1c40ac678fc123fc574cd90969b848137b9d09abbf1e52"
 MODEL="78ddd16b889b94ec09c42fa8a96df625d586d4b286efd90fd4dc28abc3281f73"
 RADV="0580ed99c59877b82218f842bbbc3625ee5e3b1230d0290176b016cc51bb445b"
@@ -20,8 +20,8 @@ def failed_boot(boot):
 GFX="739e3d78a906cb2c0eddc05d56522e31cb3d0a29"
 OBSERVER="0d320de39ff19073bfd14c0de2fe3bf878b74c3d"
 SEAL="docs/receipts/x369_step8_queue_transition_source.json"
-CHANGED={"models/x369_spv_model.py","scripts/x369_gate_f_run.py","scripts/x369_geometric_p0.py"}
-ADDED={"scripts/x369_dispatch_plan.py","scripts/x369_parallel2_contract.py",
+CHANGED={"models/x369_spv_model.py","models/x369_spv_recurrence.py","scripts/x369_gate_f_run.py","scripts/x369_geometric_p0.py"}
+ADDED={"models/x369_bank_snapshot.py","scripts/x369_dispatch_plan.py","scripts/x369_parallel2_contract.py",
        "scripts/x369_queue_transition.py","scripts/run_x369_step8_queue_transition.py"}
 POLICY=dict(policy="graphics_compute_required",fence_timeout_ns=1_000_000_000)
 
@@ -173,6 +173,7 @@ def validate_child(s,spec,args,lease):
             and not os.environ.get("RADV_QUEUE_DISABLE"),"explicit diagnostic environment")
     require(args.objective=="ar" and args.method=="adaptive_unified" and args.resident_chunks==1,
             "single supervised diagnostic child")
+    require(sha(root/"initial-bank-snapshot.json")==plan["initial_bank_snapshot_sha256"],"sealed initial bank manifest")
     require(read(root/"run-start.json").get("setup_only") is True
             and variant=="uninterrupted" and args.action=="preflight" and args.preflight_case=="spv_setup"
             and os.environ.get("DASHI_VULKAN_SETUP_TRACE")=="1",

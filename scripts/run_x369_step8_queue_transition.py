@@ -45,14 +45,26 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
         for label in ("uninterrupted","split"):
             s=construct_spec(old,src["head"],assets,parent,link,original,original_sha,core,label)
             authorities[label]=validate_transition(s,src,ROOT);specs[label]=s
+        # Exact CPU literal source bank materialization; no HIP or Vulkan.
+        from scripts.x369_p0_active import load_model,initialise
+        from scripts.x369_queue_transition import MODEL
+        from models.x369_bank_snapshot import InitialBanks
+        from scripts.x369_startup import host_admission
+        cp=parent/"step_000008.pt"
+        host_admission(cp,extra_bytes=old["spv_forward"]["allocation_bytes"])
+        model,_=initialise(load_model(cp,mmap=True),specs["uninterrupted"])
+        model.eval()
+        snapshot=InitialBanks(model,MODEL)
         # Three retained payloads; charge actual checkpoint size plus a
         # conservative extra checkpoint and 4 GiB free reserve.
         need=4*(parent/"step_000008.pt").stat().st_size+4*2**30
         require(shutil.disk_usage(output.parent).free>=need,"diagnostic payload reserve")
         output.mkdir(mode=0o700,exist_ok=False)
         for label,s in specs.items():publish(output/(label+".json"),s)
+        publish(output/"initial-bank-snapshot.json",snapshot.manifest)
         plan=dict(schema="x369.step8-queue-diagnostic-plan.v1",source_head=src["head"],
             original_spec_sha256=original_sha,original_checkpoint_sha256=CHECKPOINT,
+            initial_bank_snapshot_sha256=sha(output/"initial-bank-snapshot.json"),
             specs={label:sha(output/(label+".json")) for label in specs},authorities=authorities,
             steps=[8,12,16],gpu_children_started=0,release_admitted=False)
         publish(output/"plan.json",plan)
@@ -105,6 +117,7 @@ def run(a):
         for label in ("uninterrupted","split"):
             p=root/(label+".json");require(sha(p)==plan["specs"][label],"prepared spec digest")
             require(validate_transition(read(p),src,ROOT)==plan["authorities"][label],"prepared authority")
+        require(sha(root/"initial-bank-snapshot.json")==plan["initial_bank_snapshot_sha256"],"prepared CPU snapshot manifest")
         # The pinned collector and watcher are independent of GPU children.
         session=local/("step8-"+sha(root/"plan.json")[:16]);session.mkdir(mode=0o700,exist_ok=False)
         watcher=session/"watcher.py"
@@ -151,11 +164,15 @@ def run(a):
                             and receipt["registration_sha256"]==sha(p/"registration.json")
                             and receipt["checkpoint_written"] is False and r["vulkan_submissions"]==0
                             and r["vulkan_dispatches"]==0 and r["device"]["queue_flags"]&3==3
-                            and r["device"]["queue_policy"]=="graphics_compute_required",
+                            and r["device"]["queue_policy"]=="graphics_compute_required"
+                            and r["initial_bank_seal"]["native_basis_original"] is True
+                            and r["initial_bank_seal"]["hip_synchronized_before_vulkan"] is True
+                            and r["initial_bank_seal"]["upload_exact"] is True,
                             "actual zero-submission setup receipt")
                         require(not list(p.glob("step_*.pt")),"setup-only forbids checkpoints")
                         plans=list(session.glob("plan-*.json"))
-                        require(len(plans)==1 and sha(plans[0])==r["plan_sha256"],"actual durable plan")
+                        require(len(plans)==1 and sha(plans[0])==r["plan_sha256"]
+                            and read(plans[0])["initial_bank_seal"]==r["initial_bank_seal"],"actual durable plan and bank seal")
                         result=dict(schema="x369.step8-queue-setup-result.v1",passed=True,
                             setup_only=True,source_head=src["head"],core_head=CORE,
                             plan_sha256=sha(root/"plan.json"),setup_receipt_sha256=sha(rp),
