@@ -110,6 +110,8 @@ def run(a):
         state=l.read()
         require(state is not None and state["status"]=="complete" and state.get("cold_boot_receipt")
                 and state["boot_id"]==l.boot_id,"existing independent new-boot admission")
+        l._verify_boot_receipt(state)
+        initial_lease_state_sha256=sha(l.state)
     with run_lock(root):
         require(not (root/"run-start.json").exists() and not (root/"result.json").exists()
                 and not any((root/k).exists() for k in ("uninterrupted","split")),
@@ -127,7 +129,8 @@ def run(a):
             X369_DISPATCH_PLAN_DIR=str(session),X369_TRANSITION_PLAN_SHA=sha(root/"plan.json"),
             DASHI_VULKAN_SETUP_TRACE="1")
         publish(root/"run-start.json",dict(plan_sha256=sha(root/"plan.json"),boot_id=l.boot_id,
-            local_capture=str(session),setup_only=True,physical_recovery_certified=False,release_admitted=False))
+            local_capture=str(session),setup_only=True,phase_isolation=True,
+            initial_lease_state_sha256=initial_lease_state_sha256,physical_recovery_certified=False,release_admitted=False))
         obs=SimpleNamespace(output=session,gfx803_observer_root=gfx,gfx803_observer_head=OBSERVER,gfx803_observer_seconds=900)
         with (session/"watcher.log").open("xb") as log:
             w=subprocess.Popen([sys.executable,str(watcher),"--bdf",l.device,"--output",str(session),
@@ -146,39 +149,50 @@ def run(a):
                 with passive_observation(obs,sha(root/"plan.json")):
                     lease.GATE_OBSERVER=obs._gfx803_observer
                     try:
-                        def child(label,action,case=None):
-                            require(w.poll() is None,"dump watcher ended; refuse next child")
+                        from scripts.x369_runtime_phase_worker import PHASES,identity,checked_predecessor
+                        for phase in PHASES:
+                            require(w.poll() is None,"dump watcher ended; refuse next phase")
                             lease.check_available()
-                            cmd=[sys.executable,"-m","scripts.x369_geometric_p0",action,"--spec",str(root/(label+".json")),
-                                "--output",str(root/label),"--objective","ar","--method","adaptive_unified",
-                                "--prefix",str(old["prefix"]),"--rounds",str(old["rounds"]),"--sigma",str(old["sigma"]),
-                                "--eval-rows",str(old["eval_rows"])]
-                            if case:cmd+=["--preflight-case",case]
+                            cmd=[sys.executable,"-m","scripts.x369_runtime_phase_worker",
+                                 "--output",str(root),"--phase",phase]
                             lease.supervised_run(cmd,cwd=ROOT,timeout=90)
                             lease.check_available()
-                            require(w.poll() is None,"dump watcher ended; stop diagnostic")
-                        child("uninterrupted","preflight","spv_setup")
-                        p=root/"uninterrupted";rp=p/"preflight_000008_spv_setup.json"
-                        receipt=read(rp);r=receipt["result"]
-                        require(receipt["case"]=="spv_setup" and receipt["step"]==8
-                            and receipt["registration_sha256"]==sha(p/"registration.json")
-                            and receipt["checkpoint_written"] is False and r["vulkan_submissions"]==0
-                            and r["vulkan_dispatches"]==0 and r["device"]["queue_flags"]&3==3
-                            and r["device"]["queue_policy"]=="graphics_compute_required"
-                            and r["initial_bank_seal"]["native_basis_original"] is True
-                            and r["initial_bank_seal"]["hip_synchronized_before_vulkan"] is True
-                            and r["initial_bank_seal"]["upload_exact"] is True
-                            and r["initial_bind_inputs_verified"] is True and r["initial_bind_submitted"] is False
-                            and r["initial_bind_bytes"]==sum(r["initial_bank_seal"]["bank_bytes"].values()),
-                            "actual zero-submission setup receipt")
-                        require(not list(p.glob("step_*.pt")),"setup-only forbids checkpoints")
+                            with l.lock():
+                                state=l.read()
+                                rp=root/(phase+".json");receipt=read(rp)
+                                require(state["status"]=="complete" and state["boot_id"]==l.boot_id
+                                    and state["pid"]==receipt["pid"] and state["source_head"]==src["head"]
+                                    and state["exit_returncode"]==0 and state["physical_retirement_certified"] is False
+                                    and state["kernel_observation"]["complete"] is True and not state["kernel_observation"]["fault_lines"]
+                                    and receipt["identity"]==identity(root,plan,phase,l.boot_id)
+                                    and receipt["passed"] is True and receipt["checkpoint_written"] is False,
+                                    "supervisor-observed phase return")
+                                # Preserve the actual state, not only a claimed hash.
+                                publish(root/(phase+".lease.json"),state)
+                                publish(root/(phase+".exit.json"),dict(identity=receipt["identity"],
+                                    receipt_sha256=sha(rp),pid=state["pid"],status=state["status"],
+                                    returncode=state["exit_returncode"],lease_state_sha256=sha(l.state),
+                                    lease_copy_sha256=sha(root/(phase+".lease.json")),
+                                    physical_retirement_certified=False))
+                            require(w.poll() is None,"dump watcher ended after phase")
+                        pre=checked_predecessor(root,plan,"hip_before",l.boot_id)
+                        recorded=checked_predecessor(root,plan,"vulkan_record",l.boot_id)
+                        post=checked_predecessor(root,plan,"hip_after",l.boot_id)
+                        require(len({r["pid"] for r in (pre,recorded,post)})==3
+                            and pre["seal"]==recorded["seal"]==post["seal"]
+                            and pre["basis_hex"]==post["basis_hex"] and pre["runtime"]==post["runtime"]
+                            and pre["radv_mapped"] is False and post["radv_mapped"] is False
+                            and recorded["hip_initialized"] is False and recorded["closed"] is True
+                            and recorded["vulkan_submissions"]==recorded["vulkan_dispatches"]==0
+                            and recorded["device"]["queue_policy"]=="graphics_compute_required"
+                            and recorded["device"]["queue_flags"]&3==3,"three isolated phase returns")
                         plans=list(session.glob("plan-*.json"))
-                        require(len(plans)==1 and sha(plans[0])==r["plan_sha256"]
-                            and read(plans[0])["initial_bank_seal"]==r["initial_bank_seal"],"actual durable plan and bank seal")
-                        result=dict(schema="x369.step8-queue-setup-result.v1",passed=True,
+                        require(len(plans)==1 and sha(plans[0])==recorded["dispatch_plan_sha256"]
+                            and read(plans[0])["initial_bank_seal"]==recorded["seal"],"durable isolated dispatch plan")
+                        result=dict(schema="x369.step8-runtime-phase-isolation-result.v1",passed=True,
                             setup_only=True,source_head=src["head"],core_head=CORE,
-                            plan_sha256=sha(root/"plan.json"),setup_receipt_sha256=sha(rp),
-                            vulkan_submissions=0,vulkan_dispatches=0,gpu_children_started=1,
+                            plan_sha256=sha(root/"plan.json"),phase_receipts={p:sha(root/(p+".json")) for p in PHASES},
+                            vulkan_submissions=0,vulkan_dispatches=0,gpu_children_started=3,
                             local_capture=str(session),observer_session=obs._gfx803_observer.id,
                             physical_recovery_certified=False,release_admitted=False,
                             production_checkpoint_promoted=False)
@@ -199,7 +213,7 @@ def main():
     q=sub.add_parser("run")
     for k in ("output","gfx803-root","local-output"):q.add_argument("--"+k,type=Path,required=True)
     q.add_argument("--accept-residual-gpu-risk",action="store_true")
-    q.add_argument("--setup-only",action="store_true",required=True,help="one bounded child, no Vulkan submissions or learning")
+    q.add_argument("--setup-only",action="store_true",required=True,help="three serial bounded runtime phases, no Vulkan submissions or learning")
     a=p.parse_args();(prepare if a.action=="prepare" else run)(a)
 
 if __name__=="__main__":main()

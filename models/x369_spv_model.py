@@ -84,7 +84,13 @@ class ResidentAR:
         if self.D%24 or self.D//self.H%24:raise ValueError("source Leech head chart")
         # Before opening/allocating the Vulkan owner, account for the
         # actual current HIP reservation and full registered Vulkan cap.
-        if torch.cuda.memory_reserved(model.head.weight.device)+p["allocation_bytes"]>p["combined_budget_bytes"]:
+        self.cpu_record_phase=(setup_only and initial_banks is not None
+            and getattr(initial_banks,"_phase_imported",False) is True
+            and model.head.weight.device.type=="cpu")
+        if self.cpu_record_phase:
+            if torch.cuda.is_initialized():raise ValueError("record worker must not initialize HIP")
+            if p["allocation_bytes"]>p["combined_budget_bytes"]:raise ValueError("Vulkan cap")
+        elif torch.cuda.memory_reserved(model.head.weight.device)+p["allocation_bytes"]>p["combined_budget_bytes"]:
             raise ValueError("startup HIP reservation plus Vulkan cap exceeds combined budget")
         self.setup_only=setup_only
         self.initial_banks=initial_banks
@@ -128,7 +134,7 @@ class ResidentAR:
     def check_budget(self):
         # Conservative: charge all Vulkan allocations incl host-visible
         # staging plus Torch reserve; driver overhead separately monitored.
-        paid=self.s.allocated+torch.cuda.memory_reserved(self.device)
+        paid=self.s.allocated+(0 if getattr(self,"cpu_record_phase",False) else torch.cuda.memory_reserved(self.device))
         self.combined_peak=max(self.combined_peak,paid)
         if paid>self.combined_budget:raise ValueError("combined Vulkan/Torch resident allocation budget")
 
@@ -238,7 +244,8 @@ class ResidentAR:
             # All active original recurrent parameters incl C3, orientation,
             # selected ports and cap. No frozen candidate map replacement.
             p=self.bank(pre+"ports",list(moe.parameters()),lambda moe=moe:packed_weights(moe),
-                packed_layout(moe) if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2" else None)
+                (packed_layout(moe,device_type="cpu") if getattr(self,"cpu_record_phase",False) else packed_layout(moe))
+                if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2" else None)
             h=self.buf(pre+"history",(B,E,D));obs=self.buf(pre+"obs",(B,T,3*K+2),np.uint32)
             self.op(6,None,None,h,None,B*E,D,D)
             # Input-only expert projections in parallel across rows and
