@@ -118,7 +118,7 @@ def same_learning_sources(old,src,root):
         if hashlib.sha256(raw).hexdigest()!=digest:return False
     return True
 
-def continuation(s,src,gpu,mode,model,args):
+def continuation(s,src,gpu,mode,model,args,queue_authority=None):
     """Immutable parent handoff; only orchestration files may change.
     Retain absolute cursor, deterministic corruption/coordinate schedule,
     RNG and (where present) optimizer state. No changed corpus or update
@@ -141,8 +141,12 @@ def continuation(s,src,gpu,mode,model,args):
     # Compare all original model and script bytes, except the runner and
     # campaign whose changes implement this segment handoff. New scripts
     # are allowed only as inert additions, not replacing existing owners.
-    require(same_learning_sources(old["source"],src,ROOT),
-            "learning source changed; use explicit new warm branch instead")
+    if queue_authority is None:
+        require("queue_transition" not in s and same_learning_sources(old["source"],src,ROOT),
+                "learning source changed; use explicit new warm branch instead")
+    else:
+        require(queue_authority["registration_sha256"]==link["registration_sha256"]
+                and queue_authority["receipt_sha256"]==link["receipt_sha256"],"queue transition authority")
     os=old["spec"]
     for k in ("tokenizer","train_ids","dev_ids"):
         require(os[k]["sha256"]==s[k]["sha256"],"continuation asset "+k)
@@ -150,6 +154,7 @@ def continuation(s,src,gpu,mode,model,args):
     require(os.get("hyperfabric_residual")==s.get("hyperfabric_residual"),"continuation residual")
     for k,default in (("optimizer_control",None),("joint_secant",False),
                       ("adamw_fibre",False),("sparse_credit",None),("moment_feature",None),("recurrent_executor","source"),("eval_batch",1),("resident_forward",None),("spv_forward",None)):
+        if k=="spv_forward" and queue_authority is not None:continue # exact replacement already verified
         require(os.get(k,default)==s.get(k,default),"continuation learning rule "+k)
     if any(s.get(k) for k in ("optimizer_control","joint_secant","adamw_fibre","sparse_credit")) or args.method in ("adaptive_fibre","adaptive_moment"):
         require(old["source"]==src,"new optimizer/attention continuation requires identical learning source")
@@ -168,10 +173,14 @@ def continuation(s,src,gpu,mode,model,args):
             saved["step"]==t and trace_equal(saved["trace"],q["trace"]) and
             len(saved["trace"])==t and saved["config"]==dataclasses.asdict(model.cfg),
             "parent state")
-    return dict(step=t,parent_run=str(parent),registration_sha256=link["registration_sha256"],
+    result=dict(step=t,parent_run=str(parent),registration_sha256=link["registration_sha256"],
         receipt_sha256=link["receipt_sha256"],checkpoint_sha256=s["teacher"]["sha256"],
-        parent_source=old["source"]["head"],same_learning_owners=True,
-        absolute_cursor_preserved=True),saved
+        parent_source=old["source"]["head"],same_learning_owners=queue_authority is None,
+        absolute_cursor_preserved=True)
+    if queue_authority is not None:
+        require(saved["optimizer_state_dict"] is None and "rng_state" in saved,"actual original adaptive state")
+        result["queue_transition"]=queue_authority
+    return result,saved
 
 def problem(ids,reg,seed):
     s=reg["spec"];return task(ids,reg["objective"],reg["prefix"],seed,reg["rounds"])
@@ -236,6 +245,11 @@ def main_run(a,lease=None):
     # is not replaced by a tolerance; fail if native ops are unsupported.
     torch.use_deterministic_algorithms(deterministic)
     src=source_identity(ROOT,s["source_head"])
+    queue_authority=None
+    if "queue_transition" in s:
+        from scripts.x369_queue_transition import validate_transition,validate_child
+        queue_authority=validate_transition(s,src,ROOT)
+        validate_child(s,spec,a,lease)
     from scripts.x369_startup import host_admission,model_bytes,prepare_c3,upload_complete,native_probe
     from scripts.x369_device_lease import write_atomic
     cpu_first=s.get("spv_forward") is not None
@@ -359,7 +373,7 @@ def main_run(a,lease=None):
     require(a.method!="process_federated" or s["chunk_steps"]==1,"process proposals require one-step source checkpoint transactions")
     if cpu_first:
         transfer.update(startup_policy="complete_dense_copy_v1",deterministic_fill_restored=True)
-    cont,parent_saved=continuation(s,src,gpu,mode,model,a)
+    cont,parent_saved=continuation(s,src,gpu,mode,model,a,queue_authority)
     start=0 if cont is None else cont["step"]
     reg=dict(schema=SCHEMA,spec=s,source=src,runtime=gpu,objective=a.objective,
         training_owner_groups=training_groups,
@@ -500,11 +514,12 @@ def main_run(a,lease=None):
         from models.x369_resident_forward import attach
         attach(model,s["batch"],tr.shape[1]-1,resident["reserved_cap_bytes"],resident.get("tile_tokens"))
     if a.action=="preflight" and a.preflight_case in ("spv_model","spv_local"):
-        require(step==start==0 and spv is not None,"fresh whole resident source admission")
+        require(step==start and (start==0 or queue_authority is not None) and spv is not None,
+                "fresh or exact step8 queue-transition resident source admission")
         from models.x369_spv_model import ResidentAR,admit,admit_local,RetainedRouteBaselineRefusal
-        rows=deterministic_indices(len(tr),s["batch"],1,s["seed"])
+        rows=deterministic_indices(len(tr),s["batch"],start+1,s["seed"])
         ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
-        before=model_digest(model);pr=problem(ids,reg,s["seed"]+1)
+        before=model_digest(model);pr=problem(ids,reg,s["seed"]+start+1)
         with step_scope(step),span("vulkan.source_admission",case=a.preflight_case):
             try:
                 with ResidentAR(model,s["batch"],pr[0].shape[1],spv) as backend:
