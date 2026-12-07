@@ -46,6 +46,20 @@ def fingerprint(t):
     # is checked by the runner. A fresh child rebuilds all resident banks.
     return (id(t),t.data_ptr(),t._version,tuple(t.shape),tuple(t.stride()),str(t.dtype),str(t.device))
 
+def retained_route_fault_report(obs,k,limit=8):
+    """Decode the existing uint32 observation ABI without another GPU read."""
+    if obs.ndim!=3 or obs.shape[-1]!=3*k+2 or obs.dtype!=np.uint32:
+        raise ValueError("retained route observation ABI")
+    flags=obs[...,3*k+1]
+    sites=np.argwhere(flags!=0)
+    values,counts=np.unique(flags[flags!=0],return_counts=True)
+    return dict(failed_sites=int(len(sites)),
+        flag_counts={str(int(v)):int(n) for v,n in zip(values,counts)},
+        samples=[dict(row=int(b),site=int(t),flags=int(flags[b,t]),
+            original_ids=[int(v) for v in obs[b,t,:k]],
+            original_gap_bits=int(obs[b,t,3*k])) for b,t in sites[:limit]],
+        observation_sha256=hashlib.sha256(obs.tobytes()).hexdigest())
+
 class ResidentAR:
     def __init__(self,model,B,T,p):
         if (model.training or model.cfg.attention_mode!="kv"
@@ -336,6 +350,9 @@ class ResidentAR:
             o,q=self.route_program.run();receipts.append(q);self.route_cut_calls+=1
             if q["submit_to_fence_seconds"]>.5:raise ValueError("retained route segment exceeded submission budget")
             if np.any(o[self.route_obs][...,3*self.route_k+1]):
+                report=retained_route_fault_report(o[self.route_obs],self.route_k)
+                mark("vulkan.retained_route_refusal","observed",**report,
+                    submit_to_fence_seconds=q["submit_to_fence_seconds"])
                 self.route_cut_refusals+=1;self.submissions+=1
                 self.wall_seconds+=time.perf_counter()-tic
                 return None # explicitly unresolved; next call must rebuild
