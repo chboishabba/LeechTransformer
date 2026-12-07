@@ -206,3 +206,41 @@ class WholeSPV(unittest.TestCase):
 
 
 if __name__=="__main__":unittest.main()
+
+class SignedPortObservation(unittest.TestCase):
+    def test_witness_and_parent_replay(self):
+        from models.x369_signed_port_observation import layer,receipt,verify
+        a=np.array([[[0,3],[1,2]]]);s=np.array([[[-1,1],[1,-1]]],np.float32)
+        w=np.array([[[.5,.5],[.25,.75]]],np.float32)
+        b=a.copy();b[0,0]=b[0,0,::-1]
+        t=s.copy();t[0,0]=t[0,0,::-1]
+        v=w.copy();v[0,0]=[.5000001,.4999999]
+        aligned,q=layer(a,s,w,b,t,v,allow_transport=True)
+        self.assertFalse(q["raw_ids_exact"]);self.assertFalse(q["raw_signs_exact"])
+        self.assertEqual(q["nonidentity_sites"],1)
+        self.assertTrue(np.array_equal(aligned[0,0],v[0,0,::-1]))
+        r=receipt([q],[(b,t)],allow_transport=True)
+        self.assertFalse(r["raw_ordered_gate_passed"])
+        self.assertTrue(verify(r,allow_transport=True,batch=1))
+        with self.assertRaises(ValueError):receipt([q],[(a,s)],allow_transport=True)
+        with self.assertRaises(ValueError):verify(r,allow_transport=False,batch=1)
+        with self.assertRaises(ValueError):verify(r,allow_transport=True,batch=2)
+        q["forward"]=q["inverse"].copy();q["forward"]["sha256"]="0"*64
+        with self.assertRaises(ValueError):verify(r,allow_transport=True,batch=1)
+
+    def test_negative_controls(self):
+        from models.x369_signed_port_observation import layer
+        a=np.array([[[0,3]]]);s=np.array([[[-1,1]]],np.float32)
+        w=np.array([[[.5,.5]]],np.float32)
+        b=a[...,::-1];t=s[...,::-1]
+        for args,allowed in [
+            ((a,s,w,b,t,w),False),
+            ((a,s,w,b,s,w),True),
+            ((a,s,w,np.array([[[0,2]]]),s,w),True),
+            ((a,s,w,b,t,np.array([[[.9,.1]]],np.float32)),True),
+            ((a,s,w,b,t,np.array([[[np.nan,.5]]],np.float32)),True),
+            ((a*0,s,w,a*0,s,w),True)]:
+            with self.assertRaises(ValueError):layer(*args,allow_transport=allowed)
+        aligned,q=layer(a,s,w,a,s,w,allow_transport=False)
+        self.assertTrue(q["raw_ids_exact"] and q["raw_signs_exact"])
+        self.assertTrue(np.array_equal(aligned,w))

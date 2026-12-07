@@ -446,8 +446,14 @@ def advance(a):
                 and q["model_before_sha256"]==reg["initial_model_sha256"] and q["checkpoint_written"] is False,
                 "preflight receipt identity")
             if case=="spv_model":
-                require(q["result"]["passed"] is True and q["result"]["route_ids_exact"] is True
-                    and q["result"]["signs_exact"] is True and q["result"]["replay_bitwise"] is True
+                from models.x369_signed_port_observation import verify as verify_port_observation
+                rr=q["result"];port=rr["literal_signed_port_observation"]
+                require(verify_port_observation(port,allow_transport=s.get("recurrent_executor")=="factored_bmm",batch=s["batch"])
+                    and rr["route_ids_exact"] is all(v["raw_ids_exact"] for v in port["layers"])
+                    and rr["signs_exact"] is all(v["raw_signs_exact"] for v in port["layers"])
+                    and rr["registered_ordered_routes_exact"] is True and rr["registered_ordered_signs_exact"] is True
+                    and rr["registered_source_guard_verified"] is True
+                    and rr["passed"] is True and rr["replay_bitwise"] is True
                     and q["result"]["retained_suffix_bitwise"] is True and q["result"]["retained_source_guard_bitwise"] is True,
                     "whole resident model actual source parity")
                 if s["spv_forward"]["kind"]=="resident_ar_consumer_cut_v2":
