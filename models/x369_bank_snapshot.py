@@ -2,6 +2,7 @@
 CPU numerical substitute. Literal packing is a bit permutation only.
 """
 from dataclasses import dataclass
+from types import MappingProxyType
 import hashlib
 import numpy as np
 import torch
@@ -171,7 +172,10 @@ class InitialBanks:
             expected=self.manifest["banks"][n]
             require(recipe_identity(r,names)=={k:expected[k] for k in ("kind","tensors","layout")},
                     "CPU phase bank ABI")
-        self._raw=raw
+        self._raw=MappingProxyType(raw)
+        # All raw values are immutable bytes, already verified against the
+        # actual native seal above. Keep a private copy of the hash map.
+        self._sealed_hashes=MappingProxyType(dict(seal["bank_hashes"]))
         self._signatures={n:tuple(signature(t) for t in r.tensors) for n,r in live.items()}
         self._layouts={n:tuple((id(t),tr) for t,tr in r.layout) for n,r in live.items()}
         self.receipt=seal
@@ -191,3 +195,21 @@ class InitialBanks:
     def initial_values(self,banks,layouts):
         require(set(banks)==set(self._raw),"complete initial bind")
         return {n:self.array(n,ts,layouts.get(n)) for n,(ts,_) in banks.items()}
+
+    def initial_values_and_hashes(self,banks,layouts):
+        require(getattr(self,"_live_peer_imported",False) is True
+                and isinstance(self._raw,MappingProxyType)
+                and isinstance(self._sealed_hashes,MappingProxyType),
+                "verified immutable live bank seal")
+        values=self.initial_values(banks,layouts)
+        require(set(values)==set(self._sealed_hashes)
+                and self.receipt["bank_hashes"]==self._sealed_hashes
+                and all(type(self._raw[n]) is bytes and a.base is self._raw[n]
+                        and not a.flags.writeable and a.nbytes==len(self._raw[n])
+                        for n,a in values.items()),"exact sealed byte owner")
+        return values,dict(self._sealed_hashes)
+
+def writable_bank(a):
+    """Copy only on the first actual word mutation of a sealed view."""
+    return a if a.flags.writeable else a.copy()
+

@@ -402,7 +402,10 @@ class ResidentAR:
         if isolated and (torch.cuda.is_initialized() or self.model.head.weight.device.type!="cpu"):
             raise ValueError("isolated forward cannot initialize HIP")
         if not self.weight_hashes:
-            if isolated:
+            sealed=isolated and getattr(self,"_isolated_revision_owner",False)
+            if sealed:
+                values,hashes=self.initial_banks.initial_values_and_hashes(self.banks,self.bank_layouts)
+            elif isolated:
                 values=self.initial_banks.initial_values(self.banks,self.bank_layouts)
             else:
                 with span("interop.hip.initial_bank_readback"):
@@ -410,8 +413,9 @@ class ResidentAR:
             _,q=self.initial_loader.run(values)
             if isolated:self.isolated_bind_receipt=q
             self.submissions+=1;self.revision_uploads+=len(values);self.revision_bytes+=q["upload_bytes"]
-            self.weight_hashes={n:hashlib.sha256(a.tobytes()).hexdigest() for n,a in values.items()}
-            if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":self.bank_bytes={n:a.copy() for n,a in values.items()}
+            self.weight_hashes=hashes if sealed else {n:hashlib.sha256(a.tobytes()).hexdigest() for n,a in values.items()}
+            if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":
+                self.bank_bytes=dict(values) if sealed else {n:a.copy() for n,a in values.items()}
             self.signatures=signatures
             return 0
         if isolated and not getattr(self,"_isolated_revision_owner",False):
@@ -677,6 +681,8 @@ class ResidentAR:
             self.coordinate_patches+=1
             self.max_submit_seconds=max(self.max_submit_seconds,q["submit_to_fence_seconds"])
             if q["submit_to_fence_seconds"]>.5:raise ValueError("coordinate patch exceeded submission budget")
+            from models.x369_bank_snapshot import writable_bank
+            self.bank_bytes[n]=writable_bank(self.bank_bytes[n])
             self.bank_bytes[n].reshape(-1).view(np.uint32)[j]=word
             self.weight_hashes[n]=hashlib.sha256(self.bank_bytes[n].tobytes()).hexdigest()
             self.signatures[n]=sig

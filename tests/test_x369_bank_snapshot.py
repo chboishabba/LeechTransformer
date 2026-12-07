@@ -65,3 +65,31 @@ class InitialBankTests(unittest.TestCase):
         self.assertTrue(all(not v.flags.writeable for v in values.values()))
         with torch.no_grad():m.tok_emb.weight.add_(1)
         with self.assertRaises(ValueError):snap.initial_values(banks,layouts)
+
+    def test_live_seal_readonly_hash_owner_and_copy_on_write(self):
+        from types import MappingProxyType
+        from models.x369_bank_snapshot import signature,writable_bank,digest
+        m=fixture().eval();snap=InitialBanks(m,model_digest(m))
+        catalogue=recipes(m,"cpu")
+        # Synthetic basis only exercises the already-sealed byte owner.
+        # No claim that this is the actual HIP normalization.
+        snap._raw["basis"]=bytes(4)
+        snap._raw=MappingProxyType(dict(snap._raw))
+        snap._sealed_hashes=MappingProxyType({n:digest(v) for n,v in snap._raw.items()})
+        snap.receipt={"bank_hashes":dict(snap._sealed_hashes)}
+        snap._live_peer_imported=True
+        snap._signatures={n:tuple(signature(t) for t in r.tensors) for n,r in catalogue.items()}
+        snap._layouts={n:tuple((id(t),tr) for t,tr in r.layout) for n,r in catalogue.items()}
+        banks={n:(r.tensors,None) for n,r in catalogue.items()}
+        layouts={n:r.layout for n,r in catalogue.items() if r.layout}
+        values,hashes=snap.initial_values_and_hashes(banks,layouts)
+        self.assertEqual(hashes,{n:digest(a.tobytes()) for n,a in values.items()})
+        self.assertTrue(all(a.base is snap._raw[n] for n,a in values.items()))
+        with self.assertRaises(TypeError):snap._raw["embedding"]=b"changed"
+        old=values["embedding"];new=writable_bank(old)
+        new.view(np.uint32)[0]^=1
+        self.assertNotEqual(new.tobytes(),old.tobytes())
+        self.assertEqual(digest(old.tobytes()),hashes["embedding"])
+        self.assertIs(writable_bank(new),new)
+        snap.receipt["bank_hashes"]["embedding"]="changed"
+        with self.assertRaises(ValueError):snap.initial_values_and_hashes(banks,layouts)
