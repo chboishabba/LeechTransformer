@@ -43,7 +43,7 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
             receipt_sha256=sha(parent/"receipt_000008.json"))
         original_sha=sha(original);specs={};authorities={}
         for label in ("uninterrupted","split"):
-            s=construct_spec(old,src["head"],assets,parent,link,original,original_sha,core,label)
+            s=construct_spec(old,src["head"],assets,parent,link,original,original_sha,core,label,persistent=predecessor is not None)
             authorities[label]=validate_transition(s,src,ROOT,persistent=predecessor is not None);specs[label]=s
         # Exact CPU literal source bank materialization; no HIP or Vulkan.
         from scripts.x369_p0_active import load_model,initialise

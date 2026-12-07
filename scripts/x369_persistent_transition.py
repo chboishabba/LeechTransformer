@@ -13,7 +13,7 @@ EVIDENCE="be32214018bb00361d859c83bf2ac93dd4ee3d97"
 OLD_FENCED="bc6649c9e4c6f9b42ca446b7af26f515a8e88e11"
 BOOT="c1543976-2823-47b7-ba16-588a969aeeda"
 PHASES=("spv_model","spv_local","uninterrupted","split12","split16")
-EXTRA_CHANGED={"scripts/x369_spv_learning.py","scripts/x369_device_lease.py"}
+EXTRA_CHANGED={"scripts/x369_spv_learning.py","scripts/x369_device_lease.py","scripts/x369_shader_admission.py"}
 EXTRA_ADDED={"models/x369_signed_port_observation.py","scripts/x369_isolated_learning.py",
     "scripts/x369_group_supervision.py","scripts/x369_persistent_transition.py",
     "scripts/x369_persistent_owner.py","scripts/run_x369_step8_persistent.py"}

@@ -9,6 +9,7 @@ from pathlib import Path
 ORIGINAL="ca603439528ed5137b2506f9df64f6e3e27b5080"
 OLD_CORE="6a47eb1bcc435c32c80fe679d87c6b0b33d3def5"
 CORE="bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda"
+PERSISTENT_CACHE_CORE="d3d28ce7f032217256c30f362c763b5eb32d84ea"
 BASE="b3e5d0fcb06fcc8a38b610007c9f7cf4674e7785"
 CHECKPOINT="88e74c7ffd4cce3e9f1c40ac678fc123fc574cd90969b848137b9d09abbf1e52"
 MODEL="78ddd16b889b94ec09c42fa8a96df625d586d4b286efd90fd4dc28abc3281f73"
@@ -62,29 +63,29 @@ def source_seal(root,src):
             "unsealed executable changes")
     return impl
 
-def changed_policy(old,new_core_root):
+def changed_policy(old,new_core_root,*,persistent=False):
     p=copy.deepcopy(old)
     require(p["kind"]=="resident_ar_consumer_cut_v2" and p["core_head"]==OLD_CORE
         and p["tile_tokens"]==16 and p.get("port_mode")=="parallel2" and "queue_diagnostic" not in p,
         "original B64/T16/parallel2 backend")
     require(Path(new_core_root).is_absolute(),"absolute diagnostic core path")
-    p.update(core_root=str(new_core_root),core_head=CORE,queue_diagnostic=copy.deepcopy(POLICY))
+    p.update(core_root=str(new_core_root),core_head=PERSISTENT_CACHE_CORE if persistent else CORE,queue_diagnostic=copy.deepcopy(POLICY))
     return p
 
-def construct_spec(old,src_head,assets,parent,link,original_spec,original_sha,core_root,variant):
+def construct_spec(old,src_head,assets,parent,link,original_spec,original_sha,core_root,variant,*,persistent=False):
     require(variant in ("uninterrupted","split"),"bounded variant")
     new=copy.deepcopy(old)
     for k in ("checkpoint_retention","campaign_milestones"):new.pop(k,None)
     new.update(source_head=src_head,steps=16,chunk_steps=8 if variant=="uninterrupted" else 4,
         teacher=dict(path=str(parent/"step_000008.pt"),sha256=CHECKPOINT),config=None,
-        continuation=copy.deepcopy(link),spv_forward=changed_policy(old["spv_forward"],core_root),
+        continuation=copy.deepcopy(link),spv_forward=changed_policy(old["spv_forward"],core_root,persistent=persistent),
         queue_transition=dict(schema="x369.step8-queue-transition.v1",variant=variant,
             original_spec=str(original_spec),original_spec_sha256=original_sha))
     for k,v in assets.items():
         if k not in ("teacher","config"):new[k]["path"]=str(v)
     return new
 
-def validate_spec(old,s):
+def validate_spec(old,s,*,persistent=False):
     q=s["queue_transition"]
     require(set(q)=={"schema","variant","original_spec","original_spec_sha256"}
             and q["schema"]=="x369.step8-queue-transition.v1"
@@ -103,7 +104,7 @@ def validate_spec(old,s):
             "original absolute cursor")
     require(s["teacher"]==dict(path=str(Path(link["run"])/"step_000008.pt"),sha256=CHECKPOINT),
             "literal original checkpoint authority")
-    require(s["spv_forward"]==changed_policy(old["spv_forward"],s["spv_forward"]["core_root"]),
+    require(s["spv_forward"]==changed_policy(old["spv_forward"],s["spv_forward"]["core_root"],persistent=persistent),
             "only changed execution policy")
     # Compare every other spec field, not a projection of known settings.
     ignored={"source_head","steps","chunk_steps","teacher","config","continuation",
@@ -130,7 +131,7 @@ def validate_transition(s,src,root,*,persistent=False):
             and receipt["registration_sha256"]==link["registration_sha256"]
             and receipt["checkpoint_sha256"]==CHECKPOINT and receipt["model_sha256"]==MODEL,
             "retained original step8 receipt")
-    validate_spec(old["spec"],s)
+    validate_spec(old["spec"],s,persistent=persistent)
     if persistent:
         from scripts.x369_persistent_transition import persistent_source_seal
         impl=persistent_source_seal(old["source"],src,root)
@@ -138,12 +139,13 @@ def validate_transition(s,src,root,*,persistent=False):
         check_source_delta(old["source"],src)
         impl=source_seal(root,src)
     core=Path(s["spv_forward"]["core_root"]).resolve(strict=True)
-    require(git(core,"rev-parse","HEAD").decode().strip()==CORE
+    execution_core=PERSISTENT_CACHE_CORE if persistent else CORE
+    require(git(core,"rev-parse","HEAD").decode().strip()==execution_core
             and not git(core,"status","--porcelain","--untracked-files=no").strip(),"exact clean diagnostic core")
     return dict(schema=q["schema"],variant=q["variant"],registration_sha256=link["registration_sha256"],
         receipt_sha256=link["receipt_sha256"],original_spec_sha256=q["original_spec_sha256"],
         checkpoint_sha256=CHECKPOINT,original_source=ORIGINAL,implementation_head=impl,
-        execution_source=src["head"],execution_core=CORE,queue_policy=POLICY["policy"],
+        execution_source=src["head"],execution_core=execution_core,queue_policy=POLICY["policy"],
         same_learning_mathematics_claimed=True,physical_parity_paid=False)
 
 def check_preflight(root,plan):

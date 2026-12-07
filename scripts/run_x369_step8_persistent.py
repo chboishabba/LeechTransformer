@@ -41,7 +41,7 @@ def prepare_persistent(a):
     prepare(a,predecessor=predecessor)
     root=a.output.resolve();plan=read(root/"plan.json")
     src=source_identity(ROOT,plan["source_head"]);tests=test_inventory()
-    shader=dict(validate(),source_head=src["head"],core_head=read(root/"uninterrupted.json")["spv_forward"]["core_head"])
+    shader=dict(validate(binary_dir=root/"shader-binaries"),source_head=src["head"],core_head=read(root/"uninterrupted.json")["spv_forward"]["core_head"])
     publish(root/"persistent-shader-admission.json",shader)
     source_gate(root,{"source_head":src["head"]},"persistent",MODULES)
     require(source_identity(ROOT,plan["source_head"])==src and test_inventory()==tests,"unchanged source during CPU readiness")
@@ -65,6 +65,9 @@ def check_readiness(root,plan):
     versions={tool:subprocess.check_output([tool,"--version"],text=True,timeout=10).strip()
         for tool in ("glslc","spirv-val")}
     require(versions==shader["tools"],"unchanged admitted shader toolchain")
+    for row in shader["shaders"]:
+        blob=root/"shader-binaries"/(row["spv_sha256"]+".spv")
+        require(not blob.is_symlink() and sha(blob)==row["spv_sha256"] and sha(ROOT/row["path"])==row["sha256"],"exact retained admitted SPIR-V")
 
 def check_artifact(root,phase,plan):
     from scripts.x369_geometric_p0 import chain
@@ -144,7 +147,9 @@ def run(a):
         session=local/("persistent-"+sha(root/"plan.json")[:16]);session.mkdir(mode=0o700,exist_ok=False)
         watcher=session/"watcher.py";watcher.write_bytes(git(gfx,"show",GFX+":scripts/gfx803_bounded_devcoredump.py"))
         os.environ.update(X369_STAGE_TRACE="1",X369_RADV_SHA256=RADV,
-            X369_TRANSITION_PLAN_SHA=sha(root/"plan.json"),DASHI_VULKAN_SETUP_TRACE="1")
+            X369_TRANSITION_PLAN_SHA=sha(root/"plan.json"),DASHI_VULKAN_SETUP_TRACE="1",
+            X369_ADMITTED_SPIRV_MANIFEST=str(root/"persistent-shader-admission.json"),
+            X369_ADMITTED_SPIRV_SHA256=sha(root/"persistent-shader-admission.json"))
         publish(root/"run-start.json",dict(schema="x369.persistent-run-start.v1",plan_sha256=sha(root/"plan.json"),
             boot_id=l.boot_id,initial_lease_state_sha256=pred["lease_state_sha256"],local_capture=str(session),
             physical_recovery_certified=False,release_admitted=False))

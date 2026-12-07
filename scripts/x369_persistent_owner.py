@@ -39,6 +39,10 @@ def scope(root,phase):
             and os.environ.get("X369_RADV_SHA256")==RADV and not os.environ.get("RADV_QUEUE_DISABLE")
             and read(root/"run-start.json")["plan_sha256"]==sha(root/"plan.json")
             and not (root/"result.json").exists(),"exact one-shot persistent group inputs")
+    readiness=read(root/"persistent-readiness.json")
+    require(os.environ.get("X369_ADMITTED_SPIRV_MANIFEST")==str(root/"persistent-shader-admission.json")
+            and os.environ.get("X369_ADMITTED_SPIRV_SHA256")==readiness["shader_sha256"]==sha(root/"persistent-shader-admission.json"),
+            "exact admitted SPIR-V manifest in owner")
     src=source_identity(ROOT,s["source_head"])
     authority=validate_transition(s,src,ROOT,persistent=True)
     require(authority==plan["authorities"][label],"actual sealed continuation authority")
