@@ -501,13 +501,30 @@ def main_run(a,lease=None):
         attach(model,s["batch"],tr.shape[1]-1,resident["reserved_cap_bytes"],resident.get("tile_tokens"))
     if a.action=="preflight" and a.preflight_case in ("spv_model","spv_local"):
         require(step==start==0 and spv is not None,"fresh whole resident source admission")
-        from models.x369_spv_model import ResidentAR,admit,admit_local
+        from models.x369_spv_model import ResidentAR,admit,admit_local,RetainedRouteBaselineRefusal
         rows=deterministic_indices(len(tr),s["batch"],1,s["seed"])
         ids=torch.as_tensor(tr[rows].copy(),device="cuda:0",dtype=torch.long)
         before=model_digest(model);pr=problem(ids,reg,s["seed"]+1)
         with step_scope(step),span("vulkan.source_admission",case=a.preflight_case):
-            with ResidentAR(model,s["batch"],pr[0].shape[1],spv) as backend:
-                result=(admit_local if a.preflight_case=="spv_local" else admit)(backend,pr)
+            try:
+                with ResidentAR(model,s["batch"],pr[0].shape[1],spv) as backend:
+                    result=(admit_local if a.preflight_case=="spv_local" else admit)(backend,pr)
+            except RetainedRouteBaselineRefusal as exc:
+                # Context exit already ran vkDeviceWaitIdle and destruction.
+                # The pinned stream catches VkErrorDeviceLost and sets poison,
+                # so successful context exit alone is NOT positive evidence.
+                require(a.preflight_case=="spv_local" and backend.s.closed
+                        and not backend.s.poisoned,"unqualified Vulkan refusal teardown")
+                with span("hip.numerical_refusal_fence"):
+                    torch.cuda.synchronize()
+                require(model_digest(model)==before,"numerical refusal changed source")
+                require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,
+                        "SPIR-V source changed")
+                if lease is not None:
+                    lease.record_retained_route_refusal(exc,backend.last_route_fault)
+                mark("vulkan.numerical_refusal_teardown","observed",
+                     vulkan_closed_without_poison=True,hip_synchronized=True,gate_passed=False)
+                raise
         require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"SPIR-V source changed")
         q=dict(case=a.preflight_case,objective=a.objective,method=a.method,step=step,
             registration_sha256=file_sha256(mp),model_before_sha256=before,
