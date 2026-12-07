@@ -1,0 +1,46 @@
+{
+  "schema": "x369.persistent-performance-cpu-extraction.v1",
+  "implementation_head": "4dd541335e343dbd0a1c1567ca9d9a28921a3f38",
+  "sealed_head": "84437dae359440248af325c3a1432227f5ac7969",
+  "core_head": "1afc993c7f10f59e54dabbec6541c6cb9d536da0",
+  "scope": "Local Python execution of copied admitted_spirv and verify_performance_return definitions using synthetic file fixtures; not full repository imports, compiler or GPU tests",
+  "cache_controls": {
+    "passed": 9,
+    "total": 9,
+    "shader_inventory_checked": 17,
+    "external_include_count": 0
+  },
+  "performance_receipt_controls": {
+    "passed": 7,
+    "total": 7,
+    "controls": [
+      "valid refusal",
+      "floor not failed",
+      "HIP synchronization absent",
+      "checkpoint publication claimed",
+      "changed registered guard",
+      "wrong input checkpoint",
+      "unexpected terminal checkpoint file"
+    ]
+  },
+  "operator_report": {
+    "prior_source": "3f4d541960642abb699f455acb62fe11c3e97f65",
+    "prior_core": "bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda",
+    "plan_sha256": "2b9fd864bf80382f61645f899fa45b62762feb02c92de3f61fb18604d7c2c854",
+    "cpu_tests_passed": 82,
+    "preflights_passed": 2,
+    "uninterrupted_steps_executed": 8,
+    "accepted": 5,
+    "tokens": 32256,
+    "seconds": 50.948,
+    "reported_tok_s": 633.11,
+    "lease_status": "blocked",
+    "raw_artifacts_independently_reopened_here": false
+  },
+  "gpu_children_started": 0,
+  "lease_modified": false,
+  "full_integrated_cpu_readiness_executed": false,
+  "physical_pipeline_cache_qualified": false,
+  "production_checkpoint_promoted": false,
+  "ci_used": false
+}
