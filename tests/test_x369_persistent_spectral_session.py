@@ -27,4 +27,27 @@ class PersistentSessionTest(unittest.TestCase):
                 s.query(current_generation=(*gen[:2],2,2),tolerance=1e9,
                         provider=lambda _:self.fail("stale generation read"))
 
+    def test_native_sector_update(self):
+        from models.x369_persistent_spectral_session import NativeSpectralSession
+        exe=os.environ.get("SL_SPECTRAL_SESSION_BIN")
+        if not exe:self.skipTest("explicit native SLR session binary required")
+        gen=("01"*32,"02"*32,1,2); nxt=(*gen[:2],2,2)
+        x=torch.tensor([1.,2.,0.,0.,3.,4.,0.,0.],dtype=torch.float64)
+        w=torch.ones_like(x)
+        y=x.clone();y[4:6]=torch.tensor([6.,7.],dtype=x.dtype)
+        provider=lambda p:(y[2*p:2*p+2],w[2*p:2*p+2])
+        with NativeSpectralSession(x,w,generation=gen,executable=exe) as sess:
+            calls=[]
+            def replace(p):
+                calls.append(p)
+                return provider(p)
+            self.assertEqual(sess.advance(previous_generation=gen,next_generation=nxt,
+                changed_mask=4,provider=replace),(2,))
+            self.assertEqual(calls,[2])
+            got=sess.query(current_generation=nxt,tolerance=1e-8,provider=provider)
+            self.assertLessEqual(abs(got["score"]-16.),got["error_upper"])
+            with self.assertRaises(EOFError):
+                sess.query(current_generation=gen,tolerance=1e9,
+                    provider=lambda _:self.fail("stale read"))
+
 if __name__=="__main__":unittest.main()

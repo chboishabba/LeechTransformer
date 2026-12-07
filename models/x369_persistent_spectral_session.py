@@ -106,6 +106,42 @@ class NativeSpectralSession:
             raise ValueError("native opening budget")
         except BaseException:
             self.close();raise
+    def advance(self,*,previous_generation,next_generation,changed_mask,provider):
+        """Atomic native replacement for a trusted source owner's exact mask.
+        
+        Each zero bit asserts BOTH represented arrays are byte-identical.
+        The interface never derives this assertion from gradients, sampling,
+        or approximate equality. A failed transaction closes the session.
+        The caller must serialize updates/queries and publish its immutable
+        next source snapshot with the same generation.
+        """
+        if self._proc is None:raise ValueError("closed native session")
+        if type(changed_mask) is not int or not 0<=changed_mask<=15:
+            raise ValueError("invalid changed mask")
+        previous=_generation(previous_generation);next_id=_generation(next_generation)
+        end=time.monotonic()+90.
+        seen=[]
+        try:
+            self._write(f"ADVANCE {previous} {next_id} {changed_mask}\n".encode("ascii"),end)
+            for _ in range(5):
+                row=self._read(end).split()
+                if row==["ADVANCED"]:
+                    if sum(1<<p for p in seen)!=changed_mask:
+                        raise ValueError("native replacement incomplete")
+                    return tuple(seen)
+                if len(row)==2 and row[0]=="REPLACE":
+                    p=int(row[1])
+                    if not 0<=p<4 or p in seen or not (changed_mask&(1<<p)):
+                        raise ValueError("native replacement schedule")
+                    seen.append(p)
+                    x,w=provider(p)
+                    self._write(_row("X",x,self.width//4),end)
+                    self._write(_row("W",w,self.width//4),end)
+                    continue
+                raise ValueError("native replacement response")
+            raise ValueError("native replacement budget")
+        except BaseException:
+            self.close();raise
     def close(self):
         p=self._proc
         if p is None:return
