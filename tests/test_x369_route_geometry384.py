@@ -19,6 +19,18 @@ class Geometry384(unittest.TestCase):
         torch.testing.assert_close((metric_chart(x)*metric_chart(y)).sum(-1),
                                    (x*y).sum(-1),rtol=1e-12,atol=1e-12)
 
+    def test_actual_metric_chart_block_pair_incidence(self):
+        # Every unit source coordinate touches all four frequency pairs,
+        # but only its own original 24D block. No GPU chart equivalence
+        # or arbitrary update bitwise nonzero claim.
+        for dtype in (torch.float32,torch.float64):
+            y=metric_chart(torch.eye(384,dtype=dtype)).reshape(384,16,3,4,2)
+            block=torch.arange(384)//24
+            support=y.abs().sum(dim=(2,4))>0
+            expected=torch.nn.functional.one_hot(block,16).bool()[:,:,None].expand_as(support)
+            self.assertTrue(torch.equal(support,expected))
+            self.assertGreater(float(y[torch.arange(384),block,0].norm(dim=-1).min()),.20)
+
     def test_fisher_native_residual(self):
         g=torch.Generator().manual_seed(19)
         # Few observed relative score rows, many unobserved directions.
