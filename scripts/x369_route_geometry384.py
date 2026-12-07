@@ -173,7 +173,7 @@ def fisher_direction(design,weights,g,damping=1e-3,iters=128,tolerance=1e-5,*,ri
         actual_rank_certified=False)
 
 @torch.no_grad()
-def metric_route_step(model,problem,lr,sigma,solver_chart="fisher384"):
+def metric_route_step(model,problem,lr,sigma,solver_chart="fisher384",*,spectral_observer=None):
     """New optional optimizer, separate warm registration. Retained
     whole-block trust trials; original source replay is authority.
     Refuse a nonconverged metric solve; no fabricated update or fallback.
@@ -234,7 +234,18 @@ def metric_route_step(model,problem,lr,sigma,solver_chart="fisher384"):
         finally:
             if not accepted:p.copy_(old)
     q=actual if accepted else base
-    return dict(train_ce_before=float(base[3]),train_ce_after=float(q[3]),target_tokens=base[4],
+    spectral_receipt=None
+    if spectral_observer is not None:
+        # Observe the actual accepted/reverted source, not the trial proposal.
+        # Original full route replay remains the only learning authority.
+        try:
+            current_design,_=relative_design(q)
+            spectral_receipt=spectral_observer.observe(current_design,p[0,p.shape[-1]//2:])
+        except BaseException:
+            p.copy_(old)
+            spectral_observer.close()
+            raise
+    result=dict(train_ce_before=float(base[3]),train_ce_after=float(q[3]),target_tokens=base[4],
         objective_before=float(base[2]),objective_after=float(q[2]),layer=j,
         parameter="moe.c3_residual_weight",route_accepted=accepted,route_trials=trials,
         route_parameter_delta_norm=float((p-old).norm()),gradient_sectors=channel_sectors(g),
@@ -243,3 +254,5 @@ def metric_route_step(model,problem,lr,sigma,solver_chart="fisher384"):
         full_expert_suffix_calls=1+int(full),retained_reweight_calls=1+sum(t.get("changed",False) for t in trials),
         prefix_blocks=j,suffix_blocks=1+int(full),backward_calls=0,full_gradient_claimed=False,
         metric="selected_top2_relative_fisher",whole_loss_hessian_claimed=False)
+    if spectral_observer is not None:result["native_spectral_observation"]=spectral_receipt
+    return result

@@ -84,3 +84,52 @@ class Geometry384(unittest.TestCase):
             x,backend=native_spd_solve(A,b)
         self.assertEqual(backend,"native_ldl")
         torch.testing.assert_close(A@x,b,rtol=1e-12,atol=1e-12)
+
+
+    def test_actual_route_owned_spectral_observation(self):
+        import os,struct
+        from fractions import Fraction
+        from tests.test_x369_geometric_p0 import fixture
+        from scripts.x369_geometric_learning import task
+        from models.x369_persistent_spectral_session import LearnedRouteResidualSession
+        exe=os.environ.get("SL_SPECTRAL_SESSION_BIN")
+        if not exe:self.skipTest("explicit native SLR owned session binary required")
+        m=fixture();pr=task(torch.tensor([[1,2,3,4]]),"block",2,41,2)
+        class Recording(LearnedRouteResidualSession):
+            def observe(self,d,w):
+                self.rows=(metric_chart(d[self.row_index:self.row_index+1]).flatten().detach().clone(),
+                           metric_chart(w[None,:]).flatten().detach().clone())
+                return super().observe(d,w)
+        gen=("01"*32,"02"*32,1,1)
+        previous=None
+        with Recording(generation=gen,executable=exe,tolerance=1e-6) as obs:
+            for _ in range(2):
+                q=metric_route_step(m,pr,3e-5,.001,spectral_observer=obs)
+                self.assertLessEqual(q["objective_after"],q["objective_before"])
+                if q["route_accepted"]:self.assertTrue(q["full_source_replay"])
+                receipt=q["native_spectral_observation"];got=receipt["decision"]
+                self.assertFalse(receipt["route_authority"]);self.assertIsNotNone(got)
+                a,b=obs.rows
+                exact=sum((Fraction(float(x))*Fraction(float(y)) for x,y in zip(a,b)),Fraction(0))
+                self.assertLessEqual(abs(Fraction(got["score"])-exact),Fraction(got["error_upper"]))
+                bits=tuple(tuple(struct.pack(">d",float(x)) for x in row) for row in (a,b))
+                if previous is not None:
+                    mask=0
+                    for i in range(len(bits[0])):
+                        if any(bits[j][i]!=previous[j][i] for j in range(2)):mask|=1<<((i%8)//2)
+                    self.assertEqual(receipt["dirty_mask"],mask)
+                previous=bits
+
+    def test_observer_failure_restores_route_parameter(self):
+        from tests.test_x369_geometric_p0 import fixture
+        from scripts.x369_geometric_learning import task
+        m=fixture();pr=task(torch.tensor([[1,2,3,4]]),"block",2,41,2)
+        p=m.blocks[-1].moe.c3_residual_weight;old=p.detach().clone()
+        class Refusing:
+            closed=False
+            def observe(self,*_):raise RuntimeError("fixture native observation failure")
+            def close(self):self.closed=True
+        obs=Refusing()
+        with self.assertRaisesRegex(RuntimeError,"fixture native observation failure"):
+            metric_route_step(m,pr,3e-5,.001,spectral_observer=obs)
+        self.assertTrue(obs.closed);self.assertTrue(torch.equal(p,old))

@@ -50,4 +50,24 @@ class PersistentSessionTest(unittest.TestCase):
                 sess.query(current_generation=gen,tolerance=1e9,
                     provider=lambda _:self.fail("stale read"))
 
+    def test_owned_exact_mask(self):
+        from models.x369_persistent_spectral_session import NativeSpectralSession
+        exe=os.environ.get("SL_SPECTRAL_SESSION_BIN")
+        if not exe:self.skipTest("explicit native SLR owned session binary required")
+        gen=("01"*32,"02"*32,1,2);nxt=(*gen[:2],2,3)
+        x=torch.tensor([1.,2.,0.,0.,3.,4.,0.,0.],dtype=torch.float64)
+        w=torch.ones_like(x)
+        y=x.clone();y[4:6]=torch.tensor([6.,7.],dtype=x.dtype);y[6]=-0.
+        v=w.clone();v[2]=2.
+        with NativeSpectralSession(x,w,generation=gen,executable=exe,owned=True) as s:
+            self.assertEqual(s.advance_owned(y,v,previous_generation=gen,next_generation=nxt),14)
+            got=s.query_owned(current_generation=nxt,tolerance=1e-8)
+            self.assertLessEqual(abs(got["score"]-16.),got["error_upper"])
+            self.assertEqual(s.advance_owned(y,v,previous_generation=nxt,
+                next_generation=(*gen[:2],3,3)),0)
+            self.assertEqual(s.query_owned(current_generation=(*gen[:2],3,3),
+                tolerance=1e9)["opened"],())
+            with self.assertRaises(EOFError):
+                s.query_owned(current_generation=nxt,tolerance=1e9)
+
 if __name__=="__main__":unittest.main()

@@ -37,10 +37,12 @@ class NativeSpectralSession:
     Generation authority is external; a false current generation is
     not repaired by this interface. Invalid messages kill the session.
     """
-    def __init__(self,x,w,*,generation,executable):
+    def __init__(self,x,w,*,generation,executable,owned=False):
         if x.ndim!=1 or w.shape!=x.shape or x.numel()==0 or x.numel()%8 or x.numel()>400000:
             raise ValueError("spectral carrier")
         self.width=x.numel();self._buf=b""
+        if type(owned) is not bool:raise ValueError("owned mode")
+        self._owned=owned
         identity=_generation(generation)
         path=Path(executable).expanduser().resolve(strict=True)
         self._proc=subprocess.Popen([str(path)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
@@ -49,9 +51,11 @@ class NativeSpectralSession:
         os.set_blocking(self._in,False);os.set_blocking(self._out,False)
         try:
             end=time.monotonic()+90.
-            self._write(f"ISSUE {identity} {self.width}\n".encode("ascii"),end)
+            op="ISSUE_OWNED" if owned else "ISSUE"
+            self._write(f"{op} {identity} {self.width}\n".encode("ascii"),end)
             self._write(_row("X",x,self.width),end);self._write(_row("W",w,self.width),end)
-            if self._read(end)!="READY SL-SPECTRAL-SESSION-V1":raise ValueError("native session schema")
+            schema="READY SL-SPECTRAL-OWNED-V1" if owned else "READY SL-SPECTRAL-SESSION-V1"
+            if self._read(end)!=schema:raise ValueError("native session schema")
         except BaseException:
             self.close();raise
     def _wait(self,end,read):
@@ -78,6 +82,7 @@ class NativeSpectralSession:
         line,self._buf=self._buf.split(b"\n",1)
         return line.decode("ascii")
     def query(self,*,current_generation,tolerance,provider):
+        if self._owned:raise ValueError("use query_owned for native owned source")
         if self._proc is None:raise ValueError("closed native session")
         if not math.isfinite(tolerance) or tolerance<0:raise ValueError("tolerance")
         identity=_generation(current_generation);end=time.monotonic()+90.
@@ -115,6 +120,7 @@ class NativeSpectralSession:
         The caller must serialize updates/queries and publish its immutable
         next source snapshot with the same generation.
         """
+        if self._owned:raise ValueError("use advance_owned for native owned source")
         if self._proc is None:raise ValueError("closed native session")
         if type(changed_mask) is not int or not 0<=changed_mask<=15:
             raise ValueError("invalid changed mask")
@@ -142,6 +148,45 @@ class NativeSpectralSession:
             raise ValueError("native replacement budget")
         except BaseException:
             self.close();raise
+    def advance_owned(self,x,w,*,previous_generation,next_generation):
+        """Full actual represented snapshot, no caller-supplied dirty mask."""
+        if not self._owned or self._proc is None:raise ValueError("owned native session required")
+        previous=_generation(previous_generation);next_id=_generation(next_generation)
+        end=time.monotonic()+90.
+        try:
+            self._write(f"ADVANCE_OWNED {previous} {next_id}\n".encode("ascii"),end)
+            self._write(_row("X",x,self.width),end)
+            self._write(_row("W",w,self.width),end)
+            row=self._read(end).split()
+            if len(row)!=2 or row[0]!="ADVANCED_OWNED":raise ValueError("native owned advance")
+            mask=int(row[1])
+            if not 0<=mask<=15:raise ValueError("native dirty mask")
+            return mask
+        except BaseException:
+            self.close();raise
+
+    def query_owned(self,*,current_generation,tolerance):
+        """Native owner chooses and opens sectors; Python only reads receipt."""
+        if not self._owned or self._proc is None:raise ValueError("owned native session required")
+        if not math.isfinite(tolerance) or tolerance<0:raise ValueError("tolerance")
+        identity=_generation(current_generation);end=time.monotonic()+90.
+        try:
+            self._write(f"QUERY_OWNED {identity} {_hex(tolerance)}\n".encode("ascii"),end)
+            row=self._read(end).split()
+            if row==["REFUSE"]:return None
+            if len(row)<6 or row[0]!="PASS_OWNED":raise ValueError("native owned response")
+            score,error,tail=map(_float,row[1:4]);pairs,count=map(int,row[4:6])
+            opened=tuple(map(int,row[6:]))
+            if (not 0<=tail<=error<=tolerance or count!=len(opened) or
+                    count>4 or len(set(opened))!=count or any(not 0<=i<4 for i in opened) or
+                    pairs!=count*(self.width//8)):
+                raise ValueError("native owned receipt range")
+            return dict(score=score,error_upper=error,tail_upper=tail,opened=opened,
+                        coefficient_pairs_read=pairs,chart_rounding_certified=False,
+                        full_snapshot_paid=True)
+        except BaseException:
+            self.close();raise
+
     def close(self):
         p=self._proc
         if p is None:return
@@ -168,3 +213,60 @@ class FrozenChartSource:
         return NativeSpectralSession(self._x,self._w,generation=generation,executable=executable)
     def open(self,p):
         return tuple(t.reshape(-1,8)[:,2*p:2*p+2].reshape(-1) for t in (self._x,self._w))
+
+
+class LearnedRouteResidualSession:
+    """Opt-in observation of the actual final selected-top2 route design.
+
+    The source owner is one route-row ordinal and the actual learned
+    c3_residual_weight suffix, in the existing metric_chart. Caller binds
+    source/chart digests to that semantic scope. Every observation reads
+    both full represented arrays; Rust derives exact bit-change masks and
+    governs selective subsequent score reads. No Python acquisition policy,
+    no replacement of routing, learning objective or gradient, no GPU
+    residency or original FP chart-rounding certificate.
+    """
+    def __init__(self,*,generation,executable,tolerance,row_index=0):
+        _generation(generation)
+        if type(row_index) is not int or row_index<0 or not math.isfinite(tolerance) or tolerance<0:
+            raise ValueError("learned residual observation")
+        self.generation=tuple(generation);self.executable=executable
+        self.tolerance=tolerance;self.row_index=row_index
+        self._session=None;self._closed=False
+
+    @torch.no_grad()
+    def observe(self,design,weight):
+        if self._closed:raise ValueError("closed learned residual source")
+        if (design.ndim!=2 or weight.ndim!=1 or design.shape[1]!=weight.numel() or
+                not 0<=self.row_index<design.shape[0] or weight.numel()==0 or weight.numel()%24 or
+                design.dtype!=weight.dtype or design.device!=weight.device or
+                weight.dtype not in (torch.float32,torch.float64)):
+            raise ValueError("actual learned route row and covector")
+        try:
+            x=metric_chart(design[self.row_index:self.row_index+1]).reshape(-1).detach()
+            w=metric_chart(weight[None,:]).reshape(-1).detach()
+            mask=None
+            if self._session is None:
+                self._session=NativeSpectralSession(x,w,generation=self.generation,
+                                                    executable=self.executable,owned=True)
+            else:
+                source,chart,state,covector=self.generation
+                nxt=(source,chart,state+1,covector+1)
+                mask=self._session.advance_owned(x,w,previous_generation=self.generation,
+                                                  next_generation=nxt)
+                self.generation=nxt
+            decision=self._session.query_owned(current_generation=self.generation,
+                                               tolerance=self.tolerance)
+            return dict(generation=self.generation,row_index=self.row_index,
+                        dirty_mask=mask,decision=decision,full_snapshot_paid=True,
+                        represented_width=x.numel(),route_authority=False,
+                        native_resident_gpu=False)
+        except BaseException:
+            self.close();raise
+
+    def close(self):
+        self._closed=True
+        if self._session is not None:
+            self._session.close();self._session=None
+    def __enter__(self):return self
+    def __exit__(self,*exc):self.close()
