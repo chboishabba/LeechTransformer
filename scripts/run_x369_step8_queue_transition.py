@@ -98,7 +98,7 @@ def run(a):
     from scripts.x369_resume_parity import match_payloads,match_learning_decisions
     from scripts.x369_corpus_admission import trace_equal
     root=a.output.resolve(strict=True);plan=read(root/"plan.json")
-    require(a.setup_only and a.accept_residual_gpu_risk and plan["schema"]=="x369.step8-queue-diagnostic-plan.v1"
+    require(a.fenced_forward_only and a.accept_residual_gpu_risk and plan["schema"]=="x369.step8-queue-diagnostic-plan.v1"
             and not os.environ.get("RADV_QUEUE_DISABLE"),"explicit changed-topology risk and single queue variable")
     src=source_identity(ROOT,plan["source_head"]);gfx=a.gfx803_root.resolve(strict=True)
     local=a.local_output.resolve(strict=True)
@@ -112,6 +112,18 @@ def run(a):
                 and state["boot_id"]==l.boot_id,"existing independent new-boot admission")
         l._verify_boot_receipt(state)
         initial_lease_state_sha256=sha(l.state)
+        from scripts.x369_runtime_phase_worker import checked_predecessor
+        prior=a.prior_isolation.resolve(strict=True);prior_plan=read(prior/"plan.json");prior_result=read(prior/"result.json")
+        require(prior_plan["source_head"]=="b3e5d0fcb06fcc8a38b610007c9f7cf4674e7785" and prior_result["source_head"]==prior_plan["source_head"]
+                and prior_result["schema"]=="x369.step8-runtime-phase-isolation-result.v1"
+                and prior_result["passed"] is True and prior_result["vulkan_submissions"]==0
+                and prior_result["plan_sha256"]==sha(prior/"plan.json")
+                and prior_plan["initial_bank_snapshot_sha256"]==plan["initial_bank_snapshot_sha256"],"actual prior serial isolation authority")
+        for phase in ("hip_before","vulkan_record","hip_after"):
+            checked_predecessor(prior,prior_plan,phase,l.boot_id)
+            require(prior_result["phase_receipts"][phase]==sha(prior/(phase+".json")),"prior phase receipt digest")
+        require(read(prior/"hip_after.exit.json")["lease_state_sha256"]==initial_lease_state_sha256,
+                "same admitted boot and no intervening GPU workload")
     with run_lock(root):
         require(not (root/"run-start.json").exists() and not (root/"result.json").exists()
                 and not any((root/k).exists() for k in ("uninterrupted","split")),
@@ -129,7 +141,7 @@ def run(a):
             X369_DISPATCH_PLAN_DIR=str(session),X369_TRANSITION_PLAN_SHA=sha(root/"plan.json"),
             DASHI_VULKAN_SETUP_TRACE="1")
         publish(root/"run-start.json",dict(plan_sha256=sha(root/"plan.json"),boot_id=l.boot_id,
-            local_capture=str(session),setup_only=True,phase_isolation=True,
+            local_capture=str(session),fenced_forward_only=True,phase_isolation=True,prior_isolation_sha256=sha(prior/"result.json"),
             initial_lease_state_sha256=initial_lease_state_sha256,physical_recovery_certified=False,release_admitted=False))
         obs=SimpleNamespace(output=session,gfx803_observer_root=gfx,gfx803_observer_head=OBSERVER,gfx803_observer_seconds=900)
         with (session/"watcher.log").open("xb") as log:
@@ -176,23 +188,25 @@ def run(a):
                                     physical_retirement_certified=False))
                             require(w.poll() is None,"dump watcher ended after phase")
                         pre=checked_predecessor(root,plan,"hip_before",l.boot_id)
-                        recorded=checked_predecessor(root,plan,"vulkan_record",l.boot_id)
+                        recorded=checked_predecessor(root,plan,"vulkan_forward",l.boot_id)
                         post=checked_predecessor(root,plan,"hip_after",l.boot_id)
                         require(len({r["pid"] for r in (pre,recorded,post)})==3
                             and pre["seal"]==recorded["seal"]==post["seal"]
                             and pre["basis_hex"]==post["basis_hex"] and pre["runtime"]==post["runtime"]
                             and pre["radv_mapped"] is False and post["radv_mapped"] is False
                             and recorded["hip_initialized"] is False and recorded["closed"] is True
-                            and recorded["vulkan_submissions"]==recorded["vulkan_dispatches"]==0
+                            and recorded["vulkan_submissions"]>0 and recorded["vulkan_dispatches"]>0
+                            and recorded["fences_retired"] is True and pre["inputs"]==recorded["inputs"]==post["inputs"]
                             and recorded["device"]["queue_policy"]=="graphics_compute_required"
                             and recorded["device"]["queue_flags"]&3==3,"three isolated phase returns")
                         plans=list(session.glob("plan-*.json"))
                         require(len(plans)==1 and sha(plans[0])==recorded["dispatch_plan_sha256"]
                             and read(plans[0])["initial_bank_seal"]==recorded["seal"],"durable isolated dispatch plan")
-                        result=dict(schema="x369.step8-runtime-phase-isolation-result.v1",passed=True,
-                            setup_only=True,source_head=src["head"],core_head=CORE,
+                        result=dict(schema="x369.step8-isolated-fenced-forward-result.v1",passed=recorded["numerical"]["passed"],
+                            fenced_forward_only=True,source_head=src["head"],core_head=CORE,
                             plan_sha256=sha(root/"plan.json"),phase_receipts={p:sha(root/(p+".json")) for p in PHASES},
-                            vulkan_submissions=0,vulkan_dispatches=0,gpu_children_started=3,
+                            numerical=recorded["numerical"],vulkan_submissions=recorded["vulkan_submissions"],
+                            vulkan_dispatches=recorded["vulkan_dispatches"],gpu_children_started=3,
                             local_capture=str(session),observer_session=obs._gfx803_observer.id,
                             physical_recovery_certified=False,release_admitted=False,
                             production_checkpoint_promoted=False)
@@ -213,7 +227,8 @@ def main():
     q=sub.add_parser("run")
     for k in ("output","gfx803-root","local-output"):q.add_argument("--"+k,type=Path,required=True)
     q.add_argument("--accept-residual-gpu-risk",action="store_true")
-    q.add_argument("--setup-only",action="store_true",required=True,help="three serial bounded runtime phases, no Vulkan submissions or learning")
+    q.add_argument("--prior-isolation",type=Path,required=True)
+    q.add_argument("--fenced-forward-only",action="store_true",required=True,help="one original step9 forward and head credit; no proposals or learning")
     a=p.parse_args();(prepare if a.action=="prepare" else run)(a)
 
 if __name__=="__main__":main()

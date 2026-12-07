@@ -74,7 +74,7 @@ class RetainedRouteBaselineRefusal(ValueError):
     pass
 
 class ResidentAR:
-    def __init__(self,model,B,T,p,*,setup_only=False,initial_banks=None):
+    def __init__(self,model,B,T,p,*,setup_only=False,initial_banks=None,isolated_forward=False):
         if (model.training or model.cfg.attention_mode!="kv"
                 or not 1<=T<=min(model.cfg.block_size,512) or B<1):
             raise ValueError("ordinary original KV AR source domain")
@@ -84,9 +84,13 @@ class ResidentAR:
         if self.D%24 or self.D//self.H%24:raise ValueError("source Leech head chart")
         # Before opening/allocating the Vulkan owner, account for the
         # actual current HIP reservation and full registered Vulkan cap.
-        self.cpu_record_phase=(setup_only and initial_banks is not None
+        if type(isolated_forward) is not bool or (setup_only and isolated_forward):
+            raise ValueError("exclusive isolated forward authority")
+        self.isolated_forward=isolated_forward
+        self.cpu_record_phase=((setup_only or isolated_forward) and initial_banks is not None
             and getattr(initial_banks,"_phase_imported",False) is True
             and model.head.weight.device.type=="cpu")
+        if isolated_forward and not self.cpu_record_phase:raise ValueError("isolated forward requires imported CPU bank seal")
         if self.cpu_record_phase:
             if torch.cuda.is_initialized():raise ValueError("record worker must not initialize HIP")
             if p["allocation_bytes"]>p["combined_budget_bytes"]:raise ValueError("Vulkan cap")
@@ -96,7 +100,7 @@ class ResidentAR:
         self.initial_banks=initial_banks
         if setup_only and initial_banks is None:raise ValueError("sealed pre-Vulkan initial bank snapshot required")
         if initial_banks is not None:
-            if not setup_only or initial_banks._model is not model or initial_banks._signatures is None:
+            if not (setup_only or isolated_forward) or initial_banks._model is not model or initial_banks._signatures is None:
                 raise ValueError("snapshot authorized only for sealed record-only experiment")
         with span("vulkan.setup.core_import"):
             self.core=core_module(p["core_root"],p["core_head"])
@@ -104,9 +108,9 @@ class ResidentAR:
         opts={} if self.queue_diagnostic is None else dict(queue_policy=self.queue_diagnostic["policy"],
             fence_timeout_ns=self.queue_diagnostic["fence_timeout_ns"])
         if self.queue_diagnostic is not None and B!=64:raise ValueError("original B64 diagnostic")
-        if setup_only:
-            if self.queue_diagnostic is None:raise ValueError("explicit diagnostic setup-only policy")
-            opts["setup_only"]=True
+        if setup_only or isolated_forward:
+            if self.queue_diagnostic is None:raise ValueError("explicit isolated diagnostic policy")
+            opts["setup_only"]=setup_only
         with span("vulkan.setup.stream_create",queue_policy=opts.get("queue_policy","auto")):
             self.s=self.core.ResidentStream(device_index=p["device_index"],max_allocation_bytes=p["allocation_bytes"],
                 vendor_id=0x1002,shader_dir=ROOT/"spv"/"comp",**opts)
@@ -342,7 +346,7 @@ class ResidentAR:
         self.credit_program=self.s.record((credit,),downloads=("head_credit",))
         self.resident_credit_program=self.s.record((credit,))
         self.init_program=self.s.record((),uploads=tuple(self.dummies))
-        if getattr(self,"setup_only",False):
+        if getattr(self,"setup_only",False) or getattr(self,"isolated_forward",False):
             self.initial_banks.complete()
             # Exercise the exact initial bind input materialization without
             # calling Program.run or repacking any source tensor.
@@ -368,7 +372,10 @@ class ResidentAR:
         if getattr(self,"setup_only",False):
             mark("vulkan.setup.no_submit_boundary","observed",programs=len(self.s.programs),allocated_bytes=self.s.allocated)
             return
-        self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies});self.submissions+=1
+        _,init_receipt=self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies});self.submissions+=1
+        if getattr(self,"isolated_forward",False):
+            self.isolated_init_receipt=init_receipt
+            return
         self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
         self.initial_loader=self.s.record((),uploads=tuple(self.banks))
         if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":
@@ -379,15 +386,25 @@ class ResidentAR:
         if getattr(self,"setup_only",False):raise RuntimeError("setup-only forbids binding or learning")
         earliest=len(self.segments)
         signatures={n:tuple(fingerprint(t) for t in ts) for n,(ts,_) in self.banks.items()}
+        isolated=getattr(self,"isolated_forward",False)
+        if isolated and (torch.cuda.is_initialized() or self.model.head.weight.device.type!="cpu"):
+            raise ValueError("isolated forward cannot initialize HIP")
         if not self.weight_hashes:
-            with span("interop.hip.initial_bank_readback"):
-                values={n:pack() for n,(_,pack) in self.banks.items()}
+            if isolated:
+                values=self.initial_banks.initial_values(self.banks,self.bank_layouts)
+            else:
+                with span("interop.hip.initial_bank_readback"):
+                    values={n:pack() for n,(_,pack) in self.banks.items()}
             _,q=self.initial_loader.run(values)
+            if isolated:self.isolated_bind_receipt=q
             self.submissions+=1;self.revision_uploads+=len(values);self.revision_bytes+=q["upload_bytes"]
             self.weight_hashes={n:hashlib.sha256(a.tobytes()).hexdigest() for n,a in values.items()}
             if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":self.bank_bytes={n:a.copy() for n,a in values.items()}
             self.signatures=signatures
             return 0
+        if isolated:
+            if signatures!=self.signatures:raise ValueError("isolated immutable source revision changed")
+            return earliest
         dirty_storage={t.untyped_storage().data_ptr() for n,(ts,_) in self.banks.items()
             if self.signatures.get(n)!=signatures[n] for t in ts}
         for n,(ts,pack) in self.banks.items():
@@ -411,6 +428,8 @@ class ResidentAR:
         self.last_route_fault=None
         tic=time.perf_counter()
         x,y,attn,mask,prefix=problem
+        if getattr(self,"isolated_forward",False) and (x.device.type!="cpu" or y.device.type!="cpu" or route_parameter is not None):
+            raise ValueError("isolated forward requires host token carrier and no proposal")
         if any(v is not None for v in (attn,mask,prefix)) or x.shape!=(self.B,self.T) or y.shape!=x.shape:
             raise ValueError("registered ordinary causal source rows")
         if self.model.training:raise ValueError("eval source only")
@@ -518,9 +537,12 @@ class ResidentAR:
         q=dict(q,residual_receipt=res)
         g=a["head_credit"]
         if not np.isfinite(g).all():raise ValueError("finite native head credit")
-        with span("interop.hip.credit_upload"):
-            out=torch.from_numpy(g.T.copy()).to(problem[0].device)
-            torch.cuda.synchronize(out.device)
+        if getattr(self,"isolated_forward",False):
+            out=torch.from_numpy(g.T.copy())
+        else:
+            with span("interop.hip.credit_upload"):
+                out=torch.from_numpy(g.T.copy()).to(problem[0].device)
+                torch.cuda.synchronize(out.device)
         self.wall_seconds+=time.perf_counter()-tic;self.check_budget()
         return out,q
 
@@ -531,6 +553,7 @@ class ResidentAR:
         Tied aliases are updated together. Original source guard still
         decides whether to commit; rollback invalidates the candidate.
         """
+        if getattr(self,"isolated_forward",False):raise ValueError("isolated baseline forbids head proposals")
         if self.kind!="resident_ar_consumer_cut_v2" or not self.valid:
             raise ValueError("admitted resident consumer-cut baseline")
         x,y,*_=problem
@@ -593,6 +616,7 @@ class ResidentAR:
         only this coordinate changed; all other revision identities are
         checked here. Unknown/derived layouts use the original full bind.
         """
+        if getattr(self,"isolated_forward",False):raise ValueError("isolated baseline forbids coordinate proposals")
         if self.kind!="resident_ar_consumer_cut_v2" or not self.valid or self.pending_cut is not None:
             return False
         if not p.is_contiguous() or not 0<=index<p.numel():return False
