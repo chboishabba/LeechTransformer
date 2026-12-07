@@ -123,7 +123,8 @@ class PersistentFactory:
             ready=conn.recv()
             require(ready["session"]==ident and ready["pid"]==self.child.pid and ready["pgid"]==self.group["pgid"]
                     and ready["seal"]==seal and ready["hip_initialized"] is False,"actual isolated native owner ready")
-            self.proxy=RemoteResident(model,conn,ident,seal,self.start+1,preflight=self.case is not None)
+            self.proxy=RemoteResident(model,conn,ident,seal,self.start+1,preflight=self.case is not None,
+                source_snapshot=self.snapshot)
         except BaseException:
             conn.close();raise
         self.session=ident

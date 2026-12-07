@@ -4,6 +4,7 @@ CPU numerical substitute. Literal packing is a bit permutation only.
 from dataclasses import dataclass
 from types import MappingProxyType
 import hashlib
+import json
 import numpy as np
 import torch
 from torch import nn
@@ -131,7 +132,33 @@ class InitialBanks:
             model_sha256=self.manifest["model_sha256"],bank_hashes={n:digest(raw) for n,raw in self._raw.items()},
             bank_bytes={n:len(raw) for n,raw in self._raw.items()},
             native_basis_original=True,upload_exact=True,hip_synchronized_before_vulkan=True)
+        # Capture every named source tensor, including those outside the
+        # packed ABI. The private receipt bytes bind the original seal.
+        self._native_seal_bytes=json.dumps(self.receipt,sort_keys=True,separators=(",",":"))
+        self._native_source_versions={n:signature(t) for n,t in
+            list(m.named_parameters(remove_duplicate=False))+list(m.named_buffers(remove_duplicate=False))}
         return self.receipt
+
+    def verify_live_join(self,m,seal):
+        """No second device readback after the synchronized source seal.
+
+        Only for the same exclusive HIP owner, with no intervening
+        mutation outside the admitted versioned copy_/add_ protocol.
+        The independent native structural mirror still verifies the
+        actual initial model and bank hashes.
+        """
+        require(m is self._model and m.head.weight.device.type=="cuda"
+                and self._signatures is not None and getattr(self,"_native_seal_bytes",None) is not None
+                and json.dumps(seal,sort_keys=True,separators=(",",":"))==self._native_seal_bytes
+                and json.dumps(self.receipt,sort_keys=True,separators=(",",":"))==self._native_seal_bytes,
+                "actual synchronized HIP source seal")
+        _,topology=names_and_aliases(m,"cuda")
+        require(topology==self.manifest["topology"],"unchanged source alias topology at join")
+        current={n:signature(t) for n,t in
+            list(m.named_parameters(remove_duplicate=False))+list(m.named_buffers(remove_duplicate=False))}
+        require(current==self._native_source_versions,"unchanged complete HIP source revisions at join")
+        return seal["model_sha256"]
+
     def export_native_basis(self):
         require(self._signatures is not None and "basis" in self._raw,
                 "native seal required")

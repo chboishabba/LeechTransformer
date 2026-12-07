@@ -114,3 +114,12 @@ class InitialBankTests(unittest.TestCase):
         with self.assertRaises(ValueError):changed_bank_closure(banks,{},{"mixed":()})
         before=state();before["mixed"]=()
         with self.assertRaises(ValueError):changed_bank_closure(banks,before,state())
+
+    def test_live_join_refuses_cpu_and_missing_native_seal(self):
+        m=fixture().eval();snap=InitialBanks(m,model_digest(m))
+        with self.assertRaises(ValueError):snap.verify_live_join(m,{"model_sha256":model_digest(m)})
+        # A CPU fixture cannot manufacture HIP authority, even when
+        # private metadata is filled. Physical positive remains a gate.
+        snap._signatures={}
+        snap._native_seal_bytes="{}"
+        with self.assertRaises(ValueError):snap.verify_live_join(m,{})

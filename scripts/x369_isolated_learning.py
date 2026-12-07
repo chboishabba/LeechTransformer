@@ -240,8 +240,14 @@ class RemoteResident:
     """HIP-authoritative adapter for the EXISTING consumer_cut_step API."""
     isolated_revision_protocol=True
 
-    def __init__(self,model,connection,session,seal,first_step,*,response_timeout=90,preflight=False):
-        require(model.head.weight.device.type=="cuda" and model_digest(model)==seal["model_sha256"],
+    def __init__(self,model,connection,session,seal,first_step,*,response_timeout=90,preflight=False,source_snapshot=None):
+        if source_snapshot is None:
+            source_sha=model_digest(model)
+        else:
+            from models.x369_bank_snapshot import InitialBanks
+            require(type(source_snapshot) is InitialBanks,"actual initial snapshot authority")
+            source_sha=source_snapshot.verify_live_join(model,seal)
+        require(model.head.weight.device.type=="cuda" and source_sha==seal["model_sha256"],
                 "exact actual HIP model authority")
         require(0<response_timeout<=90,"bounded owner response")
         require(type(preflight) is bool,"explicit disposable preflight")
