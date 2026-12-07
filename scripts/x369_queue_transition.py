@@ -9,21 +9,18 @@ from pathlib import Path
 ORIGINAL="ca603439528ed5137b2506f9df64f6e3e27b5080"
 OLD_CORE="6a47eb1bcc435c32c80fe679d87c6b0b33d3def5"
 CORE="bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda"
-BASE="0f407e70e69127b7dad9e3c6dd7592138f4d79fc"
+BASE="7dd9cbf2cb10aae0616c263b495fde034f8b01cb"
 CHECKPOINT="88e74c7ffd4cce3e9f1c40ac678fc123fc574cd90969b848137b9d09abbf1e52"
 MODEL="78ddd16b889b94ec09c42fa8a96df625d586d4b286efd90fd4dc28abc3281f73"
 RADV="0580ed99c59877b82218f842bbbc3625ee5e3b1230d0290176b016cc51bb445b"
 FAILED_BOOT="c2a7e2a9-a250-4fd3-9c99-ff2d0db725b9"
-TIMEOUT_BOOT_PREFIX="2708a364"
 
-def failed_boot(boot,*,allow_timeout_setup_requal=False):
-    if boot==FAILED_BOOT:return True
-    if boot.startswith(TIMEOUT_BOOT_PREFIX):return not allow_timeout_setup_requal
-    return False
+def failed_boot(boot):
+    return boot==FAILED_BOOT or boot.startswith("2708a364")
 GFX="739e3d78a906cb2c0eddc05d56522e31cb3d0a29"
 OBSERVER="0d320de39ff19073bfd14c0de2fe3bf878b74c3d"
 SEAL="docs/receipts/x369_step8_queue_transition_source.json"
-CHANGED={"models/x369_spv_model.py","scripts/x369_device_lease.py","scripts/x369_gate_f_run.py","scripts/x369_geometric_p0.py"}
+CHANGED={"models/x369_spv_model.py","scripts/x369_gate_f_run.py","scripts/x369_geometric_p0.py"}
 ADDED={"scripts/x369_dispatch_plan.py","scripts/x369_parallel2_contract.py",
        "scripts/x369_queue_transition.py","scripts/run_x369_step8_queue_transition.py"}
 POLICY=dict(policy="graphics_compute_required",fence_timeout_ns=1_000_000_000)
@@ -170,18 +167,13 @@ def validate_child(s,spec,args,lease):
             and sha(spec)==plan["specs"][variant] and s["source_head"]==plan["source_head"]
             and (root/"run-start.json").is_file() and not (root/"result.json").exists(),
             "one-shot diagnostic plan and output")
-    run_start=read(root/"run-start.json")
-    allow_timeout_requal=(run_start.get("setup_only") is True
-        and run_start.get("same_boot_timeout_requal_accepted") is True
-        and os.environ.get("X369_ALLOW_SAME_BOOT_TIMEOUT_REQUAL")=="1")
-    require(lease is not None and not failed_boot(lease.boot_id,allow_timeout_setup_requal=allow_timeout_requal)
-            and lease.device=="0000:01:00.0"
+    require(lease is not None and not failed_boot(lease.boot_id) and lease.device=="0000:01:00.0"
             and os.environ.get("X369_RADV_SHA256")==RADV and os.environ.get("X369_STAGE_TRACE")=="1"
             and os.environ.get("X369_TRANSITION_PLAN_SHA")==sha(root/"plan.json")
             and not os.environ.get("RADV_QUEUE_DISABLE"),"explicit diagnostic environment")
     require(args.objective=="ar" and args.method=="adaptive_unified" and args.resident_chunks==1,
             "single supervised diagnostic child")
-    require(run_start.get("setup_only") is True
+    require(read(root/"run-start.json").get("setup_only") is True
             and variant=="uninterrupted" and args.action=="preflight" and args.preflight_case=="spv_setup"
             and os.environ.get("DASHI_VULKAN_SETUP_TRACE")=="1",
             "this sealed revision admits only one record-only setup child")

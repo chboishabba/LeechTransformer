@@ -44,6 +44,18 @@ class Lease:
         if any(self.root.glob("supervisor-fault-*.json")):
             raise ValueError("LILA device blocked: unresolved supervisor fault; independent recovery required")
         old=self.read()
+        if old is not None and (old.get("setup_only_requalified") is True
+                or old.get("same_boot_timeout_requal_receipt") is not None):
+            raise ValueError("withdrawn setup-only timeout authority cannot authorize a general lease")
+        # The historical arm path dropped scope fields. Preserve the boot
+        # refusal even if a subsequent row lost those fields.
+        for path in self.root.glob("same-boot-timeout-requal-*/receipt.json"):
+            q=json.loads(path.read_bytes())
+            if (q.get("schema")!="x369.same-boot-presubmission-timeout-requal.v1"
+                    or q.get("device")!=self.device or not q.get("boot_id")):
+                raise ValueError("unrecognized archived timeout authority")
+            if q["boot_id"]==self.boot_id:
+                raise ValueError("historical timeout requalification blocks this OS lifetime")
         if old is not None and (old.get("status")!="complete" or old.get("device")!=self.device
                 or old.get("boot_id")!=self.boot_id or old.get("physical_retirement_certified") is not False):
             raise ValueError(f"LILA device blocked: {self.state}; independent recovery admission required")
@@ -213,88 +225,9 @@ class Lease:
         self.persist()
         return self.row
 
-    def requalify_presubmission_timeout(self,*,accept_sigkill_teardown_risk=False,
-            proc_root=Path("/proc"),kfd_proc_root=Path("/sys/class/kfd/kfd/proc"),
-            pci_root=Path("/sys/bus/pci/devices")):
-        """Scoped same-boot operational requalification for a zero-submission
-        setup-only diagnostic after a pre-submission supervisor deadline SIGKILL
-        with zero observed kernel GPU faults.
-
-        Preserves original blocked state bytes and archives (never deletes) the
-        supervisor-fault sidecar; never certifies physical retirement.
-        """
-        if accept_sigkill_teardown_risk is not True:
-            raise ValueError("explicit sigkill-teardown risk acknowledgement required")
-        old=self.read()
-        if (old is None or old.get("status")!="blocked"
-                or old.get("device")!=self.device or old.get("boot_id")!=self.boot_id
-                or old.get("physical_retirement_certified") is not False):
-            raise ValueError("same-boot blocked timeout state required for requalification")
-        self._verify_boot_receipt(old)
-        if (old.get("exit_returncode")!=-9 or not old.get("exit_observed_ns")
-                or old.get("stage") not in ("hip.model_upload.end","resident.setup.begin")):
-            raise ValueError("prior exit is not a pre-submission deadline SIGKILL")
-        pid=old.get("pid")
-        if type(pid) is not int or pid<=0 or (Path(proc_root)/str(pid)).exists():
-            raise ValueError("prior child process is not confirmed reaped")
-        sidecars=sorted(self.root.glob("supervisor-fault-*.json"))
-        if len(sidecars)!=1:
-            raise ValueError("exactly one supervisor-fault sidecar required for timeout requalification")
-        sidecar_path=sidecars[0]
-        sidecar=json.loads(sidecar_path.read_text())
-        if (sidecar.get("schema")!="x369.supervisor-fault.v1"
-                or sidecar.get("device")!=self.device or sidecar.get("boot_id")!=self.boot_id
-                or sidecar.get("pid")!=pid or sidecar.get("reason")!="termination_required"
-                or sidecar.get("deadline_exceeded") is not True
-                or sidecar.get("physical_retirement_certified") is not False):
-            raise ValueError("supervisor-fault sidecar does not match pre-submission deadline timeout")
-        ko=old.get("kernel_observation") or {}
-        if (ko.get("complete") is not True or ko.get("fault_lines")
-                or not ko.get("observer_session_id") or not ko.get("end_cursor")
-                or (ko.get("coredump_info") or {}).get("returncode",1)==0):
-            raise ValueError("prior kernel or coredump observation does not support clean timeout")
-        kfd_root=Path(kfd_proc_root)
-        if kfd_root.exists() and any(kfd_root.iterdir()):
-            raise ValueError("active KFD process ownership remains; refuse requalification")
-        dev_dir=Path(pci_root)/self.device
-        if (dev_dir/"devcoredump").exists() or any((dev_dir/"drm").glob("card*/device/devcoredump")):
-            raise ValueError("AMDGPU devcoredump present; refuse requalification")
-        full_boot=kernel_full_boot(self.device,self.boot_id)
-        gap=kernel_since(ko["end_cursor"])
-        if gap.get("complete") is not True or gap.get("fault_lines"):
-            raise ValueError("intervening kernel fault prevents requalification")
-        prior_sha=sha(self.state)
-        sidecar_sha=sha(sidecar_path)
-        archive_dir=self.root/("same-boot-timeout-requal-"+uuid.uuid4().hex)
-        archive_dir.mkdir(mode=0o700,exist_ok=False)
-        receipt_path=archive_dir/"receipt.json"
-        receipt=dict(schema="x369.same-boot-presubmission-timeout-requal.v1",device=self.device,
-            boot_id=self.boot_id,prior_attempt_id=old.get("attempt_id"),prior_pid=pid,
-            prior_stage=old.get("stage"),prior_state_sha256=prior_sha,
-            prior_sidecar_name=sidecar_path.name,prior_sidecar_sha256=sidecar_sha,
-            prior_exit_returncode=old.get("exit_returncode"),
-            pid_reaped=True,kfd_active_procs=0,devcoredump_present=False,
-            full_boot_kernel_rows=full_boot["rows"],full_boot_kernel_faults=0,
-            sigkill_teardown_unverified=True,operator_sigkill_teardown_risk_accepted=True,
-            setup_only_requalified=True,physical_retirement_certified=False,
-            real_recovery_admitted=False,gpu_commands=0,realtime_ns=time.time_ns(),
-            scope="same-boot operational requalification for zero-submission setup-only diagnostic after pre-submission deadline timeout with zero observed GPU faults; not physical retirement")
-        write_atomic(receipt_path,receipt)
-        os.replace(sidecar_path,archive_dir/"original-supervisor-fault.json")
-        fd=os.open(archive_dir,os.O_DIRECTORY)
-        try:os.fsync(fd)
-        finally:os.close(fd)
-        self.row=dict(schema="x369.device-lease.v1",status="complete",device=self.device,
-            boot_id=self.boot_id,pid=None,attempt_id=uuid.uuid4().hex,reset_generation=None,
-            stage="same_boot_presubmission_timeout_requalified",
-            physical_retirement_certified=False,requires_passive_observer=True,
-            real_recovery_admitted=False,sigkill_teardown_unverified=True,
-            setup_only_requalified=True,
-            cold_boot_receipt=old["cold_boot_receipt"],
-            same_boot_timeout_requal_receipt=dict(path=str(receipt_path),sha256=sha(receipt_path)),
-            kernel_observation=gap,realtime_ns=time.time_ns())
-        self.persist()
-        return self.row
+    def requalify_presubmission_timeout(self,**kwargs):
+        """Withdrawn: a scoped receipt must never publish general completion."""
+        raise ValueError("same-boot timeout requalification withdrawn; independent distinct-boot admission required")
 
     def admit_cold_boot(self,gfx_root,evidence,incident_boot_id,*,new_boot=False):
         """New OS lifetime only; never clear same-boot recovery or invent proof.

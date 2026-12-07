@@ -91,19 +91,13 @@ def run(a):
     src=source_identity(ROOT,plan["source_head"]);gfx=a.gfx803_root.resolve(strict=True)
     local=a.local_output.resolve(strict=True)
     require(local.is_dir() and not local.is_relative_to(root),"separate local observer directory")
-    # No changes to host admission or lease semantics unless explicitly scoped to setup-only timeout requalification.
-    allow_timeout_requal=bool(a.setup_only and a.accept_same_boot_timeout_requal)
+    # No changes to host admission or lease semantics.
     l=lease.local_lease()
-    require(l.device=="0000:01:00.0" and not failed_boot(l.boot_id,allow_timeout_setup_requal=allow_timeout_requal),
-            "distinct admitted operational boot")
+    require(l.device=="0000:01:00.0" and not failed_boot(l.boot_id),"distinct admitted operational boot")
     with l.lock():
         state=l.read()
         require(state is not None and state["status"]=="complete" and state.get("cold_boot_receipt")
                 and state["boot_id"]==l.boot_id,"existing independent new-boot admission")
-        if failed_boot(l.boot_id):
-            require(allow_timeout_requal and state.get("setup_only_requalified") is True
-                    and bool(state.get("same_boot_timeout_requal_receipt")),
-                    "same-boot setup-only timeout requalification receipt required")
     with run_lock(root):
         require(not (root/"run-start.json").exists() and not (root/"result.json").exists()
                 and not any((root/k).exists() for k in ("uninterrupted","split")),
@@ -119,11 +113,8 @@ def run(a):
         os.environ.update(X369_STAGE_TRACE="1",X369_RADV_SHA256=RADV,
             X369_DISPATCH_PLAN_DIR=str(session),X369_TRANSITION_PLAN_SHA=sha(root/"plan.json"),
             DASHI_VULKAN_SETUP_TRACE="1")
-        if allow_timeout_requal:os.environ["X369_ALLOW_SAME_BOOT_TIMEOUT_REQUAL"]="1"
-        else:os.environ.pop("X369_ALLOW_SAME_BOOT_TIMEOUT_REQUAL",None)
         publish(root/"run-start.json",dict(plan_sha256=sha(root/"plan.json"),boot_id=l.boot_id,
-            local_capture=str(session),setup_only=True,same_boot_timeout_requal_accepted=allow_timeout_requal,
-            physical_recovery_certified=False,release_admitted=False))
+            local_capture=str(session),setup_only=True,physical_recovery_certified=False,release_admitted=False))
         obs=SimpleNamespace(output=session,gfx803_observer_root=gfx,gfx803_observer_head=OBSERVER,gfx803_observer_seconds=900)
         with (session/"watcher.log").open("xb") as log:
             w=subprocess.Popen([sys.executable,str(watcher),"--bdf",l.device,"--output",str(session),
@@ -166,8 +157,7 @@ def run(a):
                         plans=list(session.glob("plan-*.json"))
                         require(len(plans)==1 and sha(plans[0])==r["plan_sha256"],"actual durable plan")
                         result=dict(schema="x369.step8-queue-setup-result.v1",passed=True,
-                            setup_only=True,same_boot_timeout_requal_accepted=allow_timeout_requal,
-                            source_head=src["head"],core_head=CORE,
+                            setup_only=True,source_head=src["head"],core_head=CORE,
                             plan_sha256=sha(root/"plan.json"),setup_receipt_sha256=sha(rp),
                             vulkan_submissions=0,vulkan_dispatches=0,gpu_children_started=1,
                             local_capture=str(session),observer_session=obs._gfx803_observer.id,
@@ -190,7 +180,6 @@ def main():
     q=sub.add_parser("run")
     for k in ("output","gfx803-root","local-output"):q.add_argument("--"+k,type=Path,required=True)
     q.add_argument("--accept-residual-gpu-risk",action="store_true")
-    q.add_argument("--accept-same-boot-timeout-requal",action="store_true")
     q.add_argument("--setup-only",action="store_true",required=True,help="one bounded child, no Vulkan submissions or learning")
     a=p.parse_args();(prepare if a.action=="prepare" else run)(a)
 
