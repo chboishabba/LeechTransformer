@@ -24,6 +24,25 @@ class IsolatedForward(unittest.TestCase):
         g=torch.from_numpy(ref["head_credit"])
         check=lambda:compare_reference(ref,native,g,[("h","o",2)])
         self.assertTrue(check()["passed"])
+        # Explicit v1 observation consumer: same experts and signs, raw
+        # slot order differs. Registered/native order remains exact.
+        from models.x369_signed_port_observation import SCHEMA,verify
+        obs[...,:2]=ids[...,::-1]
+        obs[...,2:4]=signs[...,::-1].copy().view(np.uint32)
+        obs[...,4:6]=f([[[.7,.3]]]).view(np.uint32)
+        native["routes"]=[(ids[...,::-1].copy(),signs[...,::-1].copy())]
+        ref["fixed_ids_0"],ref["fixed_signs_0"]=native["routes"][0]
+        self.assertFalse(check()["passed"])
+        def transported():return compare_reference(ref,native,g,[("h","o",2)],observation_contract=SCHEMA)
+        q=transported()
+        self.assertTrue(q["passed"]);self.assertFalse(q["raw_ordered_gate_passed"])
+        self.assertTrue(verify(q["literal_signed_port_observation"],allow_transport=True,batch=1))
+        ref["fixed_ids_0"]=ids
+        self.assertFalse(transported()["passed"])
+        ref["fixed_ids_0"],ref["fixed_signs_0"]=ids,signs
+        obs[...,:2]=ids;obs[...,2:4]=signs.view(np.uint32)
+        obs[...,4:6]=f([[[.3,.7]]]).view(np.uint32)
+        native["routes"]=[(ids.copy(),signs.copy())]
         obs[...,2:4]=(-signs).view(np.uint32)
         native["routes"]=[(ids.copy(),-signs)]
         self.assertFalse(check()["passed"]);self.assertFalse(check()["signs_exact"])

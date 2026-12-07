@@ -68,9 +68,12 @@ def load_reference(path,receipt):
     require(len(values)==receipt["arrays"],"source witness array count")
     return values
 
-def compare_reference(ref,native,credit,observations):
+def compare_reference(ref,native,credit,observations,*,observation_contract=None):
     from scripts.x369_spv_learning import matches,mismatch_details
-    o=native["readout"];errors={};failures=[]
+    from models.x369_signed_port_observation import SCHEMA,layer,receipt
+    require(observation_contract is None or observation_contract==SCHEMA,"explicit observation contract")
+    transport=observation_contract==SCHEMA
+    o=native["readout"];errors={};failures=[];witnesses=[];port_error=None
     def compare(name,a,b):
         a=np.asarray(a);b=np.asarray(b)
         require(a.size==b.size,"source witness extent "+name)
@@ -90,11 +93,26 @@ def compare_reference(ref,native,credit,observations):
         if not np.array_equal(a,ref[f"ids_{j}"]):route_ids=False
         if not np.array_equal(b,ref[f"signs_{j}"]):signs=False
         compare(f"history_{j}",ref[f"history_{j}"],o[hn])
-        compare(f"mixture_{j}",ref[f"mixture_{j}"],v[...,2*k:3*k].copy().view(np.float32))
+        weights=v[...,2*k:3*k].copy().view(np.float32)
+        if transport:
+            try:
+                aligned,witness=layer(ref[f"ids_{j}"],ref[f"signs_{j}"],ref[f"mixture_{j}"],
+                    a,b,weights,allow_transport=True)
+                witnesses.append(witness)
+                compare(f"mixture_{j}",ref[f"mixture_{j}"],aligned)
+            except ValueError as exc:
+                port_error=str(exc);failures.append(f"signed_ports_{j}")
+        else:compare(f"mixture_{j}",ref[f"mixture_{j}"],weights)
         fixed.append((ref[f"fixed_ids_{j}"],ref[f"fixed_signs_{j}"]))
     src=(float(ref["fixed_objective"]),float(ref["fixed_ce"]),int(ref["fixed_targets"]))
     fixed_ok=matches(src,fixed,native)
-    return dict(passed=not failures and route_ids and signs and fixed_ok,
+    port=None
+    if transport and port_error is None and fixed_ok:
+        try:port=receipt(witnesses,fixed,allow_transport=True)
+        except ValueError as exc:port_error=str(exc)
+    return dict(passed=not failures and fixed_ok and (port is not None if transport else route_ids and signs),
+                raw_ordered_gate_passed=route_ids and signs,observation_contract=observation_contract,
+                literal_signed_port_observation=port,port_refusal=port_error,
                 route_ids_exact=route_ids,signs_exact=signs,registered_source_guard_verified=fixed_ok,
                 max_abs=errors,failed_numeric_fields=failures,atol=ATOL,rtol=RTOL,
                 mismatch=None if fixed_ok else mismatch_details(src,fixed,native))

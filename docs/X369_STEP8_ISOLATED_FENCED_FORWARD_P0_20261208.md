@@ -24,3 +24,24 @@ python -m scripts.run_x369_step8_queue_transition run \
   --fenced-forward-only --accept-residual-gpu-risk
 ```
 Prior serial isolation evidence (result, all phase and exit/lease copies, trace, dispatch plan, observer receipts) should be committed separately to evidence PR #6, without basis bytes or tensor payloads; if evidence copies are redacted, retain original hash-bound artifacts locally and label redactions. Do not mutate prior live files. This branch does not clear or requalify a lease; if blocked, stop. Do not start learning.
+
+## 8 December — authorized cross-executor observation consumer
+
+Learning PR5 b70fb093 contains the versioned exact signed-port observation
+predicate. Reuse the identical helper here. compare_reference retains
+the original raw gate by default; its explicit v1 argument is the
+receiver for a future factored_bmm top2 persistent owner controller.
+The old serial diagnostic entrypoint does NOT pass it and has not been
+requalified; the PID47013 score cross supersedes its predecessor lease.
+The versioned receiver preserves raw order failure, aligned mixture
+comparison, actual dense histories, continuous outputs and exact
+registered matches. Raw literal/native/registered route payloads and
+inverse maps are hash-bound and parent-replayable. Keep these payloads
+local; do not push model/source reference arrays or turn this into
+another diagnostic run. Source-bound caller must authorize only the
+registered factored_bmm configuration; no change to original retained
+cell or learning guard. New CPU comparison tests written. On PR5 the
+exact helper's first version passed local synthetic controls (48,384
+sites); registered-array retention revision 18b3efed passed full-shape
+JSON roundtrip and rehashed changed registered ID refusal locally.
+No actual full captured witness replay or native build/learning run.
