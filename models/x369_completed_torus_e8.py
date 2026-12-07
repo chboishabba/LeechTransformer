@@ -239,3 +239,11 @@ def certified_transported_score(features, weight, *, tolerance, native_executabl
     from models.x369_native_spectral_consumer import native_pair_scores
     return native_pair_scores(features, weight, tolerance=tolerance,
                               executable=native_executable)
+
+
+def persistent_transported_score_source(features, weight):
+    """Explicit frozen chart source for the native selective session.
+    Does not change the original transported score or learning router.
+    """
+    from models.x369_persistent_spectral_session import FrozenChartSource
+    return FrozenChartSource(features,weight)
