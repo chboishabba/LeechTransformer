@@ -133,3 +133,17 @@ source seal (old seal must continue refusing), actual predecessor
 receipt ingestion/validation, full native revision/replay preflight
 and bounded parity. Do not hand an old diagnostic or an unqualified
 learning command to the operator.
+
+## Persistent original preflight receiver
+
+Reuse the actual original admit/admit_local bodies via RemoteResident.
+Only this explicit disposable preflight enables the versioned literal
+signed-port comparison; registered matches and retained cell remain
+raw exact. NativeOwner supports the original head-credit shader,
+independent full repack of the actual changed coordinate bank, metadata
+and retained local cuts. Multiple different parameter families are
+allowed only in the disposable preflight after exact original model
+restoration. The final receiver forces a complete replay, requires
+byte-identical baseline outputs and restored bank hashes and registered
+source guard, then allows explicit shutdown. Missing shutdown or channel
+EOF is a refusal. No new GPU runs; integrated launch wiring next.

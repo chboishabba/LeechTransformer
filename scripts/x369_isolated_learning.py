@@ -59,7 +59,7 @@ class NativeOwner:
     Only actual source proposals or native shader candidates modify banks.
     Failure poisons the conversation; no retry/compensating GPU operation.
     """
-    def __init__(self,backend,session,first_step):
+    def __init__(self,backend,session,first_step,*,preflight=False):
         require(isinstance(session,str) and len(session)==64 and all(c in "0123456789abcdef" for c in session)
                 and type(first_step) is int and first_step>=1,"source-bound owner identity")
         require(backend.isolated_forward and not backend.setup_only
@@ -67,6 +67,8 @@ class NativeOwner:
                 and not torch.cuda.is_initialized() and not getattr(backend,"_isolated_revision_owner",False)
                 and getattr(backend,"_peer_hip_reserved",0)>0,
                 "fresh isolated consumer-cut owner")
+        require(type(preflight) is bool,"explicit preflight authority")
+        self.preflight=preflight;self.shutdown=False
         self.b=backend;self.session=session;self.first_step=first_step;self.seq=0
         self.step=first_step-1;self.active=False;self.poisoned=False;self.hello=False
         self.owners,self.mutable,self.topology=named(backend.model,"cpu")
@@ -77,7 +79,9 @@ class NativeOwner:
 
     def parameter(self,name):
         require(self.active and self.baseline is not None and name in self.mutable,"active actual parameter owner")
-        require(self.parameter_name in (None,name),"one original parameter per transaction")
+        require(self.parameter_name in (None,name) or
+                (self.preflight and model_digest(self.b.model)==self.seal["model_sha256"]),
+                "one original parameter per transaction or restored disposable preflight")
         p=self.mutable[name]
         banks=[n for n,(ts,_) in self.b.banks.items() if any(t is p for t in ts)]
         require(banks and all(n in self.b.bank_layouts and any(t is p for t,_ in self.b.bank_layouts[n]) for n in banks),
@@ -102,6 +106,16 @@ class NativeOwner:
             return {"first_step":self.first_step,"bank_hashes":self.committed.copy()}
         require(self.hello,"source owner hello required")
         if op=="receipt":return b.receipt()
+        if op=="state":
+            require(self.preflight,"disposable preflight metadata only")
+            return dict(kind=b.kind,observations=b.observations,weight_hashes=dict(b.weight_hashes),
+                revision_uploads=b.revision_uploads,revision_bytes=b.revision_bytes,
+                bank_phase=dict(b.bank_phase),last_route_fault=b.last_route_fault)
+        if op=="shutdown":
+            require(not self.active and self.hello,"settled owner shutdown")
+            self.retired()
+            self.shutdown=True
+            return dict(step=self.step,bank_hashes=self.committed.copy())
         if op=="begin":
             require(not self.active and a["step"]==self.step+1,"monotone absolute learning step")
             self.active=True;self.step=a["step"];self.baseline=None;self.candidate=None
@@ -113,7 +127,8 @@ class NativeOwner:
             require(self.tokens is None or self.tokens==key,"immutable learning step token carrier")
             self.tokens=key
             route=None if a["route"] is None else self.mutable[a["route"]]
-            require(route is None or a["route"]==self.parameter_name,"actual retained route owner")
+            require(route is None or (route is b.model.blocks[-1].moe.c3_residual_weight
+                    and (a["route"]==self.parameter_name or self.preflight)),"actual retained route owner")
             q=b.run(pr,full=a["full"],force=a["force"],route_parameter=route)
             self.retired()
             if self.baseline is None:
@@ -122,6 +137,28 @@ class NativeOwner:
                 self.baseline=q
             else:self.candidate=q
             return q
+        if op=="head_credit":
+            require(self.preflight and self.baseline is not None and self.tokens==token_key(a["tokens"]),
+                "disposable baseline native head credit")
+            g,q=b.head_credit(problem_from(a["tokens"]));self.retired()
+            return dict(credit=g.numpy().copy(),receipt=q)
+        if op=="repack":
+            require(self.preflight and self.baseline is not None and self.parameter_name is not None
+                    and a["bank"] in b.bank_layouts
+                    and any(t is self.mutable[self.parameter_name] for t,_ in b.bank_layouts[a["bank"]]),
+                "independent full literal affected bank repack")
+            b.signatures.pop(a["bank"]);b.weight_hashes.pop(a["bank"])
+            return True
+        if op=="finish_preflight":
+            require(self.preflight and self.baseline is not None and self.tokens==token_key(a["tokens"])
+                    and model_digest(b.model)==self.seal["model_sha256"],"restored actual preflight source")
+            out=b.run(problem_from(a["tokens"]),full=True,force=True);self.retired()
+            base=self.baseline["readout"];now=out["readout"]
+            require(set(base)==set(now) and all(base[n].tobytes()==now[n].tobytes() for n in base)
+                    and b.weight_hashes==self.committed and matches(self.source_before,self.routes_before,out),
+                    "complete native forced replay and bank restoration")
+            self.active=False;self.baseline=None;self.candidate=None
+            return dict(restored_bitwise=True,bank_hashes=self.committed.copy())
         if op=="replace":
             p=self.parameter(a["name"]);raw=a["raw"]
             require(type(raw) is bytes and len(raw)==p.numel()*4 and sha(raw)==a["sha256"],"exact source proposal bytes")
@@ -149,7 +186,7 @@ class NativeOwner:
             self.retired();raw=tensor_bytes(p)
             return dict(receipt=q,raw=raw,sha256=sha(raw))
         if op=="finish":
-            require(type(a["accepted"]) is bool and self.baseline is not None,"actual baseline and decision")
+            require(not self.preflight and type(a["accepted"]) is bool and self.baseline is not None,"actual baseline and decision")
             if a["accepted"]:
                 require(self.candidate is not None and self.parameter_name is not None
                         and self.candidate["objective"]<self.baseline["objective"]
@@ -172,10 +209,10 @@ class NativeOwner:
         raise ValueError("unknown isolated learning operation")
 
     def exchange(self,q):
-        require(not self.poisoned,"isolated transaction poisoned")
+        require(not self.poisoned and not self.shutdown,"isolated transaction poisoned or closed")
         try:
             require(q["session"]==self.session and type(q["seq"]) is int and q["seq"]==self.seq+1
-                    and type(q["hip_reserved"]) is int and q["hip_reserved"]>=0,"exact owner sequence and peer reservation")
+                    and type(q["hip_reserved"]) is int and q["hip_reserved"]>0,"exact owner sequence and peer reservation")
             self.seq=q["seq"];self.b._peer_hip_reserved=q["hip_reserved"]
             self.check_native()
             v=self.dispatch(q["op"],q["args"])
@@ -191,22 +228,25 @@ class NativeOwner:
         while True:
             try:q=connection.recv()
             except EOFError:
-                require(not self.active and not self.poisoned,"incomplete isolated learning transaction")
-                return
+                raise ValueError("isolated channel lost before explicit shutdown")
             try:r=self.exchange(q)
             except BaseException as exc:
                 connection.send(dict(session=self.session,seq=self.seq,ok=False,error=repr(exc)))
                 raise
             connection.send(r)
+            if self.shutdown:return
 
 class RemoteResident:
     """HIP-authoritative adapter for the EXISTING consumer_cut_step API."""
     isolated_revision_protocol=True
 
-    def __init__(self,model,connection,session,seal,first_step,*,response_timeout=90):
+    def __init__(self,model,connection,session,seal,first_step,*,response_timeout=90,preflight=False):
         require(model.head.weight.device.type=="cuda" and model_digest(model)==seal["model_sha256"],
                 "exact actual HIP model authority")
         require(0<response_timeout<=90,"bounded owner response")
+        require(type(preflight) is bool,"explicit disposable preflight")
+        self.literal_transport_preflight=preflight
+        self.kind="resident_ar_consumer_cut_v2"
         self.model=model;self.connection=connection;self.session=session;self.timeout=response_timeout
         self.seq=0;self.poisoned=False;self.step=first_step-1;self.active=False
         self.owners,self.mutable,self.topology=named(model,"cuda")
@@ -249,6 +289,43 @@ class RemoteResident:
         self.known=now
 
     def receipt(self):return self.call("receipt")
+
+    @property
+    def observations(self):return self.call("state")["observations"]
+    @property
+    def weight_hashes(self):return self.call("state")["weight_hashes"]
+    @property
+    def revision_bytes(self):return self.call("state")["revision_bytes"]
+    @property
+    def revision_uploads(self):return self.call("state")["revision_uploads"]
+    @property
+    def bank_phase(self):return self.call("state")["bank_phase"]
+    @property
+    def last_route_fault(self):return self.call("state")["last_route_fault"]
+
+    def head_credit(self,problem):
+        q=self.call("head_credit",tokens=token_carrier(problem))
+        g=torch.from_numpy(q["credit"].copy()).to(problem[0].device)
+        torch.cuda.synchronize(g.device)
+        return g,q["receipt"]
+
+    def repack_for_verification(self,bank):
+        require(self.call("repack",bank=bank) is True,"independent full repack")
+
+    def finish_preflight(self,problem):
+        require(self.literal_transport_preflight and self.active,"active disposable preflight")
+        self.check_topology();self.sync()
+        q=self.call("finish_preflight",tokens=token_carrier(problem))
+        require(q==dict(restored_bitwise=True,bank_hashes=self.bank_hashes),"exact preflight rollback")
+        self.active=False
+        return q
+
+    def shutdown(self):
+        require(not self.active and not self.changed()[1],"settled actual source before native close")
+        q=self.call("shutdown")
+        require(q["step"]==self.step and q["bank_hashes"]==self.bank_hashes,"final native transaction identity")
+        self.connection.close()
+        return q
 
     def begin_step(self,t,source,routes):
         self.check_topology()

@@ -733,17 +733,28 @@ def admit(backend,problem):
     compare("logits",z,o["logits"]);compare("hidden",h,o["hidden"])
     compare("ce",ce,ce.new_tensor(r["ce"]));compare("objective",obj,obj.new_tensor(r["objective"]))
     if n!=r["targets"] or len(rows)!=len(backend.observations):raise ValueError("actual source coverage")
+    port_layers=[]
+    transport=getattr(backend,"literal_transport_preflight",False)
+    if transport:
+        from models.x369_signed_port_observation import layer as port_layer,receipt as port_receipt
+        if not all(mode=="factored_bmm" for mode in modes):raise ValueError("registered factored observation scope")
     for j,(hn,on,k) in enumerate(backend.observations):
         q=o[on];ids=torch.from_numpy(q[...,:k].astype(np.int64)).to(x.device)
         signs=torch.from_numpy(q[...,k:2*k].copy().view(np.float32)).to(x.device)
-        if not torch.equal(ids,rows[j][2]) or not torch.equal(signs,rows[j][3]):
+        weights=q[...,2*k:3*k].copy().view(np.float32)
+        if transport:
+            weights,witness=port_layer(*(v.cpu().numpy() for v in rows[j][2:5]),
+                q[...,:k],q[...,k:2*k].copy().view(np.float32),weights,allow_transport=True)
+            port_layers.append(witness)
+        elif not torch.equal(ids,rows[j][2]) or not torch.equal(signs,rows[j][3]):
             raise ValueError("native ordered route or sign differs at layer "+str(j))
         compare("history_"+str(j),hist[j],o[hn])
-        compare("mixture_"+str(j),rows[j][4],q[...,2*k:3*k].copy().view(np.float32))
+        compare("mixture_"+str(j),rows[j][4],weights)
     native_g,credit=backend.head_credit(problem);compare("head_credit",g,native_g)
     from scripts.x369_spv_learning import source_observe,matches,source_cut
     retained={};fixed_source,fixed_routes=source_observe(m,problem,retained=retained)
     if not matches(fixed_source,fixed_routes,r):raise ValueError("registered factored source guard differs")
+    port_witness=port_receipt(port_layers,fixed_routes,allow_transport=True) if transport else None
     revision=backend.weight_hashes["head_bank"]
     p=m.head.weight;d=int(h.abs().amax((0,1)).argmax());old=p[0,d].clone()
     try:
@@ -783,7 +794,8 @@ def admit(backend,problem):
         inc=backend.run(problem,full=True)
         if backend.kind=="resident_ar_consumer_cut_v2":
             bank=f"l{j}_ln2";digest=backend.weight_hashes[bank]
-            backend.signatures.pop(bank);backend.weight_hashes.pop(bank)
+            if transport:backend.repack_for_verification(bank)
+            else:backend.signatures.pop(bank);backend.weight_hashes.pop(bank)
         complete=backend.run(problem,full=True,force=True)
         if backend.kind=="resident_ar_consumer_cut_v2":
             if backend.weight_hashes[bank]!=digest:raise ValueError("literal patch differs from independent full pack")
@@ -815,8 +827,11 @@ def admit(backend,problem):
         restored=backend.run(problem,full=True)["readout"]
         if any(o[n].tobytes()!=restored[n].tobytes() for n in o):raise ValueError("resident head rollback")
     if model_digest(m)!=before:raise ValueError("admission mutated original source")
-    return dict(passed=True,source_model_sha256=before,max_abs=errors,route_ids_exact=True,
-        signs_exact=True,replay_bitwise=True,native_head_update_verified=native_head_verified,coordinate_patch_verified=coordinate_patch_verified,retained_suffix_bitwise=True,retained_source_guard_bitwise=True,registered_source_guard_verified=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
+    return dict(passed=True,source_model_sha256=before,max_abs=errors,
+        route_ids_exact=all(q["raw_ids_exact"] for q in port_layers) if transport else True,
+        signs_exact=all(q["raw_signs_exact"] for q in port_layers) if transport else True,
+        literal_signed_port_observation=port_witness,registered_ordered_routes_exact=True,
+        registered_ordered_signs_exact=True,replay_bitwise=True,native_head_update_verified=native_head_verified,coordinate_patch_verified=coordinate_patch_verified,retained_suffix_bitwise=True,retained_source_guard_bitwise=True,registered_source_guard_verified=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
         native=backend.receipt(),atol=5e-4,rtol=2e-3)
 
 
