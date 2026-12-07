@@ -1,0 +1,48 @@
+{
+  "boot_id": "c1543976-2823-47b7-ba16-588a969aeeda",
+  "device": "0000:01:00.0",
+  "fenced_forward_log_sha256": "75d7d34b5af79775d8b7cbebe8d3d022a02c0c7aa9a82f72e14422efb14a821f",
+  "fenced_forward_only": true,
+  "files_sha256": {
+    "durable_dispatch_plan.json": "09adea5b2ce0b350b6f67acb6efa408686356019413a6315c6d3ad91daad4862",
+    "final_complete_lease_state.json": "b49e267688d9de9d157262b2d71d3f5cf8c05163bbaa05fab3b48ee4a634e8a8",
+    "hip_after.exit.json": "c3f563df6ad4c6940981126f42888645692cce3605f68c60f13aef3fde4743ca",
+    "hip_after.lease.json": "9a9c53fd59d8eec3d1fbd70fd09eda2d01d5ec98fceeee514016df91bb6ff259",
+    "hip_before.exit.json": "aae37c59cdf83af7ff4bc3970b1e6df46c743f0f7889e07d214a01029aa889b3",
+    "hip_before.lease.json": "5df445c721596e769d950eba8be099cb6daadedf656e50c04c2ed952cc70ed1d",
+    "kernel-child-35660-82633d9edf2045299557fecf0dfa2bec.json": "c5195fd62599dcb6be3c8de8e8d6e6f32a088746a9c601d1299311639f8b4a9e",
+    "kernel-child-36001-fec6a7f0879945568c55eb5cdb9f5911.json": "a80502539ae0504993ac4d1b121a37e32771db12b427282b9516935e038af369",
+    "kernel-child-36246-c28cc7c64122497ea5ab4bb0d2e4c097.json": "1d2e1c1aa2461d4308d05ddc308588bf2f94075d731ad6fca3eed4b75fba09fa",
+    "observer_finish.json": "9209b21c2aa92bd5d0a068d5eea9fdb70d23ad4e3807bb310785e157a0241612",
+    "observer_start.json": "fa6dfeaaf2b2789f7c3f3838f39631e3ed1bf1307aca8b42288f922d9af85463",
+    "offline_route_audit.json": "64095bfe8d40e13376ed4ed8f9300f9b7e43123cfe65480644f50f6f5ce6fde2",
+    "plan.json": "3fb16fe9fd791187923603d21998b678403877be626173b00a1d05ca97cf09a2",
+    "result.json": "a7c9084409c9382c56c64130faf604709957073dd9a416069b4adff5107e07a9",
+    "run-start.json": "37e9c220d17c49aca25bc39099d29af0c63eccb9cd2d4fc682fed6928d4cbb08",
+    "vulkan_forward.exit.json": "58a8a49108344f85ceba9a09ba03f495c3e9447c30f1c6bf30c2c0f85f4a106e",
+    "vulkan_forward.json": "2b3ed4e02258549d0bce7931000e8596682915d75eaa0c77b753ab5e4432db0c",
+    "vulkan_forward.lease.json": "9707d62d1283c8cd1c28b55b0162a8df722197ded8718566a24e5f9570b69b26"
+  },
+  "gpu_children_started": 3,
+  "host_jsonl_sha256": "426040bcd812e8f617582d20607d38b9e202f32c3d04f8e784c614d0f5cee828",
+  "kernel": "7.3.7-2-cachyos-bore",
+  "local_phase_json_sha256": {
+    "hip_after.json": "9994bdae10782142d06eb3acde5ad0fb042c3f3a96bebd24638004a619bb4c94",
+    "hip_before.json": "d74771034814472a00a88c02ab6774009004f91e74cd1bee38f0edd1c9e7b65a"
+  },
+  "passed": false,
+  "physical_retirement_certified": false,
+  "pinned_commits": {
+    "dashicore": "bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda",
+    "gfx803": "739e3d78a906cb2c0eddc05d56522e31cb3d0a29",
+    "lila_pr9_impl": "44955879e68db03e08e087425cf5c1e44d9474b3",
+    "lila_pr9_sealed": "bc6649c9e4c6f9b42ca446b7af26f515a8e88e11",
+    "original_lila": "ca603439528ed5137b2506f9df64f6e3e27b5080"
+  },
+  "production_checkpoint_untouched": "88e74c7ffd4cce3e9f1c40ac678fc123fc574cd90969b848137b9d09abbf1e52",
+  "registered_recurrent_executor": "factored_bmm",
+  "schema": "x369.step8-fenced-forward-evidence.v1",
+  "source_reference_npz_sha256": "cb4fd7315aa7681b4d222c61b50fb445022e82fdbba8ada864203d217d49ba5d",
+  "vulkan_dispatches": 259,
+  "vulkan_submissions": 120
+}
