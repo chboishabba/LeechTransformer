@@ -1,0 +1,32 @@
+{
+  "schema": "x369.timeout-capture.v1",
+  "incident_date_utc": "2026-12-07T13:54:27Z",
+  "boot_id": "2708a364-cab5-417b-9c46-b773599dddd1",
+  "device": "0000:01:00.0",
+  "kernel_release": "7.3.7-2-cachyos-bore",
+  "lila_sealed_head": "7dd9cbf2cb10aae0616c263b495fde034f8b01cb",
+  "lila_original_head": "ca603439528ed5137b2506f9df64f6e3e27b5080",
+  "dashi_core_head": "32656cb5519c2e017fd28e9bf5e06a8ca159690e",
+  "gfx803_head": "739e3d78a906cb2c0eddc05d56522e31cb3d0a29",
+  "radv_isolated": {
+    "version": "Mesa 26.2.5-arch3.1",
+    "so_sha256": "0580ed99c59877b82218f842bbbc3625ee5e3b1230d0290176b016cc51bb445b"
+  },
+  "queue_policy": "graphics_compute_required",
+  "fence_timeout_ns": 1000000000,
+  "pid": 139625,
+  "action": "preflight",
+  "case": "spv_model",
+  "step": 8,
+  "exit_returncode": -9,
+  "deadline_seconds": 90,
+  "last_stage_event": "vulkan.source_admission (begin)",
+  "vulkan_dispatch_plan_emitted": false,
+  "vulkan_submissions_observed": 0,
+  "kernel_rows_observed": 0,
+  "kernel_fault_lines": 0,
+  "devcoredump_present": false,
+  "kfd_active_procs_after": 0,
+  "step8_checkpoint_intact": true,
+  "truenas_raw_mirror": "/mnt/truenas/comet-net/experiments/x369_native_translation_20261126/step8_queue_timeout_20261207_7dd9cbf2"
+}
