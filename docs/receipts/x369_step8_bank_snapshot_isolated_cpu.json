@@ -1,0 +1,13 @@
+{
+  "schema": "x369.bank-snapshot-isolated-cpu-test.v1",
+  "implementation_head": "b833506131f0f3a2ace6e881737edf7282b490dc",
+  "guard_blob": "42608f68dfb8d58409d4f985626ed07aaea221fd",
+  "test_blob": "a8d45dede47657a3373f675f75790f3b9e0230dc",
+  "test_methods_passed": 6,
+  "test_methods_total": 6,
+  "git_blob_identity_verified": true,
+  "torch": "2.10.0+cpu",
+  "numpy": "2.3.5",
+  "scope": "Exact snapshot and test blobs; synthetic source-shaped fixture, extracted layout and digest functions, no-op tracing. Not full repo or actual checkpoint.",
+  "physical_acceptance": false
+}
