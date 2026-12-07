@@ -12,7 +12,7 @@ import sys
 import time
 from types import SimpleNamespace
 from scripts.x369_queue_transition import require,sha,read,git,GFX,OBSERVER,RADV
-from scripts.x369_persistent_transition import PHASES,phase_scope,score_predecessor,validate_live_predecessor
+from scripts.x369_persistent_transition import PHASES,phase_scope,score_predecessor,validate_live_predecessor,admitted_new_boot
 from scripts.run_x369_step8_queue_transition import prepare,final_payload,rate,publish
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -38,6 +38,7 @@ def prepare_persistent(a):
     from scripts.x369_shader_admission import validate
     from scripts.x369_source_acceptance import source_identity
     predecessor=score_predecessor(a.prior_fenced,a.score_cross,a.evidence_root)
+    if a.admitted_new_boot:predecessor["operational"]=admitted_new_boot()
     prepare(a,predecessor=predecessor)
     root=a.output.resolve();plan=read(root/"plan.json")
     src=source_identity(ROOT,plan["source_head"]);tests=test_inventory()
@@ -129,7 +130,7 @@ def run(a):
     src=source_identity(ROOT,plan["source_head"])
     check_readiness(root,plan)
     pred=plan["predecessor"]
-    require(score_predecessor(pred["fenced"],pred["cross"],pred["evidence"])==pred,"reopened exact local score certificate")
+    require(score_predecessor(pred["fenced"],pred["cross"],pred["evidence"])=={k:v for k,v in pred.items() if k!="operational"},"reopened exact local score certificate")
     gfx=a.gfx803_root.resolve(strict=True);local=a.local_output.resolve(strict=True)
     require(local.is_dir() and not local.is_relative_to(root) and not root.is_relative_to(local),
             "separate local observer capture")
@@ -151,7 +152,7 @@ def run(a):
             X369_ADMITTED_SPIRV_MANIFEST=str(root/"persistent-shader-admission.json"),
             X369_ADMITTED_SPIRV_SHA256=sha(root/"persistent-shader-admission.json"))
         publish(root/"run-start.json",dict(schema="x369.persistent-run-start.v1",plan_sha256=sha(root/"plan.json"),
-            boot_id=l.boot_id,initial_lease_state_sha256=pred["lease_state_sha256"],local_capture=str(session),
+            boot_id=l.boot_id,initial_lease_state_sha256=pred.get("operational",pred)["lease_state_sha256"],local_capture=str(session),
             physical_recovery_certified=False,release_admitted=False))
         obs=SimpleNamespace(output=session,gfx803_observer_root=gfx,gfx803_observer_head=OBSERVER,gfx803_observer_seconds=900)
         with (session/"watcher.log").open("xb") as log:
@@ -250,6 +251,7 @@ def main():
     a=sub.add_parser("prepare")
     for key in ("spec","parent-run","old-checkout","core-root","output","prior-fenced","score-cross","evidence-root"):
         a.add_argument("--"+key,type=Path,required=True)
+    a.add_argument("--admitted-new-boot",action="store_true",help="bind existing independent fresh-boot admission; never admit or clear a lease")
     b=sub.add_parser("run")
     for key in ("output","gfx803-root","local-output"):b.add_argument("--"+key,type=Path,required=True)
     b.add_argument("--accept-residual-gpu-risk",action="store_true",required=True)

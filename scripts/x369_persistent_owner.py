@@ -14,7 +14,7 @@ import subprocess
 import sys
 from multiprocessing.connection import Connection
 from scripts.x369_queue_transition import require,read,sha,RADV,CORE,CHECKPOINT,MODEL
-from scripts.x369_persistent_transition import phase_scope,validate_live_predecessor,BOOT
+from scripts.x369_persistent_transition import phase_scope,validate_live_predecessor,execution_boot
 from scripts.x369_group_supervision import group_identity
 from scripts.x369_device_lease import local_lease,write_atomic
 
@@ -200,7 +200,7 @@ def native_worker(root,phase,fd):
     with Connection(fd) as conn:
         require(conn.poll(90),"bounded source seal receive")
         hello=conn.recv();state=lease.read()
-        require(lease.boot_id==BOOT and state["status"]=="active" and state["pid"]==group["pgid"]==hello["leader"]
+        require(lease.boot_id==execution_boot(plan) and state["status"]=="active" and state["pid"]==group["pgid"]==hello["leader"]
                 and state["attempt_id"]==hello["attempt_id"] and state["source_head"]==src["head"]
                 and state["spec_sha256"]==sha(spec) and state["output"]==str(out)
                 and hello["session"]==session_id(root,phase,state["attempt_id"],model_sha)

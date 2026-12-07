@@ -47,7 +47,7 @@ def phase_scope(root,phase):
 
 def previous_hash(root,plan,phase):
     i=PHASES.index(phase)
-    if i==0:return plan["predecessor"]["lease_state_sha256"]
+    if i==0:return plan["predecessor"].get("operational",plan["predecessor"])["lease_state_sha256"]
     q=read(root/(PHASES[i-1]+".observed.json"))
     require(q["schema"]=="x369.persistent-group-observed.v1" and q["phase"]==PHASES[i-1]
             and q["plan_sha256"]==sha(root/"plan.json") and q["passed"] is True,
@@ -92,15 +92,37 @@ def score_predecessor(fenced,cross,evidence):
         score_receipt_sha256=sha(cross/"score-receipt.json"),lease_copy_sha256=sha(cross/"lease-copy.json"),
         lease_state_sha256=result["lease_state_sha256"])
 
+def admitted_new_boot():
+    """Read-only snapshot of the independently admitted fresh OS lifetime."""
+    from scripts.x369_device_lease import local_lease
+    lease=local_lease()
+    with lease.lock():
+        state=lease.check_current_cold_boot()
+        require(lease.boot_id!=BOOT and lease.device=="0000:01:00.0"
+                and state.get("stage") in ("cold_boot_operational_candidate","new_boot_operational_candidate")
+                and state.get("pid") is None and state.get("real_recovery_admitted") is False,
+                "fresh independent operational admission; not historical score lease")
+        return dict(boot_id=lease.boot_id,lease_state_sha256=sha(lease.state),state=state)
+
+def execution_boot(plan):
+    return plan["predecessor"].get("operational",{}).get("boot_id",BOOT)
+
 def validate_live_predecessor(lease,root,plan,phase):
-    require(lease.boot_id==plan["predecessor"]["boot_id"]==BOOT
+    require(lease.boot_id==execution_boot(plan)
             and lease.device=="0000:01:00.0" and sha(lease.state)==previous_hash(root,plan,phase),
             "current complete observed predecessor; no intervening GPU attempt")
     state=lease.read()
     i=PHASES.index(phase)
-    copy=(Path(plan["predecessor"]["cross"])/"lease-copy.json" if i==0 else root/(PHASES[i-1]+".lease.json"))
-    require(state==read(copy),"live state agrees with actual observed lease copy")
-    require(state["status"]=="complete" and state["exit_returncode"]==0
+    operational=plan["predecessor"].get("operational") if i==0 else None
+    if operational is not None:
+        require(state==operational["state"] and lease.boot_id!=BOOT
+                and state.get("stage") in ("cold_boot_operational_candidate","new_boot_operational_candidate")
+                and state.get("pid") is None and state.get("real_recovery_admitted") is False,
+                "exact independently admitted fresh boot state")
+    else:
+        copy=(Path(plan["predecessor"]["cross"])/"lease-copy.json" if i==0 else root/(PHASES[i-1]+".lease.json"))
+        require(state==read(copy) and state["exit_returncode"]==0,"live state agrees with actual observed lease copy")
+    require(state["status"]=="complete"
             and state["requires_passive_observer"] is True
             and state["kernel_observation"]["complete"] is True and not state["kernel_observation"]["fault_lines"],
             "live monitored admission")

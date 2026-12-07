@@ -90,7 +90,7 @@ class Lease:
                 or not 0<row["target_tok_s"]<row["floor"] or row["floor"]<900):
             raise ValueError("unqualified performance refusal")
         self._performance_refusal=dict(kind="performance_floor",artifact_sha256=digest,
-            native_pid=row["native_pid"],session=row["session"],gate_passed=False,
+            native_pid=row["native_pid"],session=row["session"],phase=row["phase"],gate_passed=False,
             hip_synchronized=True,checkpoint_written=False)
 
     def finish(self,error=None):
@@ -316,6 +316,54 @@ class Lease:
             kernel_observation=gap,realtime_ns=time.time_ns())
         self.persist()
 
+    def verify_performance_return(self,old):
+        """Reopen actual source-owned artifacts before recording operational return."""
+        try:
+            out=Path(old["output"]);root=out.parent
+            proof=old["performance_guard_receipt"]
+            phase=proof["phase"]
+            if phase not in ("uninterrupted","split12","split16"):return False
+            spec=root/("uninterrupted.json" if phase=="uninterrupted" else "split.json")
+            if out!=spec.with_suffix("") or sha(spec)!=old["spec_sha256"]:return False
+            rp=root/(phase+".performance-refusal.json");np=root/(phase+".native.json")
+            rr=json.loads(rp.read_bytes());native=json.loads(np.read_bytes())
+            returned=json.loads((root/(phase+".returned.json")).read_bytes())
+            s=json.loads(spec.read_bytes());plan_sha=sha(root/"plan.json")
+            plan=json.loads((root/"plan.json").read_bytes())
+            start=12 if phase=="split16" else 8;end=12 if phase=="split12" else 16
+            from math import isfinite
+            rows=rr["trace"]
+            return (sha(rp)==proof["artifact_sha256"]==returned["artifact_sha256"]
+                and rr["schema"]=="x369.persistent-performance-refusal.v1"
+                and returned["schema"]=="x369.persistent-group-returned.v1"
+                and rr["phase"]==returned["phase"]==phase
+                and rr["pid"]==returned["pid"]==native["pgid"]==old["pid"]
+                and rr["native_pid"]==native["pid"]==proof["native_pid"]==returned["native_pid"]
+                and rr["session"]==native["session"]==returned["session"]==proof["session"]
+                and rr["plan_sha256"]==returned["plan_sha256"]==plan_sha
+                and plan["source_head"]==old["source_head"]==s["source_head"]
+                and plan["specs"][spec.stem]==sha(spec)
+                and rr["native_sha256"]==returned["native_sha256"]==sha(np)
+                and native["closed"] is True and native["fences_retired"] is True
+                and native["hip_initialized"] is False and native["settled"]["step"]==end
+                and rr["hip_synchronized"] is True and returned["boot_id"]==old["boot_id"]
+                and rr["passed"] is False and returned["passed"] is False
+                and returned["disposition"]=="performance_refused"
+                and rr["checkpoint_written"] is False and returned["checkpoint_sha256"] is None
+                and rr["start"]==start and rr["end"]==end
+                and rr["floor"]==s["min_training_tok_s"] and rr["floor"]>=900
+                and [v["step"] for v in rows]==list(range(start+1,end+1))
+                and all(v["baseline_route_guard"] is True and v["registered_source_objective_acceptance"] is True
+                    and v["backward_calls"]==0 and v["native_model_calls"]>0
+                    and type(v["target_tokens"]) is int and v["target_tokens"]>0
+                    and isfinite(v["seconds"]) and v["seconds"]>0 for v in rows)
+                and rr["target_tokens"]==sum(v["target_tokens"] for v in rows)
+                and rr["seconds"]==sum(v["seconds"] for v in rows)
+                and 0<rr["target_tok_s"]==rr["target_tokens"]/rr["seconds"]<rr["floor"]
+                and rr["input_checkpoint_sha256"]==sha(out/"step_000012.pt" if start==12 else s["teacher"]["path"])
+                and not (out/f"step_{end:06d}.pt").exists() and not (out/f"receipt_{end:06d}.json").exists())
+        except (OSError,ValueError,KeyError,TypeError,ArithmeticError):return False
+
     def observe_exit(self,pid,returncode,attempt_before,journal):
         """Called by the parent after wait(), under the same device lock."""
         old=self.read()
@@ -348,7 +396,7 @@ class Lease:
             and group.get("abnormal") is False and performance.get("kind")=="performance_floor"
             and performance.get("gate_passed") is False and performance.get("checkpoint_written") is False
             and performance.get("hip_synchronized") is True and type(performance.get("native_pid")) is int
-            and performance["native_pid"]!=pid)
+            and performance["native_pid"]!=pid and self.verify_performance_return(old))
         clean=(type(returncode) is int and ((returncode==0 and old["status"]=="workload_returned") or numerical or performance_ok)
             and journal.get("complete") is True and not journal.get("fault_lines")
             and not any(self.root.glob("supervisor-fault-*.json")))

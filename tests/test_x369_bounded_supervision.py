@@ -334,4 +334,30 @@ class BoundedSupervision(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"active KFD"):
                     lease.requalify_software_refusal(accept_missing_teardown_risk=True,proc_root=proc,kfd_proc_root=kfd,pci_root=pci)
 
+class PerformanceReturn(unittest.TestCase):
+    def test_group_receipt_and_fault_controls(self):
+        from scripts.x369_device_lease import Lease
+        for label,rc,group,fault,proof_ok in (
+                ("clean",0,True,False,True),("bad_exit",1,True,False,True),
+                ("descendant",0,False,False,True),("fault",0,True,True,True),
+                ("bad_artifact",0,True,False,False)):
+            with self.subTest(label=label),tempfile.TemporaryDirectory() as tmp:
+                lease=Lease(Path(tmp),"device","boot")
+                lease.arm();pid=lease.row["pid"]
+                lease.row["requires_passive_observer"]=True
+                lease.record_performance_refusal(dict(schema="x369.persistent-performance-refusal.v1",
+                    phase="uninterrupted",pid=pid,native_pid=pid+1,session="session",passed=False,
+                    checkpoint_written=False,hip_synchronized=True,target_tok_s=633.,floor=900),"hash")
+                lease.finish()
+                journal=dict(complete=True,fault_lines=["fault"] if fault else [],observer_session_id="obs",
+                    process_group_observation=dict(pgid=pid,leader_reaped=True,group_absent=group,abnormal=not group))
+                with patch.object(lease,"verify_performance_return",return_value=proof_ok):
+                    if label=="clean":
+                        lease.observe_exit(pid,rc,None,journal)
+                        self.assertEqual(lease.read()["workload_disposition"],"performance_refused")
+                        self.assertEqual(lease.read()["status"],"complete")
+                    else:
+                        with self.assertRaises(ValueError):lease.observe_exit(pid,rc,None,journal)
+                        self.assertEqual(lease.read()["status"],"blocked")
+
 if __name__=="__main__":unittest.main()
