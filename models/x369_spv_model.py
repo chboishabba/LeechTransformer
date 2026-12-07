@@ -22,6 +22,7 @@ def policy(spec):
     if isinstance(p,dict) and p.get("kind")=="resident_ar_consumer_cut_v2":
         keys.add("tile_tokens")
         if "port_mode" in p:keys.add("port_mode")
+        if "queue_diagnostic" in p:keys.add("queue_diagnostic")
     if (not isinstance(p,dict) or set(p)!=keys
         or p["kind"] not in ("resident_ar_v1","resident_ar_consumer_cut_v2") or not isinstance(p["core_root"],str)
         or not Path(p["core_root"]).is_absolute() or not isinstance(p["core_head"],str)
@@ -32,6 +33,14 @@ def policy(spec):
     if p["kind"]=="resident_ar_consumer_cut_v2" and (type(p["tile_tokens"]) is not int or not 1<=p["tile_tokens"]<=512):
         raise ValueError("explicit bounded recurrent critical-path tile")
     if p.get("port_mode","serial") not in ("serial","parallel2"):raise ValueError("explicit selected-port mode")
+    if "queue_diagnostic" in p:
+        q=p["queue_diagnostic"]
+        if (not isinstance(q,dict) or set(q)!={"policy","fence_timeout_ns"}
+                or q["policy"]!="graphics_compute_required" or type(q["fence_timeout_ns"]) is not int
+                or not 500_000_000<=q["fence_timeout_ns"]<=2_000_000_000
+                or p["core_head"]!="32656cb5519c2e017fd28e9bf5e06a8ca159690e" or p.get("port_mode")!="parallel2"
+                or p.get("tile_tokens")!=16):
+            raise ValueError("pinned changed-topology diagnostic policy")
     return p
 
 def cpu_array(t):
@@ -78,8 +87,13 @@ class ResidentAR:
         if torch.cuda.memory_reserved(model.head.weight.device)+p["allocation_bytes"]>p["combined_budget_bytes"]:
             raise ValueError("startup HIP reservation plus Vulkan cap exceeds combined budget")
         self.core=core_module(p["core_root"],p["core_head"])
+        self.queue_diagnostic=p.get("queue_diagnostic")
+        opts={} if self.queue_diagnostic is None else dict(queue_policy=self.queue_diagnostic["policy"],
+            fence_timeout_ns=self.queue_diagnostic["fence_timeout_ns"])
+        if self.queue_diagnostic is not None and B!=64:raise ValueError("original B64 diagnostic")
         self.s=self.core.ResidentStream(device_index=p["device_index"],max_allocation_bytes=p["allocation_bytes"],
-            vendor_id=0x1002,shader_dir=ROOT/"spv"/"comp")
+            vendor_id=0x1002,shader_dir=ROOT/"spv"/"comp",**opts)
+        self.core_head=p["core_head"];self.stage_layers=[];self.current_layer=None;self.plan_sha=None
         self.banks={};self.stages=[];self.observations=[];self.signatures={};self.weight_hashes={}
         self.bank_layouts={};self.bank_bytes={};self.patch_programs={};self.coordinate_patches=0
         self.combined_budget=p["combined_budget_bytes"];self.device=model.head.weight.device
@@ -132,7 +146,13 @@ class ResidentAR:
         return self.bank(n,[m.weight,m.bias],lambda:np.concatenate([cpu_array(m.weight),cpu_array(m.bias)]),[(m.weight,False),(m.bias,False)])
 
     def stage(self,shader,ports,groups,push):
-        self.stages.append(self.core.Stage(shader,tuple(self.core.Port(n,a) for n,a in ports),groups if isinstance(groups,tuple) else (groups,1,1),push))
+        stage=self.core.Stage(shader,tuple(self.core.Port(n,a) for n,a in ports),groups if isinstance(groups,tuple) else (groups,1,1),push)
+        if getattr(self,"queue_diagnostic",None) is not None:
+            if shader=="x369_live_c3_parallel2":
+                from scripts.x369_parallel2_contract import validate_parallel2
+                validate_parallel2(stage,self.s.slots,self.s.limits)
+            self.stage_layers.append(self.current_layer)
+        self.stages.append(stage)
 
     def cut(self):
         if not self.cuts or self.cuts[-1]!=len(self.stages):self.cuts.append(len(self.stages))
@@ -171,6 +191,7 @@ class ResidentAR:
             (gx,(g+gx-1)//gx,1),struct.pack("<4I",N,D,V,T))
         self.cut();x="state0"
         for j,b in enumerate(m.blocks):
+            self.current_layer=j
             layer_phase=len(self.cuts)
             pre="l"+str(j)+"_";moe=b.moe
             v2=getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2"
@@ -263,6 +284,7 @@ class ResidentAR:
             # from an earlier layer even for an even/readout-only change.
             for name in self.banks:
                 if name.startswith(pre):self.bank_phase[name]=local_cuts.get(name,layer_phase)
+        self.current_layer=None
         self.norm(x,"hidden","final_norm_bank",m.final_norm);self.cut()
         self.affine("hidden","logits","head_bank",m.head);self.cut()
         basis=self.bank("basis",[m.resonance_loss_fn.basis],lambda:cpu_array(F.normalize(m.resonance_loss_fn.basis,dim=-1)))
@@ -290,6 +312,15 @@ class ResidentAR:
         self.credit_program=self.s.record((credit,),downloads=("head_credit",))
         self.resident_credit_program=self.s.record((credit,))
         self.init_program=self.s.record((),uploads=tuple(self.dummies))
+        if getattr(self,"queue_diagnostic",None) is not None:
+            from scripts.x369_dispatch_plan import save_plan
+            layers=[]
+            for lo,hi in zip([0]+self.cuts[:-1],self.cuts):
+                owners=set(self.stage_layers[lo:hi])
+                if len(owners)!=1:raise ValueError("ambiguous segment layer")
+                layers.append(owners.pop())
+            self.plan_sha,path=save_plan(self.s,self.segments,layers,self.core_head)
+            mark("vulkan.dispatch_plan","observed",plan_sha256=self.plan_sha,path=path)
         self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies});self.submissions+=1
         self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
         self.initial_loader=self.s.record((),uploads=tuple(self.banks))
@@ -377,7 +408,7 @@ class ResidentAR:
             _,r=self.input_program.run({"tokens":a.astype(np.uint32),"targets":b.astype(np.uint32)})
             receipts.append(r)
         for index,program in enumerate(self.segments[earliest:],start=earliest):
-            with span("vulkan.segment",segment=index):
+            with span("vulkan.segment",segment=index,**({"plan_sha256":self.plan_sha} if getattr(self,"plan_sha",None) else {})):
                 _,r=program.run()
                 mark("vulkan.segment_receipt","observed",segment=index,
                     submit_to_fence_seconds=r["submit_to_fence_seconds"],dispatches=r["dispatches"],
