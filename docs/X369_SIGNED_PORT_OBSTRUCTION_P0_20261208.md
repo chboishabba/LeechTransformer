@@ -22,3 +22,71 @@ Regardless of route choice, next engineering is persistent supervised HIP and Vu
 Preserve current complete lease and push score-receipt.json, result.json, lease-copy.json, run-start.json, observer/kernel/watch logs and CPU test receipt to evidence PR6. Run CPU tests and optional obstruction certificate using original retained files:
 python docs/tools/x369_signed_port_obstruction.py --run "$PR9_OUTPUT" --cross /var/tmp/x369_route_score_cross_bc6649c9 --output /var/tmp/x369_signed_port_obstruction.json
 Do not alter raw gates or execution pins.
+
+## 8 December — exact transport versus consumer residual (P0 weld refinement)
+
+Reviewed evidence PR6 a42101bb and learning PR5 196a4fee. The latter's
+models/x369_spv_model.py admit() is the independent literal preflight
+owner; it compares ordered IDs/signs, mixture in slot order, expert-indexed
+history, logits, hidden, CE, objective, head credit, then actual registered
+matches() and source/native revision and rollback checks.
+scripts/x369_spv_learning.py matches() and
+scripts/x369_geometric_learning.py route_reweight() must remain unchanged.
+models/x369_fixed_recurrent_executor.py explicitly distinguishes ideal-real
+selected contraction from literal floating-point reduction. Its step()
+updates dense expert-indexed histories via active membership; slot
+permutation is not a permutation of the dense history bank. The evidence
+branch is nonmergeable against advancing PR5 and remains non-admitting.
+
+**Exact algebra.** At a site with unique equal expert sets, let p(i) denote
+the registered slot carrying literal expert i, q=p^{-1}. Pull back every
+registered slot-indexed payload u by u_hat[i]=u[p(i)]. Reindexing the finite
+sum proves sum_i wF[i]*vF[i] = sum_i wF_hat[i]*vF_hat[i] over reals;
+scatter by expert identity commutes with the bijection, and inverse
+pullback reconstructs original ordered payload. The two actual executions
+are not thereby equal. The aligned contraction residual is exactly
+
+    yF-yL = sum_i wF_hat[i]*(vF_hat[i]-vL[i])
+          + sum_i (wF_hat[i]-wL[i])*vL[i].
+
+For any vector norm, bound by sum_i |wF_hat[i]|*||vF_hat[i]-vL[i]||
++ sum_i |wF_hat[i]-wL[i]|*||vL[i]||. Add actual executor rounding residuals
+separately; no global recurrent error bound follows from a single score
+site. For top2 ideal-real softmax (source select_source_experts applies
+softmax to selected logits), a literal tie and factored gap d give
+one aligned weight deviation |sigmoid(d)-1/2| <= |d|/4. Here d=13*2^-25
+so the ideal bound is about 9.686e-8, not a claim about actual FP32
+weight bits. Distinct weights can change the mixture even when signed
+expert IDs and values coincide. Hence no raw bitwise consumer equivalence
+or universal learning equivalence follows from the port certificate.
+
+**Proposed versioned cross-executor observation weld (not activated).**
+For every layer/site and actual model/batch/revision, preserve raw literal,
+registered and native order and original raw result. Require exact signed
+bijection and inverse, all aligned slot-indexed payloads (including
+mixture weights) under the existing applicable continuous comparison,
+unchanged expert-indexed histories (no slot permutation of dense bank),
+unchanged coverage/target counts and original continuous head/hidden/
+logits/CE/objective comparisons. Retain raw native=registered IDs/signs in
+matches, exact within-cell order refusal in route_reweight, exact replay,
+full/reopened revision, rollback and original acceptance thresholds.
+Never apply chart transport to relabel a live registered candidate or
+replace selected weights, and never claim the old raw gate passed.
+Actual consumers and all changed candidates still need original numerical
+and transaction evidence. A separately versioned production admission
+rule needs explicit authorization; this update changes no runtime code.
+
+CPU verification: original test file blob
+5777f4e0cba7a27ff88743f12eb7f85209c7f4f9 reproduced byte-exactly and
+3/3 tests executed locally with copied transport/need definitions
+(not a full repository import or the physical certificate). Additional
+exact Fraction controls: 873 permutations over k=1..6, including
+non-involutory cycles and both inverse directions; unequal-weight
+counterexample; 625 residual identities and triangle bounds, all passed
+in local Python/NumPy. Those controls are added to the unit test source.
+No raw PID47013 receipt or source-reference.npz accessible here; no
+claim that the complete captured certificate ran, no new GPU children,
+no lease modifications, no CI, no production gate change. Preserve and
+ingest real score/exit evidence locally. Continue persistent supervised
+owner and revision transaction independently, keeping the original
+900 tok/s and exact registered route/sign constraints.
