@@ -34,6 +34,24 @@ class FakeStream:
         return SimpleNamespace(run=run,stages=stages,required=required)
 
 class WholeSPV(unittest.TestCase):
+    def test_retained_route_fault_report(self):
+        from models.x369_spv_model import retained_route_fault_report
+        import hashlib
+        obs=np.zeros((2,3,8),dtype=np.uint32)
+        obs[0,1,:2]=[3,1]
+        obs[0,1,6]=0x3f800000
+        obs[0,1,7]=16
+        obs[1,2,7]=18
+        q=retained_route_fault_report(obs,2)
+        self.assertEqual(q["failed_sites"],2)
+        self.assertEqual(q["flag_counts"],{"16":1,"18":1})
+        self.assertEqual(q["samples"][0],dict(row=0,site=1,flags=16,
+            original_ids=[3,1],original_gap_bits=0x3f800000))
+        self.assertEqual(q["observation_sha256"],hashlib.sha256(obs.tobytes()).hexdigest())
+        self.assertEqual(len(retained_route_fault_report(obs,2,limit=1)["samples"]),1)
+        with self.assertRaises(ValueError):
+            retained_route_fault_report(obs.astype(np.float32),2)
+
     def test_policy(self):
         p=dict(kind="resident_ar_v1",core_root="/tmp/core",core_head="a"*40,
             device_index=0,allocation_bytes=1024,combined_budget_bytes=2048)
