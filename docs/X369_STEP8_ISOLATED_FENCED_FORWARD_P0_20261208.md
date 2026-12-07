@@ -220,3 +220,14 @@ be generated at the sealed source by the controller's CPU prepare.
 Fixed literal NUL delimiter in tracked test inventory and exact
 signed-zero test payload; runtime also checks unchanged compiler tool
 versions. Keep prior original step8 and raw evidence immutable.
+
+### Separate persistent implementation seal
+
+Exact connector comparison from accepted ca603439 to implementation
+63cb4b4c: six modified original executable files, thirteen added files,
+zero removed executable files and zero shader changes. All are the
+explicit sets in persistent_source_seal. Separate seal binds this
+implementation; old diagnostic seal stays unchanged. Full local
+repository suite, shader tools and actual PID47013 input receipt remain
+unexecuted here. Do not invoke the run subcommand until exact host
+prepare passes and current admission/evidence is verified.
