@@ -62,6 +62,33 @@ def fingerprint(t):
     # is checked by the runner. A fresh child rebuilds all resident banks.
     return (id(t),t.data_ptr(),t._version,tuple(t.shape),tuple(t.stride()),str(t.dtype),str(t.device))
 
+def changed_bank_closure(banks,previous,current):
+    """Exact affected storage incidence under the exclusive revision owner.
+
+    Missing previous signature is an explicit full-repack request, not
+    evidence that every other bank is dirty. Retain all aliases of each
+    genuinely changed storage owner and all explicitly requested banks.
+    This is structural acquisition coverage, not a numerical equality
+    claim; affected packed bytes are still independently hashed.
+    """
+    if set(current)!=set(banks) or not set(previous)<=set(banks):
+        raise ValueError("complete bank signature inventory")
+    storage=set();forced=set()
+    for n,(ts,_) in banks.items():
+        now=current[n];old=previous.get(n)
+        if len(now)!=len(ts) or (old is not None and len(old)!=len(ts)):
+            raise ValueError("bank signature extent")
+        if old is None:
+            forced.add(n)
+            # A forced repack may also follow a source mutation whose
+            # prior signature was removed. Conservatively charge aliases.
+            storage.update(t.untyped_storage().data_ptr() for t in ts)
+        else:
+            storage.update(t.untyped_storage().data_ptr()
+                for t,a,b in zip(ts,old,now) if a!=b)
+    return forced|{n for n,(ts,_) in banks.items()
+                   if any(t.untyped_storage().data_ptr() in storage for t in ts)}
+
 def retained_route_fault_report(obs,k,limit=8):
     """Decode the existing uint32 observation ABI without another GPU read."""
     if obs.ndim!=3 or obs.shape[-1]!=3*k+2 or obs.dtype!=np.uint32:
@@ -421,11 +448,16 @@ class ResidentAR:
         if isolated and not getattr(self,"_isolated_revision_owner",False):
             if signatures!=self.signatures:raise ValueError("isolated immutable source revision changed")
             return earliest
-        dirty_storage={t.untyped_storage().data_ptr() for n,(ts,_) in self.banks.items()
-            if self.signatures.get(n)!=signatures[n] for t in ts}
+        if isolated:
+            affected=changed_bank_closure(self.banks,self.signatures,signatures)
+        else:
+            dirty_storage={t.untyped_storage().data_ptr() for n,(ts,_) in self.banks.items()
+                if self.signatures.get(n)!=signatures[n] for t in ts}
+            affected={n for n,(ts,_) in self.banks.items()
+                if any(t.untyped_storage().data_ptr() in dirty_storage for t in ts)}
         for n,(ts,pack) in self.banks.items():
             sig=signatures[n]
-            if not any(t.untyped_storage().data_ptr() in dirty_storage for t in ts):continue
+            if n not in affected:continue
             if isolated:
                 # The persistent owner received exact source tensor bytes.
                 # Only literal ABI packing is legal on this structural mirror.

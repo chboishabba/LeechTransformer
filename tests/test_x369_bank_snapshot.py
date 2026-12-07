@@ -93,3 +93,24 @@ class InitialBankTests(unittest.TestCase):
         self.assertIs(writable_bank(new),new)
         snap.receipt["bank_hashes"]["embedding"]="changed"
         with self.assertRaises(ValueError):snap.initial_values_and_hashes(banks,layouts)
+
+    def test_changed_storage_incidence_not_packed_bank_clique(self):
+        from models.x369_spv_model import fingerprint,changed_bank_closure
+        a=torch.tensor([1.]);b=torch.tensor([2.]);c=torch.tensor([3.])
+        alias=a.view_as(a)
+        banks={"mixed":((a,b),None),"a_alias":((alias,),None),
+               "unrelated":((b,c),None),"empty":((),None)}
+        def state():return {n:tuple(fingerprint(v) for v in ts) for n,(ts,_) in banks.items()}
+        before=state()
+        self.assertEqual(changed_bank_closure(banks,before,before),set())
+        a.add_(1)
+        self.assertEqual(changed_bank_closure(banks,before,state()),{"mixed","a_alias"})
+        before=state();b.add_(1)
+        self.assertEqual(changed_bank_closure(banks,before,state()),{"mixed","unrelated"})
+        before=state();del before["mixed"]
+        self.assertEqual(changed_bank_closure(banks,before,state()),{"mixed","a_alias","unrelated"})
+        before=state();del before["empty"]
+        self.assertEqual(changed_bank_closure(banks,before,state()),{"empty"})
+        with self.assertRaises(ValueError):changed_bank_closure(banks,{},{"mixed":()})
+        before=state();before["mixed"]=()
+        with self.assertRaises(ValueError):changed_bank_closure(banks,before,state())
