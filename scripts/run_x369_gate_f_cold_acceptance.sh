@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 phase="${1:-host}"
-case "$phase" in host|run|continue) ;; *) echo "usage: $0 host|run|continue" >&2; exit 2;; esac
+case "$phase" in host|run|continue|run-new-boot) ;; *) echo "usage: $0 host|run|continue|run-new-boot" >&2; exit 2;; esac
 : "${GFX803_ROOT:?Set GFX803_ROOT to the gfx803_compat_graph checkout}"
 PYTHON="${PYTHON:-python}"
 CORE_ROOT="${CORE_ROOT:-/home/c/Documents/code/dashiCORE_6a47eb1b}"
@@ -19,6 +19,14 @@ INCIDENT_BOOT=c8aac9e2-f33f-4771-850b-b8d88f9df998
 if [[ "$phase" == run && "${COLD_POWER_CYCLE_CONFIRMED:-}" != 1 ]]; then
     echo "Run requires a real cold power cycle after the retained incident; set COLD_POWER_CYCLE_CONFIRMED=1 only after that." >&2
     exit 2
+fi
+if [[ "$phase" == run-new-boot && "${NEW_BOOT_RISK_ACCEPTED:-}" != 1 ]]; then
+    echo "New-boot bounded acceptance requires explicit residual GPU hang risk acknowledgement (NEW_BOOT_RISK_ACCEPTED=1)." >&2
+    exit 2
+fi
+if [[ "$phase" == run-new-boot ]]; then
+    git -C "$GFX803_ROOT" cat-file -e "0a1fc480e53f6f002acdd5a05178dd1ef980e345:scripts/gfx803_new_boot_admission.py"
+    git -C "$GFX803_ROOT" cat-file -e "993a55cbf92bc64c3e2199806d97f764fa280c5c:docs/receipts/gfx803_x369_display_reset_20261205.json"
 fi
 [[ "$(git -C "$CORE_ROOT" rev-parse HEAD)" == "$CORE_HEAD" ]] || { echo "Wrong DASHICORE checkout" >&2; exit 2; }
 git -C "$GFX803_ROOT" cat-file -e "$GFX_HEAD:scripts/gfx803_cold_boot_admission.py"
@@ -49,6 +57,9 @@ if [[ "${X369_REQUIRE_HEADLESS:-0}" == 1 ]]; then
 fi
 if [[ "$phase" == continue ]]; then
     "$PYTHON" -u -m scripts.x369_device_lease check-cold-boot 2>&1 | tee "$LOG/continued-admission.log"
+elif [[ "$phase" == run-new-boot ]]; then
+    "$PYTHON" -u -m scripts.x369_device_lease admit-new-boot --gfx803-root "$GFX803_ROOT" \
+        --evidence "$INCIDENT" --incident-boot-id "$INCIDENT_BOOT" --accept-residual-state-risk 2>&1 | tee "$LOG/new-boot-admission.log"
 else
 # Cold boot admission is a distinct operational candidate, never a same-boot
 # recovery receipt. Preserve existing lease history. No privileged GPU command.
