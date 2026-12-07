@@ -9,19 +9,19 @@ from pathlib import Path
 ORIGINAL="ca603439528ed5137b2506f9df64f6e3e27b5080"
 OLD_CORE="6a47eb1bcc435c32c80fe679d87c6b0b33d3def5"
 CORE="bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda"
-BASE="0f407e70e69127b7dad9e3c6dd7592138f4d79fc"
+BASE="ec5c9037f7150fbb7be63a0ff37ee260d6f19a9c"
 CHECKPOINT="88e74c7ffd4cce3e9f1c40ac678fc123fc574cd90969b848137b9d09abbf1e52"
 MODEL="78ddd16b889b94ec09c42fa8a96df625d586d4b286efd90fd4dc28abc3281f73"
 RADV="0580ed99c59877b82218f842bbbc3625ee5e3b1230d0290176b016cc51bb445b"
 FAILED_BOOT="c2a7e2a9-a250-4fd3-9c99-ff2d0db725b9"
 
 def failed_boot(boot):
-    return boot==FAILED_BOOT or boot.startswith("2708a364")
+    return boot==FAILED_BOOT or boot in ("2708a364-cab5-417b-9c46-b773599dddd1","83ccf744-b114-4c42-8627-195dae4abf52") or boot.startswith("2708a364") or boot.startswith("83ccf744")
 GFX="739e3d78a906cb2c0eddc05d56522e31cb3d0a29"
 OBSERVER="0d320de39ff19073bfd14c0de2fe3bf878b74c3d"
 SEAL="docs/receipts/x369_step8_queue_transition_source.json"
 CHANGED={"models/x369_spv_model.py","models/x369_spv_recurrence.py","scripts/x369_gate_f_run.py","scripts/x369_geometric_p0.py"}
-ADDED={"models/x369_bank_snapshot.py","scripts/x369_dispatch_plan.py","scripts/x369_parallel2_contract.py",
+ADDED={"scripts/x369_runtime_phase_worker.py","models/x369_bank_snapshot.py","scripts/x369_dispatch_plan.py","scripts/x369_parallel2_contract.py",
        "scripts/x369_queue_transition.py","scripts/run_x369_step8_queue_transition.py"}
 POLICY=dict(policy="graphics_compute_required",fence_timeout_ns=1_000_000_000)
 
@@ -55,9 +55,8 @@ def source_seal(root,src):
             and seal["schema"]=="x369.queue-transition-source.v1" and seal["base_head"]==BASE,
             "sealed transition implementation")
     impl=seal["implementation_head"]
-    require(len(impl)==40 and git(root,"rev-parse",impl+"^").decode().strip()=="c5dda1d5b0ca8d830748dec193cbb67190c91bfd"
-            and git(root,"rev-parse",impl+"~3").decode().strip()==BASE,
-            "exact reviewed bank ownership implementation chain")
+    require(len(impl)==40 and git(root,"rev-parse",impl+"^").decode().strip()==BASE,
+            "exact phase isolation implementation parent")
     require(not git(root,"diff","--name-only",impl,src["head"],"--","models","scripts","spv/comp").strip(),
             "unsealed executable changes")
     return impl
@@ -175,7 +174,4 @@ def validate_child(s,spec,args,lease):
     require(args.objective=="ar" and args.method=="adaptive_unified" and args.resident_chunks==1,
             "single supervised diagnostic child")
     require(sha(root/"initial-bank-snapshot.json")==plan["initial_bank_snapshot_sha256"],"sealed initial bank manifest")
-    require(read(root/"run-start.json").get("setup_only") is True
-            and variant=="uninterrupted" and args.action=="preflight" and args.preflight_case=="spv_setup"
-            and os.environ.get("DASHI_VULKAN_SETUP_TRACE")=="1",
-            "this sealed revision admits only one record-only setup child")
+    raise ValueError("phase-isolation seal admits only the dedicated phase worker, not mixed-runtime children")

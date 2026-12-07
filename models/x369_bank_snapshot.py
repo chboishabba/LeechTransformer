@@ -131,6 +131,43 @@ class InitialBanks:
             bank_bytes={n:len(raw) for n,raw in self._raw.items()},
             native_basis_original=True,upload_exact=True,hip_synchronized_before_vulkan=True)
         return self.receipt
+    def export_native_basis(self):
+        require(self._signatures is not None and "basis" in self._raw,
+                "native seal required")
+        return self._raw["basis"]
+
+    def adopt_retired_hip_seal(self,m,seal,basis):
+        """CPU-only record worker. Caller validates predecessor exit and
+        plan/source/boot binding; native bytes are never recomputed on CPU."""
+        require(m is self._model and self._signatures is None,"one CPU phase seal")
+        require(seal.get("schema")=="x369.initial-bank-native-seal.v1"
+                and seal.get("model_sha256")==self.manifest["model_sha256"]
+                and all(seal.get(k) is True for k in
+                    ("native_basis_original","upload_exact","hip_synchronized_before_vulkan")),
+                "original native basis seal")
+        require(type(basis) is bytes and len(basis)==m.resonance_loss_fn.basis.numel()*4
+                and np.isfinite(np.frombuffer(basis,dtype=np.float32)).all(),
+                "exact finite native basis bytes")
+        raw=dict(self._raw,basis=basis)
+        require(seal.get("bank_hashes")=={n:digest(v) for n,v in raw.items()}
+                and seal.get("bank_bytes")=={n:len(v) for n,v in raw.items()},
+                "all native-sealed bank identities")
+        names,topology=names_and_aliases(m,"cpu")
+        require(topology==self.manifest["topology"]
+                and model_digest(m)==self.manifest["model_sha256"]
+                and buffer_digest(m)==self.manifest["buffer_sha256"],
+                "unchanged CPU phase source")
+        live=recipes(m,"cpu")
+        for n,r in live.items():
+            expected=self.manifest["banks"][n]
+            require(recipe_identity(r,names)=={k:expected[k] for k in ("kind","tensors","layout")},
+                    "CPU phase bank ABI")
+        self._raw=raw
+        self._signatures={n:tuple(signature(t) for t in r.tensors) for n,r in live.items()}
+        self._layouts={n:tuple((id(t),tr) for t,tr in r.layout) for n,r in live.items()}
+        self.receipt=seal
+        self._phase_imported=True
+
     def array(self,n,tensors,packed):
         require(self._signatures is not None and n in self._raw,"sealed bank snapshot")
         require(tuple(signature(t) for t in tensors)==self._signatures[n],"stale bank revision: "+n)
