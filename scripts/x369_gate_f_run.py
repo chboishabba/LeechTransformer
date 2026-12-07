@@ -98,14 +98,23 @@ def prepare(a):
         require(a.spv_core_root is not None and a.spv_core_head is not None
             and a.spv_allocation_mib>0 and resident is None and (a.select_execution or a.batch is not None),
             "pinned SPIR-V source, explicit or measured batch and budget")
-        spv=policy({"spv_forward":dict(kind="resident_ar_consumer_cut_v2",
+        spv_raw=dict(kind="resident_ar_consumer_cut_v2",
             core_root=str(a.spv_core_root.resolve(strict=True)),core_head=a.spv_core_head,
             device_index=a.spv_device_index,allocation_bytes=a.spv_allocation_mib*1024**2,
-            combined_budget_bytes=a.gpu_reserved_cap_mib*1024**2,tile_tokens=getattr(a,"spv_tile",16),port_mode=getattr(a,"spv_port_mode","parallel2"))})
+            combined_budget_bytes=a.gpu_reserved_cap_mib*1024**2,tile_tokens=getattr(a,"spv_tile",16),port_mode=getattr(a,"spv_port_mode","parallel2"))
+        if getattr(a,"queue_diagnostic",False):
+            require(a.batch==64 and a.select_execution and a.candidate_batch is None
+                and a.candidate_mode in (None,["factored_bmm"])
+                and getattr(a,"candidate_spv_tile",None) in (None,[16])
+                and getattr(a,"candidate_spv_port_mode",None) in (None,["parallel2"]),
+                "fixed B64/T16/parallel2 diagnostic, no alternate execution search")
+            spv_raw["queue_diagnostic"]=dict(policy="graphics_compute_required",fence_timeout_ns=1_000_000_000)
+        spv=policy({"spv_forward":spv_raw})
         require(a.chunk>=8 and a.chunk%8==0 and a.parity_steps>=8 and a.parity_steps%8==0,
             "consumer cut admission and resume must cover head, final-affine, relative route and family visits")
         from models.x369_spv_recurrence import core_module
         core_module(spv["core_root"],spv["core_head"])
+    require(not getattr(a,"queue_diagnostic",False) or spv is not None,"queue diagnostic requires pinned native SPIR-V")
     root=a.output.resolve();selection=None
     host_only=getattr(a,"host_only",False)
     if host_only:require(a.select_execution and spv is not None,"host-only readiness requires selected SPIR-V registration")
@@ -124,7 +133,7 @@ def prepare(a):
             shader_result=dict(validate(),source_head=s["source_head"],core_head=spv["core_head"])
             if shader_receipt.exists():require(strict_json(shader_receipt.read_bytes())==shader_result,"shader admission changed")
             else:exclusive_json(shader_receipt,shader_result)
-            source_gate(probe_root,{"source_head":s["source_head"]},"spv",("tests.test_x369_spv_model","tests.test_x369_startup"))
+            source_gate(probe_root,{"source_head":s["source_head"]},"spv",("tests.test_x369_spv_model","tests.test_x369_startup","tests.test_x369_parallel2_contract"))
             source_gate(probe_root,{"source_head":s["source_head"]},"lifecycle",("tests.test_x369_bounded_supervision","tests.test_x369_gfx803_observer","tests.test_x369_fourier_credit","tests.test_x369_stage_trace"))
             import numpy as np
             train=np.load(s["train_ids"]["path"],mmap_mode="r",allow_pickle=False)
@@ -341,6 +350,7 @@ def main():
     q.add_argument("--spv-device-index",type=int,default=0);q.add_argument("--spv-allocation-mib",type=int,default=2048)
     q.add_argument("--spv-tile",type=int,default=16);q.add_argument("--candidate-spv-tile",type=int,action="append")
     q.add_argument("--spv-port-mode",choices=("serial","parallel2"),default="parallel2")
+    q.add_argument("--queue-diagnostic",action="store_true",help="fresh separately registered graphics+compute diagnostic; never original checkpoint continuation")
     q.add_argument("--candidate-spv-port-mode",choices=("serial","parallel2"),action="append")
     q.add_argument("--resident-forward",action="store_true",help="opt-in native HIP graph recurrence for forward-only arms")
     q.add_argument("--resident-tile",type=int,help="optional reusable graph tile; exact live history across tiles")
