@@ -55,8 +55,9 @@ def source_seal(root,src):
             and seal["schema"]=="x369.queue-transition-source.v1" and seal["base_head"]==BASE,
             "sealed transition implementation")
     impl=seal["implementation_head"]
-    require(len(impl)==40 and git(root,"rev-parse",impl+"^").decode().strip()==BASE,
-            "exact isolated forward implementation parent")
+    require(len(impl)==40 and git(root,"rev-parse",impl+"^").decode().strip()=="f13f828697a8695a6b7093b54250d2706fff22fa"
+            and git(root,"rev-parse",impl+"~2").decode().strip()==BASE,
+            "exact isolated forward implementation chain")
     require(not git(root,"diff","--name-only",impl,src["head"],"--","models","scripts","spv/comp").strip(),
             "unsealed executable changes")
     return impl

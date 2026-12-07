@@ -1,4 +1,4 @@
-"""Three serial runtime lifetimes; no learning or Vulkan submissions.
+"""Three serial runtime lifetimes; one fenced forward, no learning.
 Each phase runs under the existing independent lease supervisor.
 """
 import argparse,json,os,sys
@@ -145,6 +145,7 @@ def run(root,phase,lease):
             with span("phase.hip.original_reference"):
                 ref=source_reference(m,pr)
             require(model_digest(m)==MODEL and buffer_digest(m)==expected["buffer_sha256"],"source reference unchanged")
+            require(no_radv(),"HIP reference must not map RADV")
             r["reference"]=save_reference(witness,ref)
         if previous is not None:
             require(seal==previous["seal"] and r["basis_hex"]==previous["basis_hex"]

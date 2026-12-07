@@ -219,6 +219,7 @@ def run(a):
                     w.terminate();w.wait(timeout=5)
         publish(root/"result.json",result)
         print(json.dumps(result,allow_nan=False))
+        if not result["passed"]:raise SystemExit(1)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="action",required=True)
