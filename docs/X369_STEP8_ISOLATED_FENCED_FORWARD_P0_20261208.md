@@ -231,3 +231,70 @@ implementation; old diagnostic seal stays unchanged. Full local
 repository suite, shader tools and actual PID47013 input receipt remain
 unexecuted here. Do not invoke the run subcommand until exact host
 prepare passes and current admission/evidence is verified.
+
+## 8 December — actual persistent learning and performance lifecycle
+
+Operator-reported executed source 3f4d5419 / core bfb15a46, boot
+c1543976: 82/82 integrated CPU tests, 14 modules in 41.41 s, 250
+tracked test files, 17 shader sources validated; plan SHA256
+2b9fd864bf80382f61645f899fa45b62762feb02c92de3f61fb18604d7c2c854.
+Actual PID47013 score certificate replay passed. Both complete
+physical preflights observed PASS. Uninterrupted PID95759 / native
+96095 executed steps9..16, 5/8 accepted, 1200 Vulkan submissions,
+1152 executed and 769 reused segments, 108 revision uploads
+105.57 MiB, four head updates, two coordinate patches, one retained
+route call, no reported numerical refusal or kernel GPU fault;
+native close/fence retirement and group absence reported. Chunk
+32256 tokens /50.948 s =633.11 tok/s below 900; no step16 checkpoint
+or split groups. Original step8 remains immutable. These are operator
+reported evidence, not raw local files independently fetched here.
+
+Eight-update time ceiling35.84s; deficit15.108s. Four-update split
+ceiling17.92s, ~13.1s at observed steady rate, ~4.8s overhead
+allowance. No floor or timing boundary change. Do not infer the
+compile optimization alone will suffice or steady-state acceptance
+is production acceptance.
+
+DASHICORE queue branch 1afc993c explicitly consumes CPU-admitted
+SPIR-V, verifies manifest, source digest, binary digest/magic and
+self-contained source, no fallback on requested cache miss. Legacy
+compile path unchanged. LILA CPU prepare retains exact validated
+blobs by digest, binds manifest via readiness to both isolated
+owners, new persistent-only core pin. Old serial core authority
+unchanged. All 17 original shader files verified self-contained
+through connector. CPU-only extracted helper synthetic byte
+controls 9/9 PASS (exact reuse, changed source/manifest/blob,
+missing blob, symlink, duplicate entry, GPU flag, include refusal).
+Not actual shader compilation or physical pipeline qualification.
+Driver-native pipeline compilation/cache persistence, snapshot/
+IPC costs and terminal evaluation remain to measure. No pipeline
+cache API guessed or deployed. Original 90s deadline, setup and
+close charges, source/native guards unchanged.
+
+Prospective throughput refusal now has explicit failed learning
+receipt only after actual joined native close, synchronized HIP,
+settled mirror hash, original trace/guard and no checkpoint.
+Parent reopens artifact, native/returned, plan/spec, input checkpoint,
+complete trace and rate before operational completion; still requires
+whole process group absent, passive observation, no faults/sidecars.
+The child exits 0 only for this checked disposition; parent records
+passed=false and stops before later groups. Unknown failures remain
+blocked. New CPU controls written. Historical PID95759 blocked lease
+and supervisor sidecars untouched; this is not retroactive admission.
+Existing independent fresh-boot checker remains the only supplied
+operational route around that unresolved historical latch; new
+--admitted-new-boot CPU prepare binds its actual live admitted state
+separately from historical score certificate. It does not run a
+checker, clear a latch or require headless operation. Full source
+readiness and native cache qualification remain unexecuted here.
+
+E8/J+1 and PNP donor crosswalk: PR5 67fbf613 native spectral session
+already has transport_owned/replace_owned/advance_owned/query_owned.
+Actual learned state still uses full advance_owned. Do not fabricate
+sparse spectral sector authority from changed model-bank bytes: the
+basis map can spread one coordinate over multiple sectors. Need actual
+writer dependency closure, packet revision and observer leakage
+certificate; no production spectral math added. PNP projective-column
+and paid joint incidence are exact bounded-chart donors, not evidence
+for unconditional compression or universal acquisition. Keep them
+separate from immediate compilation and lease qualification.

@@ -348,6 +348,8 @@ class Lease:
                 and native["hip_initialized"] is False and native["settled"]["step"]==end
                 and rr["hip_synchronized"] is True and returned["boot_id"]==old["boot_id"]
                 and rr["passed"] is False and returned["passed"] is False
+                and rr["release_admitted"] is False and returned["release_admitted"] is False
+                and native["physical_retirement_certified"] is False
                 and returned["disposition"]=="performance_refused"
                 and rr["checkpoint_written"] is False and returned["checkpoint_sha256"] is None
                 and rr["start"]==start and rr["end"]==end

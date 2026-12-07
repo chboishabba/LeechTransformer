@@ -45,11 +45,16 @@ def prepare_persistent(a):
     shader=dict(validate(binary_dir=root/"shader-binaries"),source_head=src["head"],core_head=read(root/"uninterrupted.json")["spv_forward"]["core_head"])
     publish(root/"persistent-shader-admission.json",shader)
     source_gate(root,{"source_head":src["head"]},"persistent",MODULES)
+    core=Path(read(root/"uninterrupted.json")["spv_forward"]["core_root"])
+    subprocess.run([sys.executable,"-m","unittest","discover","-s","tests","-p","test_admitted_spirv.py"],cwd=core,check=True,timeout=90)
+    publish(root/"persistent-core-cache-tests.json",dict(core_head=shader["core_head"],passed=True,gpu_children_started=0,
+        test_sha256=sha(core/"tests/test_admitted_spirv.py")))
     require(source_identity(ROOT,plan["source_head"])==src and test_inventory()==tests,"unchanged source during CPU readiness")
     publish(root/"persistent-readiness.json",dict(schema="x369.persistent-readiness.v1",passed=True,
         source_head=src["head"],plan_sha256=sha(root/"plan.json"),tests=tests,modules=list(MODULES),
         source_gate_sha256=sha(root/"source_gate_persistent.json"),
-        shader_sha256=sha(root/"persistent-shader-admission.json"),gpu_children_started=0))
+        shader_sha256=sha(root/"persistent-shader-admission.json"),
+        core_cache_test_sha256=sha(root/"persistent-core-cache-tests.json"),gpu_children_started=0))
 
 def check_readiness(root,plan):
     q=read(root/"persistent-readiness.json")
@@ -63,6 +68,10 @@ def check_readiness(root,plan):
             and shader["source_head"]==plan["source_head"] and shader["passed"] is True and shader["gpu_executed"] is False
             and shader["core_head"]==read(root/"uninterrupted.json")["spv_forward"]["core_head"],
             "actual source-bound CPU readiness and shader compilation")
+    core=Path(read(root/"uninterrupted.json")["spv_forward"]["core_root"]);cache=read(root/"persistent-core-cache-tests.json")
+    require(q["core_cache_test_sha256"]==sha(root/"persistent-core-cache-tests.json")
+        and cache==dict(core_head=shader["core_head"],passed=True,gpu_children_started=0,
+            test_sha256=sha(core/"tests/test_admitted_spirv.py")),"exact core cache CPU tests")
     versions={tool:subprocess.check_output([tool,"--version"],text=True,timeout=10).strip()
         for tool in ("glslc","spirv-val")}
     require(versions==shader["tools"],"unchanged admitted shader toolchain")

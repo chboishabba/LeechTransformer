@@ -335,6 +335,39 @@ class BoundedSupervision(unittest.TestCase):
                     lease.requalify_software_refusal(accept_missing_teardown_risk=True,proc_root=proc,kfd_proc_root=kfd,pci_root=pci)
 
 class PerformanceReturn(unittest.TestCase):
+    def test_actual_receipt_reopen(self):
+        from scripts.x369_device_lease import Lease,sha
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);out=root/"uninterrupted";out.mkdir();lease=Lease(root/"lease","device","boot")
+            cp=root/"step8.pt";cp.write_bytes(b"original")
+            def write(name,row):
+                p=root/name;p.write_text(json.dumps(row));return sha(p)
+            spec=write("uninterrupted.json",dict(source_head="source",teacher=dict(path=str(cp)),min_training_tok_s=900))
+            plan=write("plan.json",dict(source_head="source",specs=dict(uninterrupted=spec)))
+            n=write("uninterrupted.native.json",dict(pid=12,pgid=11,session="session",
+                closed=True,fences_retired=True,hip_initialized=False,settled=dict(step=16),physical_retirement_certified=False))
+            rows=[dict(step=t,target_tokens=4032,seconds=6.,baseline_route_guard=True,
+                registered_source_objective_acceptance=True,backward_calls=0,native_model_calls=1) for t in range(9,17)]
+            rr=dict(schema="x369.persistent-performance-refusal.v1",phase="uninterrupted",pid=11,native_pid=12,
+                session="session",plan_sha256=plan,native_sha256=n,hip_synchronized=True,passed=False,
+                checkpoint_written=False,start=8,end=16,floor=900,trace=rows,target_tokens=32256,
+                seconds=48.,target_tok_s=672.,input_checkpoint_sha256=sha(cp),release_admitted=False)
+            ret=dict(schema="x369.persistent-group-returned.v1",phase="uninterrupted",pid=11,native_pid=12,
+                session="session",plan_sha256=plan,native_sha256=n,boot_id="boot",passed=False,
+                checkpoint_sha256=None,disposition="performance_refused",release_admitted=False)
+            old=dict(output=str(out),spec_sha256=spec,source_head="source",pid=11,boot_id="boot",
+                performance_guard_receipt=dict(phase="uninterrupted",native_pid=12,session="session"))
+            def publish(row):
+                digest=write("uninterrupted.performance-refusal.json",row)
+                old["performance_guard_receipt"]["artifact_sha256"]=digest
+                write("uninterrupted.returned.json",dict(ret,artifact_sha256=digest))
+            publish(rr)
+            self.assertTrue(lease.verify_performance_return(old))
+            for changes in (dict(target_tok_s=900.),dict(hip_synchronized=False),dict(checkpoint_written=True),
+                    dict(trace=[dict(v,baseline_route_guard=False) for v in rows]),dict(input_checkpoint_sha256="wrong")):
+                publish(dict(rr,**changes));self.assertFalse(lease.verify_performance_return(old))
+            publish(rr);(out/"step_000016.pt").write_bytes(b"not allowed")
+            self.assertFalse(lease.verify_performance_return(old))
     def test_group_receipt_and_fault_controls(self):
         from scripts.x369_device_lease import Lease
         for label,rc,group,fault,proof_ok in (

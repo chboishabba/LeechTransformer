@@ -45,6 +45,24 @@ class PersistentTransition(unittest.TestCase):
             write(root/"spv_model.observed.json",obs);write(root/"spv_model.lease.json",dict(actual,status="blocked"))
             with self.assertRaises(ValueError):validate_live_predecessor(lease,root,plan,"spv_local")
 
+    def test_new_boot_admission_not_historical_score_authority(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);state=root/"state.json";checked=[]
+            base=dict(status="complete",stage="cold_boot_operational_candidate",pid=None,
+                real_recovery_admitted=False,requires_passive_observer=True,
+                kernel_observation=dict(complete=True,fault_lines=[]))
+            state.write_text(json.dumps(base))
+            plan=dict(predecessor=dict(boot_id=BOOT,operational=dict(boot_id="fresh",state=base,lease_state_sha256=sha(state))))
+            lease=SimpleNamespace(state=state,boot_id="fresh",device="0000:01:00.0",
+                read=lambda:read(state),_verify_boot_receipt=checked.append)
+            self.assertEqual(validate_live_predecessor(lease,root,plan,"spv_model"),base)
+            self.assertEqual(checked,[base])
+            lease.boot_id=BOOT
+            with self.assertRaises(ValueError):validate_live_predecessor(lease,root,plan,"spv_model")
+            lease.boot_id="fresh"
+            state.write_text(json.dumps(dict(base,status="blocked")))
+            with self.assertRaises(ValueError):validate_live_predecessor(lease,root,plan,"spv_model")
+
     def test_session_binding(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td);(p/"plan.json").write_text("{}");base=session_id(p,"spv_model","attempt","model")
