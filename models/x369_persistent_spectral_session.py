@@ -165,6 +165,46 @@ class NativeSpectralSession:
         except BaseException:
             self.close();raise
 
+    def transport_owned(self,lanes,*,previous_generation,next_generation):
+        """Command the native owned source itself; no external tensor claim."""
+        if not self._owned or self._proc is None:raise ValueError("owned native session required")
+        lanes=tuple(lanes)
+        if len(lanes)!=8 or any(type(i) is not int or not 0<=i<16 for i in lanes):
+            raise ValueError("signed lane encoding")
+        previous=_generation(previous_generation);next_id=_generation(next_generation)
+        end=time.monotonic()+90.
+        try:
+            codes=" ".join(map(str,lanes))
+            self._write(f"TRANSPORT_OWNED {previous} {next_id} {codes}\n".encode("ascii"),end)
+            if self._read(end)!="TRANSPORTED_OWNED":raise ValueError("native transport response")
+        except BaseException:
+            self.close();raise
+
+    def replace_owned(self,packets,*,previous_generation,next_generation):
+        """Actual native owned writes, NOT a mask on an external snapshot."""
+        if not self._owned or self._proc is None:raise ValueError("owned native session required")
+        packets=tuple(packets)
+        sectors=tuple(p for p,_,_ in packets)
+        if (len(sectors)>4 or len(set(sectors))!=len(sectors) or
+                any(type(p) is not int or not 0<=p<4 for p in sectors)):
+            raise ValueError("owned write inventory")
+        previous=_generation(previous_generation);next_id=_generation(next_generation)
+        end=time.monotonic()+90.
+        try:
+            labels=" ".join(map(str,sectors))
+            self._write(f"REPLACE_OWNED {previous} {next_id} {len(sectors)} {labels}\n".encode("ascii"),end)
+            for _,x,w in packets:
+                self._write(_row("X",x,self.width//4),end)
+                self._write(_row("W",w,self.width//4),end)
+            row=self._read(end).split()
+            if len(row)!=2 or row[0]!="REPLACED_OWNED":raise ValueError("native owned write response")
+            mask=int(row[1])
+            if not 0<=mask<=15 or mask & ~sum(1<<p for p in sectors):
+                raise ValueError("native dirty mask")
+            return mask
+        except BaseException:
+            self.close();raise
+
     def query_owned(self,*,current_generation,tolerance):
         """Native owner chooses and opens sectors; Python only reads receipt."""
         if not self._owned or self._proc is None:raise ValueError("owned native session required")

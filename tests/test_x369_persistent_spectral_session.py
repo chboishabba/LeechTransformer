@@ -70,4 +70,23 @@ class PersistentSessionTest(unittest.TestCase):
             with self.assertRaises(EOFError):
                 s.query_owned(current_generation=nxt,tolerance=1e9)
 
+    def test_exact_owned_transport_then_sparse_write(self):
+        from models.x369_persistent_spectral_session import NativeSpectralSession
+        exe=os.environ.get("SL_SPECTRAL_SESSION_BIN")
+        if not exe:self.skipTest("explicit native SLR owned session binary required")
+        g=("01"*32,"02"*32,1,2);n=(*g[:2],2,3);n2=(*g[:2],3,3)
+        x=torch.tensor([1.,2.,0.,0.,3.,4.,0.,0.],dtype=torch.float64)
+        w=torch.ones_like(x)
+        with NativeSpectralSession(x,w,generation=g,executable=exe,owned=True) as s:
+            s.transport_owned([13,4,2,3,9,0,6,7],previous_generation=g,next_generation=n)
+            d=s.query_owned(current_generation=n,tolerance=1e-8)
+            self.assertLessEqual(abs(d["score"]-10.),d["error_upper"])
+            self.assertEqual(set(d["opened"]),{0,2})
+            mask=s.replace_owned([(0,torch.tensor([-7.,6.],dtype=x.dtype),
+                torch.tensor([-1.,1.],dtype=x.dtype))],previous_generation=n,next_generation=n2)
+            self.assertEqual(mask,1)
+            d=s.query_owned(current_generation=n2,tolerance=1e-8)
+            self.assertLessEqual(abs(d["score"]-16.),d["error_upper"])
+            self.assertEqual(set(d["opened"]),{0,2})
+
 if __name__=="__main__":unittest.main()
