@@ -1,0 +1,38 @@
+{
+  "schema": "x369.persistent-owner-cpu-extraction.v1",
+  "date": "2026-12-08",
+  "implementation_head": "37868c4bfb914722467cc61fccdc4bd3ddff9494",
+  "scope": "Local CPU extraction; exact named source blobs; not full repository imports or GPU acceptance",
+  "observation": {
+    "first_helper_blob": "30d3a38f56fb5715f1c1cf55411ea478ec4b70f3",
+    "test_groups": 3,
+    "passed": 3,
+    "synthetic_sites": 48384,
+    "updated_helper_blob": "18b3efed92a3d51dc43d801d393a9233d953dc83",
+    "updated_controls": [
+      "full-shape JSON roundtrip",
+      "altered registered trace with recomputed hash refused"
+    ],
+    "updated_passed": 2
+  },
+  "revision": {
+    "module_blob": "548582d582c26709aac165db5c56a202190628e2",
+    "tests_blob": "8b14cffedf89bf40f41f7c295a4489a61fc8a9eb",
+    "passed": 4,
+    "total": 4,
+    "fixture": "actual CPU Torch parameters; copied original model_digest, alias/signature, matches and packing definitions; mock native stream"
+  },
+  "group": {
+    "module_blob": "19b926d84290d1d6727aa8a9b6a8193f27c1a60c",
+    "tests_blob": "483c8ace1266cd81650ee40b9ed29be18e0fd787",
+    "passed": 3,
+    "total": 3,
+    "fixture": "actual local subprocesses, mock lease/journal callbacks and local file latch fixture",
+    "seconds": 1.638
+  },
+  "gpu_children_started": 0,
+  "physical_retirement_certified": false,
+  "release_admitted": false,
+  "checkpoint_promoted": false,
+  "ci_used": false
+}

@@ -110,3 +110,26 @@ executable inventory; a new reviewed source-bound persistent controller
 and seal, actual current score-cross lease chain and full original
 revision/replay preflight are still required. Do not run old diagnostic
 or edit lease state to bypass this boundary.
+
+### Reconciled acceptance and actual CPU receipt
+
+Original step8 is already paid, not outstanding: learning PR5's
+docs/receipts/x369_gate_f_ca603439_20261207/gate_f_step8_summary.json
+binds the operator-reported 24 GPU children, zero observed fault lines,
+actual step0->8 parity (config/model/optimizer/RNG/sampler/step exact),
+six accepted updates, 943.8270993076493 target tok/s and checkpoint
+88e74c7ffd4cce3e9f1c40ac678fc123fc574cd90969b848137b9d09abbf1e52.
+Do not replay this historical acceptance. Current target is step8->16
+with uninterrupted vs split 8->12->16, then original competency
+milestones. Current PID47013 source/exit evidence remains local.
+
+CPU execution receipts in docs/receipts/x369_persistent_owner_cpu_20261208.json
+bind exact helper, protocol and process-group test blobs. Group tests
+ran actual local subprocesses with a fixture lease/observer, 3/3 pass.
+No GPU, CI, actual journal/lease changes, runtime rebuild or deployment.
+No claim that the original mixed-process runtime or new persistent
+owners are physically qualified. Need complete new controller and
+source seal (old seal must continue refusing), actual predecessor
+receipt ingestion/validation, full native revision/replay preflight
+and bounded parity. Do not hand an old diagnostic or an unqualified
+learning command to the operator.
