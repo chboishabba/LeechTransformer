@@ -48,3 +48,20 @@ class InitialBankTests(unittest.TestCase):
         self.assertFalse(arr.flags.writeable)
         with torch.no_grad():m.tok_emb.weight.add_(1)
         with self.assertRaises(ValueError):snap.array("embedding",r.tensors,r.layout)
+
+    def test_exact_initial_values_no_pack_callable(self):
+        from models.x369_bank_snapshot import signature
+        m=fixture().eval();snap=InitialBanks(m,model_digest(m))
+        catalogue=recipes(m,"cpu")
+        # A stand-in basis only exercises manifest mechanics, never native proof.
+        snap._raw["basis"]=bytes(4)
+        snap._signatures={n:tuple(signature(t) for t in r.tensors) for n,r in catalogue.items()}
+        snap._layouts={n:tuple((id(t),tr) for t,tr in r.layout) for n,r in catalogue.items()}
+        def forbidden():raise AssertionError("initial bind must not repack")
+        banks={n:(r.tensors,forbidden) for n,r in catalogue.items()}
+        layouts={n:r.layout for n,r in catalogue.items() if r.layout}
+        values=snap.initial_values(banks,layouts);snap.complete()
+        self.assertEqual({n:v.tobytes() for n,v in values.items()},snap._raw)
+        self.assertTrue(all(not v.flags.writeable for v in values.values()))
+        with torch.no_grad():m.tok_emb.weight.add_(1)
+        with self.assertRaises(ValueError):snap.initial_values(banks,layouts)

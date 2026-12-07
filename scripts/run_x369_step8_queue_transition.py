@@ -167,7 +167,9 @@ def run(a):
                             and r["device"]["queue_policy"]=="graphics_compute_required"
                             and r["initial_bank_seal"]["native_basis_original"] is True
                             and r["initial_bank_seal"]["hip_synchronized_before_vulkan"] is True
-                            and r["initial_bank_seal"]["upload_exact"] is True,
+                            and r["initial_bank_seal"]["upload_exact"] is True
+                            and r["initial_bind_inputs_verified"] is True and r["initial_bind_submitted"] is False
+                            and r["initial_bind_bytes"]==sum(r["initial_bank_seal"]["bank_bytes"].values()),
                             "actual zero-submission setup receipt")
                         require(not list(p.glob("step_*.pt")),"setup-only forbids checkpoints")
                         plans=list(session.glob("plan-*.json"))

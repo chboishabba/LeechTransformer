@@ -337,6 +337,13 @@ class ResidentAR:
         self.init_program=self.s.record((),uploads=tuple(self.dummies))
         if getattr(self,"setup_only",False):
             self.initial_banks.complete()
+            # Exercise the exact initial bind input materialization without
+            # calling Program.run or repacking any source tensor.
+            values=self.initial_banks.initial_values(self.banks,self.bank_layouts)
+            if set(values)!=set(self.banks) or any(v.nbytes!=self.s.slots[n][-1] or v.flags.writeable for n,v in values.items()):
+                raise ValueError("immutable complete initial upload inputs")
+            self.snapshot_bind_bytes=sum(v.nbytes for v in values.values())
+            mark("vulkan.setup.initial_bind_ready","observed",banks=len(values),bytes=self.snapshot_bind_bytes)
             self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
             self.initial_loader=self.s.record((),uploads=tuple(self.banks))
             if self.kind=="resident_ar_consumer_cut_v2":self.buf("coordinate_patch",(2,),np.uint32)

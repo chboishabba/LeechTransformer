@@ -538,7 +538,8 @@ def main_run(a,lease=None):
                 result=dict(plan_sha256=backend.plan_sha,device=backend.s.device_info,
                     allocated_bytes=backend.s.allocated,programs=len(backend.s.programs),
                     vulkan_submissions=0,vulkan_dispatches=0,checkpoint_written=False,
-                    initial_bank_seal=bank_seal)
+                    initial_bank_seal=bank_seal,initial_bind_bytes=backend.snapshot_bind_bytes,
+                    initial_bind_inputs_verified=True,initial_bind_submitted=False)
             require(backend.s.closed and not backend.s.poisoned,"setup-only clean Vulkan teardown")
         with span("snapshot.hip.verify_after_vulkan_close"):
             require(model_digest(model)==before,"setup-only model changed")
