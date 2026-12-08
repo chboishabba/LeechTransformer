@@ -40,11 +40,41 @@ def append(path,row):
         f.write(json.dumps(row,allow_nan=False)+"\n");f.flush();os.fsync(f.fileno())
 def instrument(vk,trace,device,driver):
     """Observe actual Vulkan API calls; not a kernel submission inventory."""
-    modules={};seq=0;counts={"submit":0,"wait":0,"idle":0,"destroy_device":0}
+    modules={};descriptors={};layouts={};seq=0;counts={"submit":0,"wait":0,"idle":0,"destroy_device":0}
     def event(kind,**kw):
         nonlocal seq
         seq+=1;append(trace,dict(seq=seq,kind=kind,pid=os.getpid(),monotonic_ns=time.monotonic_ns(),**kw))
     def ptr(v):return int(vk.ffi.cast("uintptr_t",v))
+    for name in ("vkCreateInstance","vkCreateDevice"):
+        original=getattr(vk,name)
+        def create(*args,_fn=original,_name=name,**kw):
+            event(_name+".begin");r=_fn(*args,**kw);event(_name+".return");return r
+        setattr(vk,name,create)
+    original_descriptor=vk.vkCreateDescriptorSetLayout
+    def descriptor(d,info,allocator):
+        need(info.pNext==vk.ffi.NULL,"unextended original descriptor layout")
+        bindings=[]
+        for i in range(int(info.bindingCount)):
+            b=info.pBindings[i]
+            need(b.pImmutableSamplers==vk.ffi.NULL,"original storage-buffer binding")
+            bindings.append(dict(binding=int(b.binding),descriptor_type=int(b.descriptorType),
+                count=int(b.descriptorCount),stage_flags=int(b.stageFlags)))
+        row=dict(flags=int(info.flags),bindings=bindings)
+        event("descriptor_layout.begin",description=row)
+        h=original_descriptor(d,info,allocator);descriptors[ptr(h)]=row
+        event("descriptor_layout.return",handle=ptr(h));return h
+    vk.vkCreateDescriptorSetLayout=descriptor
+    original_layout=vk.vkCreatePipelineLayout
+    def layout(d,info,allocator):
+        need(info.pNext==vk.ffi.NULL,"unextended original pipeline layout")
+        row=dict(flags=int(info.flags),sets=[descriptors[ptr(info.pSetLayouts[i])] for i in range(int(info.setLayoutCount))],
+            push_ranges=[dict(stage_flags=int(info.pPushConstantRanges[i].stageFlags),
+                offset=int(info.pPushConstantRanges[i].offset),size=int(info.pPushConstantRanges[i].size))
+                for i in range(int(info.pushConstantRangeCount))])
+        event("pipeline_layout.begin",description=row)
+        h=original_layout(d,info,allocator);layouts[ptr(h)]=row
+        event("pipeline_layout.return",handle=ptr(h));return h
+    vk.vkCreatePipelineLayout=layout
     original_enum=vk.vkEnumeratePhysicalDevices
     def enumerate_devices(instance):
         devices=original_enum(instance)
@@ -75,9 +105,11 @@ def instrument(vk,trace,device,driver):
         q=[]
         for i in range(count):
             stage=infos[i].stage
+            need(infos[i].pNext==vk.ffi.NULL and stage.pNext==vk.ffi.NULL
+                and stage.pSpecializationInfo==vk.ffi.NULL,"original unextended compute pipeline")
             q.append(dict(shader_sha256=modules[ptr(stage.module)],entry=vk.ffi.string(stage.pName).decode(),
-                stage=int(stage.stage),flags=int(infos[i].flags),layout=ptr(infos[i].layout),
-                specialization_present=stage.pSpecializationInfo!=vk.ffi.NULL))
+                stage=int(stage.stage),stage_flags=int(stage.flags),flags=int(infos[i].flags),
+                layout=layouts[ptr(infos[i].layout)],specialization_present=False))
         event("compute_pipeline.begin",pipelines=q)
         r=original_pipeline(d,cache,count,infos,allocator,*args,**kw)
         event("compute_pipeline.return",pipelines=q);return r
