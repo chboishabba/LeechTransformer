@@ -45,11 +45,26 @@ def instrument(vk,trace,device,driver):
         nonlocal seq
         seq+=1;append(trace,dict(seq=seq,kind=kind,pid=os.getpid(),monotonic_ns=time.monotonic_ns(),**kw))
     def ptr(v):return int(vk.ffi.cast("uintptr_t",v))
-    for name in ("vkCreateInstance","vkCreateDevice"):
-        original=getattr(vk,name)
-        def create(*args,_fn=original,_name=name,**kw):
-            event(_name+".begin");r=_fn(*args,**kw);event(_name+".return");return r
-        setattr(vk,name,create)
+    original_instance=vk.vkCreateInstance
+    def instance(*args,**kw):
+        event("vkCreateInstance.begin");r=original_instance(*args,**kw)
+        event("vkCreateInstance.return");return r
+    vk.vkCreateInstance=instance
+    original_device=vk.vkCreateDevice
+    def create_device(physical,info,allocator,*args,**kw):
+        need(int(info.queueCreateInfoCount)==1,"one original device queue")
+        q=info.pQueueCreateInfos[0];family=int(q.queueFamilyIndex)
+        props=vk.vkGetPhysicalDeviceQueueFamilyProperties(physical)
+        need(0<=family<len(props) and int(q.queueCount)==1,"actual queue family")
+        flags=int(props[family].queueFlags)
+        both=vk.VK_QUEUE_GRAPHICS_BIT|vk.VK_QUEUE_COMPUTE_BIT
+        # Refuse instead of changing the original receiver's selection.
+        need(family==0 and flags&both==both,"previously qualified graphics/compute family 0")
+        event("vkCreateDevice.begin",queue_family=family,queue_flags=flags,
+            shader_float64=bool(info.pEnabledFeatures!=vk.ffi.NULL and info.pEnabledFeatures.shaderFloat64))
+        r=original_device(physical,info,allocator,*args,**kw)
+        event("vkCreateDevice.return");return r
+    vk.vkCreateDevice=create_device
     original_descriptor=vk.vkCreateDescriptorSetLayout
     def descriptor(d,info,allocator):
         need(info.pNext==vk.ffi.NULL,"unextended original descriptor layout")
@@ -114,14 +129,39 @@ def instrument(vk,trace,device,driver):
         r=original_pipeline(d,cache,count,infos,allocator,*args,**kw)
         event("compute_pipeline.return",pipelines=q);return r
     vk.vkCreateComputePipelines=pipeline
-    for name,key in (("vkQueueSubmit","submit"),("vkWaitForFences","wait"),
-                     ("vkDeviceWaitIdle","idle"),("vkDestroyDevice","destroy_device")):
-        fn=getattr(vk,name)
-        def call(*args,_fn=fn,_key=key,**kw):
-            event(_key+".begin");r=_fn(*args,**kw)
-            if _key!="destroy_device":need(r is None or r==vk.VK_SUCCESS,"successful original "+_key)
-            counts[_key]+=1;event(_key+".return");return r
-        setattr(vk,name,call)
+    pending=set()
+    def success(r,key):
+        need(r is None or r==vk.VK_SUCCESS,"successful original "+key)
+    original_submit=vk.vkQueueSubmit
+    def submit(queue,count,infos,fence):
+        f=ptr(fence);need(f!=0 and f not in pending,"fresh application fence")
+        event("submit.begin",fence=f,submit_count=int(count))
+        # Mark debt before entering the driver, never after an ambiguous return.
+        pending.add(f)
+        r=original_submit(queue,count,infos,fence);success(r,"submit")
+        counts["submit"]+=1;event("submit.return",fence=f);return r
+    vk.vkQueueSubmit=submit
+    original_wait=vk.vkWaitForFences
+    def wait(d,count,fences,wait_all,timeout):
+        fs=[ptr(fences[i]) for i in range(int(count))]
+        need(fs and len(fs)==len(set(fs)) and set(fs)<=pending and wait_all==vk.VK_TRUE
+            and 0<int(timeout)<=90_000_000_000,"bounded exact application fence debt")
+        event("wait.begin",fences=fs,timeout_ns=int(timeout))
+        r=original_wait(d,count,fences,wait_all,timeout);success(r,"wait")
+        pending.difference_update(fs);counts["wait"]+=1;event("wait.return",fences=fs);return r
+    vk.vkWaitForFences=wait
+    original_idle=vk.vkDeviceWaitIdle
+    def idle(d):
+        need(not pending,"all original application fences already retired")
+        event("idle.begin");r=original_idle(d);success(r,"idle")
+        counts["idle"]+=1;event("idle.return");return r
+    vk.vkDeviceWaitIdle=idle
+    original_destroy=vk.vkDestroyDevice
+    def destroy(d,allocator):
+        need(not pending and counts["idle"]==1,"checked idle before device destroy")
+        event("destroy_device.begin");r=original_destroy(d,allocator)
+        counts["destroy_device"]+=1;event("destroy_device.return");return r
+    vk.vkDestroyDevice=destroy
     return event,counts
 def worker(a):
     lroot,core,b,driver=setup(a);out=a.output.resolve(strict=True);start=read(out/"run-start.json")
@@ -155,7 +195,7 @@ def worker(a):
             receiver.main();f.flush();os.fsync(f.fileno())
         rows=[json.loads(s) for s in (out/"receiver.jsonl").read_text().splitlines() if s.strip()]
         r=result_check(rows[-1],a.size,a.fp64)
-        need(counts["submit"]>0 and counts["wait"]>0 and counts["idle"]==counts["destroy_device"]==1,
+        need(counts["submit"]>0 and counts["wait"]==counts["submit"] and counts["idle"]==counts["destroy_device"]==1,
             "actual compute and checked device teardown")
         need(build_identity(a.native_receipt)==b and icd_identity(a.icd)==driver,"unchanged native identities")
         exact_checkout(core,CORE)
