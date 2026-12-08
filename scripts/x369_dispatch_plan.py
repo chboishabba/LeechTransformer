@@ -3,6 +3,17 @@ import hashlib,json,os,re,uuid
 from pathlib import Path
 from scripts.x369_stage_trace import span
 
+def setup_inventory(programs):
+    """Independent exact resource cardinalities on the recorded plan."""
+    stages=[s for p in programs for s in p["stages"]]
+    def abi(s):return len(s["ports"]),len(bytes.fromhex(s["push_hex"]))
+    pipelines={(s["shader"],abi(s)) for s in stages}
+    layouts={abi(s) for s in stages}
+    descriptors={(abi(s),tuple(p["name"] for p in s["ports"])) for s in stages}
+    return dict(descriptor_requests=len(stages),descriptor_creates=len(descriptors),
+        layout_requests=len(pipelines),layout_creates=len(layouts),
+        command_pool_requests=len(programs),command_pool_creates=int(bool(programs)))
+
 def save_plan(stream,segments,layers,core_head,*,initial_bank_seal=None):
     dest=Path(os.environ["X369_DISPATCH_PLAN_DIR"]).resolve(strict=True)
     if not dest.is_dir():raise ValueError("existing local diagnostic directory required")
@@ -29,6 +40,10 @@ def save_plan(stream,segments,layers,core_head,*,initial_bank_seal=None):
         initial_bank_seal=initial_bank_seal,
         programs=[dict(index=i,uploads=list(p.uploads),downloads=list(p.downloads),stages=list(p.shaders))
             for i,p in enumerate(stream.programs)])
+    if getattr(stream,"reuse_setup",False):
+        expected=setup_inventory(body["programs"])
+        if stream.setup_counts!=expected:raise ValueError("exact immutable resource reuse inventory")
+        body["setup_reuse"]=dict(expected)
     with span("vulkan.setup.plan_encode"):
         raw=json.dumps(body,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
     digest=hashlib.sha256(raw).hexdigest()

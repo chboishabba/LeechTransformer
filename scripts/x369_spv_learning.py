@@ -240,7 +240,9 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
     has_affine=final is not None and final[-1].weight.requires_grad
     affine_visit=has_affine and t%4==2
     retained={"want_final_affine":affine_visit,"want_final_route":route_visit};source,routes=source_observe(model,problem,retained=retained)
-    base,ce,n=source;native=backend.run(problem)
+    base,ce,n=source
+    if getattr(backend,"isolated_revision_protocol",False):backend.begin_step(t,source,routes)
+    native=backend.run(problem)
     require_baseline(source,routes,native)
     calls=1;accepted=False;winning_guard=None;reopened_blocks=0;trials=[];credit=None
     if t%2:
@@ -336,6 +338,8 @@ def consumer_cut_step(backend,model,problem,t,lr,sigma):
     finally:
         if not accepted:
             with span("learning.rollback",parameter=name):p.copy_(old)
+    if getattr(backend,"isolated_revision_protocol",False):
+        backend.finish_step(accepted,current if accepted else None,ordered if accepted else None)
     after=backend.receipt()
     return dict(parameter=name,accepted=accepted,source_reopened=calls>1,
         original_source_objective_acceptance=all(getattr(b.moe,"_fixed_executor","source")=="source" for b in model.blocks),

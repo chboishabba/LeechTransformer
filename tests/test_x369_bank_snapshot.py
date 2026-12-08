@@ -65,3 +65,61 @@ class InitialBankTests(unittest.TestCase):
         self.assertTrue(all(not v.flags.writeable for v in values.values()))
         with torch.no_grad():m.tok_emb.weight.add_(1)
         with self.assertRaises(ValueError):snap.initial_values(banks,layouts)
+
+    def test_live_seal_readonly_hash_owner_and_copy_on_write(self):
+        from types import MappingProxyType
+        from models.x369_bank_snapshot import signature,writable_bank,digest
+        m=fixture().eval();snap=InitialBanks(m,model_digest(m))
+        catalogue=recipes(m,"cpu")
+        # Synthetic basis only exercises the already-sealed byte owner.
+        # No claim that this is the actual HIP normalization.
+        snap._raw["basis"]=bytes(4)
+        snap._raw=MappingProxyType(dict(snap._raw))
+        snap._sealed_hashes=MappingProxyType({n:digest(v) for n,v in snap._raw.items()})
+        snap.receipt={"bank_hashes":dict(snap._sealed_hashes)}
+        snap._live_peer_imported=True
+        snap._signatures={n:tuple(signature(t) for t in r.tensors) for n,r in catalogue.items()}
+        snap._layouts={n:tuple((id(t),tr) for t,tr in r.layout) for n,r in catalogue.items()}
+        banks={n:(r.tensors,None) for n,r in catalogue.items()}
+        layouts={n:r.layout for n,r in catalogue.items() if r.layout}
+        values,hashes=snap.initial_values_and_hashes(banks,layouts)
+        self.assertEqual(hashes,{n:digest(a.tobytes()) for n,a in values.items()})
+        self.assertTrue(all(a.base is snap._raw[n] for n,a in values.items()))
+        with self.assertRaises(TypeError):snap._raw["embedding"]=b"changed"
+        old=values["embedding"];new=writable_bank(old)
+        new.view(np.uint32)[0]^=1
+        self.assertNotEqual(new.tobytes(),old.tobytes())
+        self.assertEqual(digest(old.tobytes()),hashes["embedding"])
+        self.assertIs(writable_bank(new),new)
+        snap.receipt["bank_hashes"]["embedding"]="changed"
+        with self.assertRaises(ValueError):snap.initial_values_and_hashes(banks,layouts)
+
+    def test_changed_storage_incidence_not_packed_bank_clique(self):
+        from models.x369_spv_model import fingerprint,changed_bank_closure
+        a=torch.tensor([1.]);b=torch.tensor([2.]);c=torch.tensor([3.])
+        alias=a.view_as(a)
+        banks={"mixed":((a,b),None),"a_alias":((alias,),None),
+               "unrelated":((b,c),None),"empty":((),None)}
+        def state():return {n:tuple(fingerprint(v) for v in ts) for n,(ts,_) in banks.items()}
+        before=state()
+        self.assertEqual(changed_bank_closure(banks,before,before),set())
+        a.add_(1)
+        self.assertEqual(changed_bank_closure(banks,before,state()),{"mixed","a_alias"})
+        before=state();b.add_(1)
+        self.assertEqual(changed_bank_closure(banks,before,state()),{"mixed","unrelated"})
+        before=state();del before["mixed"]
+        self.assertEqual(changed_bank_closure(banks,before,state()),{"mixed","a_alias","unrelated"})
+        before=state();del before["empty"]
+        self.assertEqual(changed_bank_closure(banks,before,state()),{"empty"})
+        with self.assertRaises(ValueError):changed_bank_closure(banks,{},{"mixed":()})
+        before=state();before["mixed"]=()
+        with self.assertRaises(ValueError):changed_bank_closure(banks,before,state())
+
+    def test_live_join_refuses_cpu_and_missing_native_seal(self):
+        m=fixture().eval();snap=InitialBanks(m,model_digest(m))
+        with self.assertRaises(ValueError):snap.verify_live_join(m,{"model_sha256":model_digest(m)})
+        # A CPU fixture cannot manufacture HIP authority, even when
+        # private metadata is filled. Physical positive remains a gate.
+        snap._signatures={}
+        snap._native_seal_bytes="{}"
+        with self.assertRaises(ValueError):snap.verify_live_join(m,{})

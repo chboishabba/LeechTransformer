@@ -27,6 +27,8 @@ def core_module(root,head):
     for n in ("gpu_vulkan_stream","gpu_vulkan_dispatcher","gpu_common_methods"):
         if Path(sys.modules[n].__file__).resolve()!=root/(n+".py"):
             raise ValueError("wrong pinned DASHICORE module: "+n)
+    if hasattr(m,"pipeline_bytes") and Path(m.pipeline_bytes.__file__).resolve()!=root/"gpu_pipeline_cache.py":
+        raise ValueError("wrong pinned DASHICORE pipeline cache module")
     return m
 
 def layout(m):

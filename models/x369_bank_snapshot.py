@@ -2,7 +2,9 @@
 CPU numerical substitute. Literal packing is a bit permutation only.
 """
 from dataclasses import dataclass
+from types import MappingProxyType
 import hashlib
+import json
 import numpy as np
 import torch
 from torch import nn
@@ -130,15 +132,50 @@ class InitialBanks:
             model_sha256=self.manifest["model_sha256"],bank_hashes={n:digest(raw) for n,raw in self._raw.items()},
             bank_bytes={n:len(raw) for n,raw in self._raw.items()},
             native_basis_original=True,upload_exact=True,hip_synchronized_before_vulkan=True)
+        # Capture every named source tensor, including those outside the
+        # packed ABI. The private receipt bytes bind the original seal.
+        self._native_seal_bytes=json.dumps(self.receipt,sort_keys=True,separators=(",",":"))
+        self._native_source_versions={n:signature(t) for n,t in
+            list(m.named_parameters(remove_duplicate=False))+list(m.named_buffers(remove_duplicate=False))}
         return self.receipt
+
+    def verify_live_join(self,m,seal):
+        """No second device readback after the synchronized source seal.
+
+        Only for the same exclusive HIP owner, with no intervening
+        mutation outside the admitted versioned copy_/add_ protocol.
+        The independent native structural mirror still verifies the
+        actual initial model and bank hashes.
+        """
+        require(m is self._model and m.head.weight.device.type=="cuda"
+                and self._signatures is not None and getattr(self,"_native_seal_bytes",None) is not None
+                and json.dumps(seal,sort_keys=True,separators=(",",":"))==self._native_seal_bytes
+                and json.dumps(self.receipt,sort_keys=True,separators=(",",":"))==self._native_seal_bytes,
+                "actual synchronized HIP source seal")
+        _,topology=names_and_aliases(m,"cuda")
+        require(topology==self.manifest["topology"],"unchanged source alias topology at join")
+        current={n:signature(t) for n,t in
+            list(m.named_parameters(remove_duplicate=False))+list(m.named_buffers(remove_duplicate=False))}
+        require(current==self._native_source_versions,"unchanged complete HIP source revisions at join")
+        return seal["model_sha256"]
+
     def export_native_basis(self):
         require(self._signatures is not None and "basis" in self._raw,
                 "native seal required")
         return self._raw["basis"]
 
     def adopt_retired_hip_seal(self,m,seal,basis):
-        """CPU-only record worker. Caller validates predecessor exit and
-        plan/source/boot binding; native bytes are never recomputed on CPU."""
+        """Serial diagnostic: caller validates actual predecessor exit."""
+        self._adopt_sealed_hip_bytes(m,seal,basis)
+
+    def adopt_live_hip_seal(self,m,seal,basis):
+        """Live isolated peer: caller validates the active supervised group,
+        exact source and synchronized HIP seal; no retirement claim."""
+        self._adopt_sealed_hip_bytes(m,seal,basis)
+        self._live_peer_imported=True
+
+    def _adopt_sealed_hip_bytes(self,m,seal,basis):
+        """Literal source ABI and original HIP normalization bytes only."""
         require(m is self._model and self._signatures is None,"one CPU phase seal")
         require(seal.get("schema")=="x369.initial-bank-native-seal.v1"
                 and seal.get("model_sha256")==self.manifest["model_sha256"]
@@ -162,7 +199,10 @@ class InitialBanks:
             expected=self.manifest["banks"][n]
             require(recipe_identity(r,names)=={k:expected[k] for k in ("kind","tensors","layout")},
                     "CPU phase bank ABI")
-        self._raw=raw
+        self._raw=MappingProxyType(raw)
+        # All raw values are immutable bytes, already verified against the
+        # actual native seal above. Keep a private copy of the hash map.
+        self._sealed_hashes=MappingProxyType(dict(seal["bank_hashes"]))
         self._signatures={n:tuple(signature(t) for t in r.tensors) for n,r in live.items()}
         self._layouts={n:tuple((id(t),tr) for t,tr in r.layout) for n,r in live.items()}
         self.receipt=seal
@@ -182,3 +222,21 @@ class InitialBanks:
     def initial_values(self,banks,layouts):
         require(set(banks)==set(self._raw),"complete initial bind")
         return {n:self.array(n,ts,layouts.get(n)) for n,(ts,_) in banks.items()}
+
+    def initial_values_and_hashes(self,banks,layouts):
+        require(getattr(self,"_live_peer_imported",False) is True
+                and isinstance(self._raw,MappingProxyType)
+                and isinstance(self._sealed_hashes,MappingProxyType),
+                "verified immutable live bank seal")
+        values=self.initial_values(banks,layouts)
+        require(set(values)==set(self._sealed_hashes)
+                and self.receipt["bank_hashes"]==self._sealed_hashes
+                and all(type(self._raw[n]) is bytes and a.base is self._raw[n]
+                        and not a.flags.writeable and a.nbytes==len(self._raw[n])
+                        for n,a in values.items()),"exact sealed byte owner")
+        return values,dict(self._sealed_hashes)
+
+def writable_bank(a):
+    """Copy only on the first actual word mutation of a sealed view."""
+    return a if a.flags.writeable else a.copy()
+

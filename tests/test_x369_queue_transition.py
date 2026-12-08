@@ -17,6 +17,11 @@ class Transition(unittest.TestCase):
         validate_spec(self.old,self.new)
         s=copy.deepcopy(self.new);s["queue_transition"]["variant"]="split";s["chunk_steps"]=4
         validate_spec(self.old,s)
+    def test_cache_core_only_in_persistent_authority(self):
+        s=copy.deepcopy(self.new);s["spv_forward"]["core_head"]=PERSISTENT_CACHE_CORE
+        validate_spec(self.old,s,persistent=True)
+        with self.assertRaises(ValueError):validate_spec(self.old,s)
+        with self.assertRaises(ValueError):validate_spec(self.old,self.new,persistent=True)
     def test_rejects_changed_settings(self):
         for key,value in (("batch",32),("steps",64),("seed",43),("learning_rate",.02),
                           ("min_training_tok_s",0),("unreviewed",True),("chunk_steps",16)):

@@ -1,4 +1,4 @@
-"""Three serial runtime lifetimes; no learning or Vulkan submissions.
+"""Three serial runtime lifetimes; one fenced forward, no learning.
 Each phase runs under the existing independent lease supervisor.
 """
 import argparse,json,os,sys
@@ -6,7 +6,7 @@ from pathlib import Path
 from scripts.x369_queue_transition import CORE,MODEL,RADV,require,sha,read,validate_transition,failed_boot
 from scripts.x369_device_lease import device_session,write_atomic
 ROOT=Path(__file__).resolve().parents[1]
-PHASES=("hip_before","vulkan_record","hip_after")
+PHASES=("hip_before","vulkan_forward","hip_after")
 
 def identity(root,plan,phase,boot_id):
     return dict(schema="x369.runtime-phase.v1",phase=phase,plan_sha256=sha(root/"plan.json"),
@@ -44,14 +44,16 @@ def run(root,phase,lease):
     from scripts.x369_startup import host_admission,model_bytes,upload_complete,buffer_digest
     from scripts.x369_stage_trace import span,mark
     from models.x369_fixed_recurrent_executor import set_mode
-    from scripts.train_lila_dense_gpu_smoke import assert_gpu
+    from scripts.train_lila_dense_gpu_smoke import assert_gpu,deterministic_indices
+    from scripts.x369_geometric_learning import task
+    from scripts.x369_isolated_forward import input_identity,source_reference,save_reference,load_reference,compare_reference
     from models.x369_spv_model import ResidentAR,policy
     spec=root/"uninterrupted.json";plan=read(root/"plan.json");s=read(spec)
     ident=identity(root,plan,phase,lease.boot_id)
     begin=read(root/"run-start.json")
     require(not failed_boot(lease.boot_id) and lease.device=="0000:01:00.0"
             and begin["boot_id"]==lease.boot_id and begin["plan_sha256"]==ident["plan_sha256"]
-            and begin.get("phase_isolation") is True and begin.get("setup_only") is True
+            and begin.get("phase_isolation") is True and begin.get("fenced_forward_only") is True
             and os.environ.get("X369_TRANSITION_PLAN_SHA")==ident["plan_sha256"]
             and os.environ.get("X369_RADV_SHA256")==RADV and os.environ.get("X369_STAGE_TRACE")=="1"
             and os.environ.get("DASHI_VULKAN_SETUP_TRACE")=="1" and not os.environ.get("RADV_QUEUE_DISABLE")
@@ -66,7 +68,7 @@ def run(root,phase,lease):
     if phase!="hip_before":
         previous=checked_predecessor(root,plan,"hip_before",lease.boot_id)
     if phase=="hip_after":
-        recorded=checked_predecessor(root,plan,"vulkan_record",lease.boot_id)
+        recorded=checked_predecessor(root,plan,"vulkan_forward",lease.boot_id)
         require(recorded["seal"]==previous["seal"],"recorded source bank identity")
     require_current_predecessor(root,phase,lease,begin)
     require(not torch.cuda.is_initialized() and no_radv(),"fresh process, no initialized HIP or mapped RADV")
@@ -85,18 +87,33 @@ def run(root,phase,lease):
     require_current_predecessor(root,phase,lease,begin)
     lease.arm(source_head=s["source_head"],spec_sha256=sha(spec),output=str(root),
               stage="runtime_phase."+phase)
-    if phase=="vulkan_record":
+    rows=deterministic_indices(len(tr),s["batch"],9,s["seed"])
+    cpu_problem=task(torch.as_tensor(tr[rows].copy(),dtype=torch.long),"ar",old["prefix"],s["seed"]+9,old["rounds"])
+    inputs=input_identity(cpu_problem,rows)
+    witness=Path(begin["local_capture"])/"source-reference.npz"
+    if previous is not None:require(inputs==previous["inputs"],"exact original step9 input rows")
+    if phase=="vulkan_forward":
         basis=bytes.fromhex(previous["basis_hex"])
         snapshot.adopt_retired_hip_seal(m,previous["seal"],basis)
-        with span("phase.vulkan.record_only"):
-            with ResidentAR(m,s["batch"],tr.shape[1]-1,p,setup_only=True,initial_banks=snapshot) as backend:
-                require(backend.s.setup_only and backend.s.submissions==0 and backend.s.dispatches==0
-                        and backend.plan_sha is not None,"strict record-only boundary")
+        reference=load_reference(witness,previous["reference"])
+        with span("phase.vulkan.fenced_forward"):
+            with ResidentAR(m,s["batch"],tr.shape[1]-1,p,initial_banks=snapshot,isolated_forward=True) as backend:
+                require(not backend.s.setup_only and backend.plan_sha is not None,"explicit isolated forward boundary")
+                native=backend.run(cpu_problem,full=True)
+                credit,credit_receipt=backend.head_credit(cpu_problem)
+                require(backend.s.submissions>0 and backend.s.dispatches>0
+                        and backend.s.submission_state=="retired" and not backend.s.poisoned,
+                        "all actual Vulkan work returned from fences")
                 r=dict(seal=snapshot.receipt,device=backend.s.device_info,
                        dispatch_plan_sha256=backend.plan_sha,programs=len(backend.s.programs),
                        allocated_bytes=backend.s.allocated,initial_bind_bytes=backend.snapshot_bind_bytes,
-                       vulkan_submissions=0,vulkan_dispatches=0)
+                       vulkan_submissions=backend.s.submissions,vulkan_dispatches=backend.s.dispatches,
+                       initial_upload=backend.isolated_bind_receipt,initial_dummy_upload=backend.isolated_init_receipt,
+                       forward_receipt=native["receipt"],full_receipt=native["full_receipt"],head_credit_receipt=credit_receipt,
+                       fences_retired=True)
+                obs=tuple(backend.observations)
             require(backend.s.closed and not backend.s.poisoned,"Vulkan native close")
+        r["numerical"]=compare_reference(reference,native,credit,obs)
         require(not torch.cuda.is_initialized() and model_digest(m)==MODEL
                 and buffer_digest(m)==expected["buffer_sha256"],"CPU source unchanged; HIP uninitialized")
         r.update(hip_initialized=False,closed=True)
@@ -123,12 +140,19 @@ def run(root,phase,lease):
         require(no_radv(),"HIP phase unexpectedly mapped RADV")
         r=dict(seal=seal,basis_hex=snapshot.export_native_basis().hex(),runtime=gpu,
                radv_mapped=False)
+        if phase=="hip_before":
+            pr=tuple(t.to("cuda:0") if isinstance(t,torch.Tensor) else t for t in cpu_problem)
+            with span("phase.hip.original_reference"):
+                ref=source_reference(m,pr)
+            require(model_digest(m)==MODEL and buffer_digest(m)==expected["buffer_sha256"],"source reference unchanged")
+            require(no_radv(),"HIP reference must not map RADV")
+            r["reference"]=save_reference(witness,ref)
         if previous is not None:
             require(seal==previous["seal"] and r["basis_hex"]==previous["basis_hex"]
                     and gpu==previous["runtime"],"fresh HIP phase exact parity")
     require(source_identity(ROOT,s["source_head"])==src and admission(s,root)==assets,"source or assets changed")
     write_atomic(root/(phase+".json"),dict(identity=ident,pid=os.getpid(),passed=True,
-        checkpoint_written=False,release_admitted=False,**r))
+        checkpoint_written=False,release_admitted=False,inputs=inputs,**r))
     mark("phase.return","observed",phase=phase)
 
 def main():

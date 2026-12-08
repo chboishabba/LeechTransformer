@@ -38,7 +38,7 @@ def policy(spec):
         if (not isinstance(q,dict) or set(q)!={"policy","fence_timeout_ns"}
                 or q["policy"]!="graphics_compute_required" or type(q["fence_timeout_ns"]) is not int
                 or not 500_000_000<=q["fence_timeout_ns"]<=2_000_000_000
-                or p["core_head"]!="bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda" or p.get("port_mode")!="parallel2"
+                or p["core_head"] not in ("bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda","2fce981d1a8f872a94d898d766fd5b7e1d2663a0") or p.get("port_mode")!="parallel2"
                 or p.get("tile_tokens")!=16):
             raise ValueError("pinned changed-topology diagnostic policy")
     return p
@@ -49,11 +49,45 @@ def cpu_array(t):
     if not np.isfinite(a).all():raise ValueError("finite source tensor")
     return a
 
+def mirror_array(t):
+    # Exact layout transport on an isolated CPU structural mirror only.
+    if t.dtype!=torch.float32 or t.device.type!="cpu":raise ValueError("literal FP32 mirror tensor")
+    a=t.detach().contiguous().numpy().reshape(-1)
+    if not np.isfinite(a).all():raise ValueError("finite mirror tensor")
+    return a
+
 def fingerprint(t):
     # Valid under exclusive source owner: all admitted updates use copy_
     # or add_, never .data / foreign alias writes. Full checkpoint digest
     # is checked by the runner. A fresh child rebuilds all resident banks.
     return (id(t),t.data_ptr(),t._version,tuple(t.shape),tuple(t.stride()),str(t.dtype),str(t.device))
+
+def changed_bank_closure(banks,previous,current):
+    """Exact affected storage incidence under the exclusive revision owner.
+
+    Missing previous signature is an explicit full-repack request, not
+    evidence that every other bank is dirty. Retain all aliases of each
+    genuinely changed storage owner and all explicitly requested banks.
+    This is structural acquisition coverage, not a numerical equality
+    claim; affected packed bytes are still independently hashed.
+    """
+    if set(current)!=set(banks) or not set(previous)<=set(banks):
+        raise ValueError("complete bank signature inventory")
+    storage=set();forced=set()
+    for n,(ts,_) in banks.items():
+        now=current[n];old=previous.get(n)
+        if len(now)!=len(ts) or (old is not None and len(old)!=len(ts)):
+            raise ValueError("bank signature extent")
+        if old is None:
+            forced.add(n)
+            # A forced repack may also follow a source mutation whose
+            # prior signature was removed. Conservatively charge aliases.
+            storage.update(t.untyped_storage().data_ptr() for t in ts)
+        else:
+            storage.update(t.untyped_storage().data_ptr()
+                for t,a,b in zip(ts,old,now) if a!=b)
+    return forced|{n for n,(ts,_) in banks.items()
+                   if any(t.untyped_storage().data_ptr() in storage for t in ts)}
 
 def retained_route_fault_report(obs,k,limit=8):
     """Decode the existing uint32 observation ABI without another GPU read."""
@@ -74,7 +108,7 @@ class RetainedRouteBaselineRefusal(ValueError):
     pass
 
 class ResidentAR:
-    def __init__(self,model,B,T,p,*,setup_only=False,initial_banks=None):
+    def __init__(self,model,B,T,p,*,setup_only=False,initial_banks=None,isolated_forward=False,peer_hip_reserved=None):
         if (model.training or model.cfg.attention_mode!="kv"
                 or not 1<=T<=min(model.cfg.block_size,512) or B<1):
             raise ValueError("ordinary original KV AR source domain")
@@ -84,19 +118,28 @@ class ResidentAR:
         if self.D%24 or self.D//self.H%24:raise ValueError("source Leech head chart")
         # Before opening/allocating the Vulkan owner, account for the
         # actual current HIP reservation and full registered Vulkan cap.
-        self.cpu_record_phase=(setup_only and initial_banks is not None
+        if type(isolated_forward) is not bool or (setup_only and isolated_forward):
+            raise ValueError("exclusive isolated forward authority")
+        self.isolated_forward=isolated_forward
+        if peer_hip_reserved is not None and (not isolated_forward or type(peer_hip_reserved) is not int or peer_hip_reserved<=0):
+            raise ValueError("explicit live peer reservation")
+        self._peer_hip_reserved=peer_hip_reserved or 0
+        self.cpu_record_phase=((setup_only or isolated_forward) and initial_banks is not None
             and getattr(initial_banks,"_phase_imported",False) is True
             and model.head.weight.device.type=="cpu")
+        if isolated_forward and not self.cpu_record_phase:raise ValueError("isolated forward requires imported CPU bank seal")
+        if peer_hip_reserved is not None and not getattr(initial_banks,"_live_peer_imported",False):
+            raise ValueError("persistent owner requires active isolated peer seal")
         if self.cpu_record_phase:
             if torch.cuda.is_initialized():raise ValueError("record worker must not initialize HIP")
-            if p["allocation_bytes"]>p["combined_budget_bytes"]:raise ValueError("Vulkan cap")
+            if self._peer_hip_reserved+p["allocation_bytes"]>p["combined_budget_bytes"]:raise ValueError("isolated peer HIP reservation plus Vulkan cap")
         elif torch.cuda.memory_reserved(model.head.weight.device)+p["allocation_bytes"]>p["combined_budget_bytes"]:
             raise ValueError("startup HIP reservation plus Vulkan cap exceeds combined budget")
         self.setup_only=setup_only
         self.initial_banks=initial_banks
         if setup_only and initial_banks is None:raise ValueError("sealed pre-Vulkan initial bank snapshot required")
         if initial_banks is not None:
-            if not setup_only or initial_banks._model is not model or initial_banks._signatures is None:
+            if not (setup_only or isolated_forward) or initial_banks._model is not model or initial_banks._signatures is None:
                 raise ValueError("snapshot authorized only for sealed record-only experiment")
         with span("vulkan.setup.core_import"):
             self.core=core_module(p["core_root"],p["core_head"])
@@ -104,9 +147,9 @@ class ResidentAR:
         opts={} if self.queue_diagnostic is None else dict(queue_policy=self.queue_diagnostic["policy"],
             fence_timeout_ns=self.queue_diagnostic["fence_timeout_ns"])
         if self.queue_diagnostic is not None and B!=64:raise ValueError("original B64 diagnostic")
-        if setup_only:
-            if self.queue_diagnostic is None:raise ValueError("explicit diagnostic setup-only policy")
-            opts["setup_only"]=True
+        if setup_only or isolated_forward:
+            if self.queue_diagnostic is None:raise ValueError("explicit isolated diagnostic policy")
+            opts["setup_only"]=setup_only
         with span("vulkan.setup.stream_create",queue_policy=opts.get("queue_policy","auto")):
             self.s=self.core.ResidentStream(device_index=p["device_index"],max_allocation_bytes=p["allocation_bytes"],
                 vendor_id=0x1002,shader_dir=ROOT/"spv"/"comp",**opts)
@@ -134,7 +177,7 @@ class ResidentAR:
     def check_budget(self):
         # Conservative: charge all Vulkan allocations incl host-visible
         # staging plus Torch reserve; driver overhead separately monitored.
-        paid=self.s.allocated+(0 if getattr(self,"cpu_record_phase",False) else torch.cuda.memory_reserved(self.device))
+        paid=self.s.allocated+(getattr(self,"_peer_hip_reserved",0) if getattr(self,"cpu_record_phase",False) else torch.cuda.memory_reserved(self.device))
         self.combined_peak=max(self.combined_peak,paid)
         if paid>self.combined_budget:raise ValueError("combined Vulkan/Torch resident allocation budget")
 
@@ -342,7 +385,7 @@ class ResidentAR:
         self.credit_program=self.s.record((credit,),downloads=("head_credit",))
         self.resident_credit_program=self.s.record((credit,))
         self.init_program=self.s.record((),uploads=tuple(self.dummies))
-        if getattr(self,"setup_only",False):
+        if getattr(self,"setup_only",False) or getattr(self,"isolated_forward",False):
             self.initial_banks.complete()
             # Exercise the exact initial bind input materialization without
             # calling Program.run or repacking any source tensor.
@@ -368,7 +411,10 @@ class ResidentAR:
         if getattr(self,"setup_only",False):
             mark("vulkan.setup.no_submit_boundary","observed",programs=len(self.s.programs),allocated_bytes=self.s.allocated)
             return
-        self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies});self.submissions+=1
+        _,init_receipt=self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies});self.submissions+=1
+        if getattr(self,"isolated_forward",False):
+            self.isolated_init_receipt=init_receipt
+            return
         self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
         self.initial_loader=self.s.record((),uploads=tuple(self.banks))
         if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":
@@ -379,25 +425,52 @@ class ResidentAR:
         if getattr(self,"setup_only",False):raise RuntimeError("setup-only forbids binding or learning")
         earliest=len(self.segments)
         signatures={n:tuple(fingerprint(t) for t in ts) for n,(ts,_) in self.banks.items()}
+        isolated=getattr(self,"isolated_forward",False)
+        if isolated and (torch.cuda.is_initialized() or self.model.head.weight.device.type!="cpu"):
+            raise ValueError("isolated forward cannot initialize HIP")
         if not self.weight_hashes:
-            with span("interop.hip.initial_bank_readback"):
-                values={n:pack() for n,(_,pack) in self.banks.items()}
+            sealed=isolated and getattr(self,"_isolated_revision_owner",False)
+            if sealed:
+                values,hashes=self.initial_banks.initial_values_and_hashes(self.banks,self.bank_layouts)
+            elif isolated:
+                values=self.initial_banks.initial_values(self.banks,self.bank_layouts)
+            else:
+                with span("interop.hip.initial_bank_readback"):
+                    values={n:pack() for n,(_,pack) in self.banks.items()}
             _,q=self.initial_loader.run(values)
+            if isolated:self.isolated_bind_receipt=q
             self.submissions+=1;self.revision_uploads+=len(values);self.revision_bytes+=q["upload_bytes"]
-            self.weight_hashes={n:hashlib.sha256(a.tobytes()).hexdigest() for n,a in values.items()}
-            if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":self.bank_bytes={n:a.copy() for n,a in values.items()}
+            self.weight_hashes=hashes if sealed else {n:hashlib.sha256(a.tobytes()).hexdigest() for n,a in values.items()}
+            if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":
+                self.bank_bytes=dict(values) if sealed else {n:a.copy() for n,a in values.items()}
             self.signatures=signatures
             return 0
-        dirty_storage={t.untyped_storage().data_ptr() for n,(ts,_) in self.banks.items()
-            if self.signatures.get(n)!=signatures[n] for t in ts}
+        if isolated and not getattr(self,"_isolated_revision_owner",False):
+            if signatures!=self.signatures:raise ValueError("isolated immutable source revision changed")
+            return earliest
+        if isolated:
+            affected=changed_bank_closure(self.banks,self.signatures,signatures)
+        else:
+            dirty_storage={t.untyped_storage().data_ptr() for n,(ts,_) in self.banks.items()
+                if self.signatures.get(n)!=signatures[n] for t in ts}
+            affected={n for n,(ts,_) in self.banks.items()
+                if any(t.untyped_storage().data_ptr() in dirty_storage for t in ts)}
         for n,(ts,pack) in self.banks.items():
             sig=signatures[n]
-            if not any(t.untyped_storage().data_ptr() in dirty_storage for t in ts):continue
-            with span("interop.hip.dirty_bank_readback",bank=n):
-                a=pack()
+            if n not in affected:continue
+            if isolated:
+                # The persistent owner received exact source tensor bytes.
+                # Only literal ABI packing is legal on this structural mirror.
+                # Never recompute native basis or other derived banks on CPU.
+                if n not in self.bank_layouts:raise ValueError("isolated derived bank revision refused")
+                a=np.concatenate([mirror_array(t.T if tr else t) for t,tr in self.bank_layouts[n]])
+            else:
+                with span("interop.hip.dirty_bank_readback",bank=n):
+                    a=pack()
             digest=hashlib.sha256(a.tobytes()).hexdigest()
             if self.weight_hashes.get(n)!=digest:
                 _,q=self.loaders[n].run({n:a})
+                if isolated and q["submit_to_fence_seconds"]>.5:raise ValueError("isolated bank revision exceeded submission budget")
                 self.revision_uploads+=1;self.revision_bytes+=q["upload_bytes"];self.submissions+=1
                 self.weight_hashes[n]=digest
                 if getattr(self,"kind","resident_ar_v1")=="resident_ar_consumer_cut_v2":self.bank_bytes[n]=a.copy()
@@ -411,6 +484,9 @@ class ResidentAR:
         self.last_route_fault=None
         tic=time.perf_counter()
         x,y,attn,mask,prefix=problem
+        if getattr(self,"isolated_forward",False) and (x.device.type!="cpu" or y.device.type!="cpu" or
+                (route_parameter is not None and not getattr(self,"_isolated_revision_owner",False))):
+            raise ValueError("isolated forward requires host token carrier and no proposal")
         if any(v is not None for v in (attn,mask,prefix)) or x.shape!=(self.B,self.T) or y.shape!=x.shape:
             raise ValueError("registered ordinary causal source rows")
         if self.model.training:raise ValueError("eval source only")
@@ -518,9 +594,12 @@ class ResidentAR:
         q=dict(q,residual_receipt=res)
         g=a["head_credit"]
         if not np.isfinite(g).all():raise ValueError("finite native head credit")
-        with span("interop.hip.credit_upload"):
-            out=torch.from_numpy(g.T.copy()).to(problem[0].device)
-            torch.cuda.synchronize(out.device)
+        if getattr(self,"isolated_forward",False):
+            out=torch.from_numpy(g.T.copy())
+        else:
+            with span("interop.hip.credit_upload"):
+                out=torch.from_numpy(g.T.copy()).to(problem[0].device)
+                torch.cuda.synchronize(out.device)
         self.wall_seconds+=time.perf_counter()-tic;self.check_budget()
         return out,q
 
@@ -531,6 +610,7 @@ class ResidentAR:
         Tied aliases are updated together. Original source guard still
         decides whether to commit; rollback invalidates the candidate.
         """
+        if getattr(self,"isolated_forward",False) and not getattr(self,"_isolated_revision_owner",False):raise ValueError("isolated baseline forbids head proposals")
         if self.kind!="resident_ar_consumer_cut_v2" or not self.valid:
             raise ValueError("admitted resident consumer-cut baseline")
         x,y,*_=problem
@@ -577,7 +657,8 @@ class ResidentAR:
         self.bank_bytes["head_bank"]=flat.copy()
         if tied:
             with span("interop.hip.tied_embedding_tail_readback"):
-                packed=np.concatenate([flat.reshape(self.D,self.V).T.copy().reshape(-1),cpu_array(m.pos_emb)])
+                tail=mirror_array(m.pos_emb) if getattr(self,"isolated_forward",False) else cpu_array(m.pos_emb)
+                packed=np.concatenate([flat.reshape(self.D,self.V).T.copy().reshape(-1),tail])
             self.weight_hashes["embedding"]=hashlib.sha256(packed.tobytes()).hexdigest()
             self.bank_bytes["embedding"]=packed.copy()
         for n in expected:self.signatures[n]=tuple(fingerprint(t) for t in self.banks[n][0])
@@ -593,6 +674,7 @@ class ResidentAR:
         only this coordinate changed; all other revision identities are
         checked here. Unknown/derived layouts use the original full bind.
         """
+        if getattr(self,"isolated_forward",False) and not getattr(self,"_isolated_revision_owner",False):raise ValueError("isolated baseline forbids coordinate proposals")
         if self.kind!="resident_ar_consumer_cut_v2" or not self.valid or self.pending_cut is not None:
             return False
         if not p.is_contiguous() or not 0<=index<p.numel():return False
@@ -631,6 +713,8 @@ class ResidentAR:
             self.coordinate_patches+=1
             self.max_submit_seconds=max(self.max_submit_seconds,q["submit_to_fence_seconds"])
             if q["submit_to_fence_seconds"]>.5:raise ValueError("coordinate patch exceeded submission budget")
+            from models.x369_bank_snapshot import writable_bank
+            self.bank_bytes[n]=writable_bank(self.bank_bytes[n])
             self.bank_bytes[n].reshape(-1).view(np.uint32)[j]=word
             self.weight_hashes[n]=hashlib.sha256(self.bank_bytes[n].tobytes()).hexdigest()
             self.signatures[n]=sig
@@ -689,17 +773,28 @@ def admit(backend,problem):
     compare("logits",z,o["logits"]);compare("hidden",h,o["hidden"])
     compare("ce",ce,ce.new_tensor(r["ce"]));compare("objective",obj,obj.new_tensor(r["objective"]))
     if n!=r["targets"] or len(rows)!=len(backend.observations):raise ValueError("actual source coverage")
+    port_layers=[]
+    transport=getattr(backend,"literal_transport_preflight",False)
+    if transport:
+        from models.x369_signed_port_observation import layer as port_layer,receipt as port_receipt
+        if not all(mode=="factored_bmm" for mode in modes):raise ValueError("registered factored observation scope")
     for j,(hn,on,k) in enumerate(backend.observations):
         q=o[on];ids=torch.from_numpy(q[...,:k].astype(np.int64)).to(x.device)
         signs=torch.from_numpy(q[...,k:2*k].copy().view(np.float32)).to(x.device)
-        if not torch.equal(ids,rows[j][2]) or not torch.equal(signs,rows[j][3]):
+        weights=q[...,2*k:3*k].copy().view(np.float32)
+        if transport:
+            weights,witness=port_layer(*(v.cpu().numpy() for v in rows[j][2:5]),
+                q[...,:k],q[...,k:2*k].copy().view(np.float32),weights,allow_transport=True)
+            port_layers.append(witness)
+        elif not torch.equal(ids,rows[j][2]) or not torch.equal(signs,rows[j][3]):
             raise ValueError("native ordered route or sign differs at layer "+str(j))
         compare("history_"+str(j),hist[j],o[hn])
-        compare("mixture_"+str(j),rows[j][4],q[...,2*k:3*k].copy().view(np.float32))
+        compare("mixture_"+str(j),rows[j][4],weights)
     native_g,credit=backend.head_credit(problem);compare("head_credit",g,native_g)
     from scripts.x369_spv_learning import source_observe,matches,source_cut
     retained={};fixed_source,fixed_routes=source_observe(m,problem,retained=retained)
     if not matches(fixed_source,fixed_routes,r):raise ValueError("registered factored source guard differs")
+    port_witness=port_receipt(port_layers,fixed_routes,allow_transport=True) if transport else None
     revision=backend.weight_hashes["head_bank"]
     p=m.head.weight;d=int(h.abs().amax((0,1)).argmax());old=p[0,d].clone()
     try:
@@ -739,7 +834,8 @@ def admit(backend,problem):
         inc=backend.run(problem,full=True)
         if backend.kind=="resident_ar_consumer_cut_v2":
             bank=f"l{j}_ln2";digest=backend.weight_hashes[bank]
-            backend.signatures.pop(bank);backend.weight_hashes.pop(bank)
+            if transport:backend.repack_for_verification(bank)
+            else:backend.signatures.pop(bank);backend.weight_hashes.pop(bank)
         complete=backend.run(problem,full=True,force=True)
         if backend.kind=="resident_ar_consumer_cut_v2":
             if backend.weight_hashes[bank]!=digest:raise ValueError("literal patch differs from independent full pack")
@@ -771,8 +867,11 @@ def admit(backend,problem):
         restored=backend.run(problem,full=True)["readout"]
         if any(o[n].tobytes()!=restored[n].tobytes() for n in o):raise ValueError("resident head rollback")
     if model_digest(m)!=before:raise ValueError("admission mutated original source")
-    return dict(passed=True,source_model_sha256=before,max_abs=errors,route_ids_exact=True,
-        signs_exact=True,replay_bitwise=True,native_head_update_verified=native_head_verified,coordinate_patch_verified=coordinate_patch_verified,retained_suffix_bitwise=True,retained_source_guard_bitwise=True,registered_source_guard_verified=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
+    return dict(passed=True,source_model_sha256=before,max_abs=errors,
+        route_ids_exact=all(q["raw_ids_exact"] for q in port_layers) if transport else True,
+        signs_exact=all(q["raw_signs_exact"] for q in port_layers) if transport else True,
+        literal_signed_port_observation=port_witness,registered_ordered_routes_exact=True,
+        registered_ordered_signs_exact=True,replay_bitwise=True,native_head_update_verified=native_head_verified,coordinate_patch_verified=coordinate_patch_verified,retained_suffix_bitwise=True,retained_source_guard_bitwise=True,registered_source_guard_verified=True,live_weight_revision_verified=True,backward_calls=0,head_credit_receipt=credit,
         native=backend.receipt(),atol=5e-4,rtol=2e-3)
 
 

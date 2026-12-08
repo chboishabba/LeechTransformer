@@ -1,0 +1,37 @@
+{
+  "schema": "x369.performance-path-regression.v1",
+  "prior_source": "5cbc77c5c1c728bf9ade1ad41703296b49260bf3",
+  "implementation_head": "cdc71198d09f0be44ed5024f01e641bcaceeda77",
+  "core_head": "2fce981d1a8f872a94d898d766fd5b7e1d2663a0",
+  "operator_report": {
+    "plan_sha256": "bfde4bebaa6403d408eeecb08b5161b8bd6bfc00409540ab4d28c4c56839c4e8",
+    "lila_modules_passed": 14,
+    "lila_modules_total": 15,
+    "bounded_supervision_passed": 22,
+    "bounded_supervision_errors": 1,
+    "core_modules_passed": 3,
+    "core_tests_passed": 5,
+    "core_tests_seconds": 0.064,
+    "raw_receipts_independently_reopened_here": false
+  },
+  "local": {
+    "scope": "Copied exact sha, Lease constructor, verify_performance_return and existing test_actual_receipt_reopen into temporary CPU fixture; no full repository import",
+    "old": {
+      "tests": 1,
+      "errors": 1,
+      "error": "AttributeError: 'str' object has no attribute 'read_bytes'",
+      "exit_code": 1
+    },
+    "corrected": {
+      "tests": 1,
+      "passed": 1,
+      "seconds": 0.012,
+      "exit_code": 0
+    }
+  },
+  "full_integrated_readiness": false,
+  "gpu_children_started": 0,
+  "lease_modified": false,
+  "ci_used": false,
+  "production_checkpoint_promoted": false
+}

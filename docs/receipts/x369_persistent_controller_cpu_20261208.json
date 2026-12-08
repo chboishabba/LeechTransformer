@@ -1,0 +1,45 @@
+{
+  "schema": "x369.persistent-controller-cpu-extraction.v1",
+  "implementation_head": "63cb4b4c937f5047320a0f21dd77f388b57c9c81",
+  "scope": "Copied phase_scope, previous_hash, validate_live_predecessor and session_id definitions; fixture lease state and actual local socketpair/exec transport; not integrated imports or physical acceptance",
+  "local_test_groups": 4,
+  "passed": 4,
+  "seconds": 0.9,
+  "controls": [
+    "phase scope",
+    "live predecessor and observed receipt hashes",
+    "session binding",
+    "real private inherited FD socketpair and signed-zero bytes"
+  ],
+  "original_source": "ca603439528ed5137b2506f9df64f6e3e27b5080",
+  "changed_executable_files": [
+    "models/x369_spv_model.py",
+    "models/x369_spv_recurrence.py",
+    "scripts/x369_device_lease.py",
+    "scripts/x369_gate_f_run.py",
+    "scripts/x369_geometric_p0.py",
+    "scripts/x369_spv_learning.py"
+  ],
+  "added_executable_files": [
+    "models/x369_bank_snapshot.py",
+    "models/x369_signed_port_observation.py",
+    "scripts/run_x369_step8_persistent.py",
+    "scripts/run_x369_step8_queue_transition.py",
+    "scripts/x369_dispatch_plan.py",
+    "scripts/x369_group_supervision.py",
+    "scripts/x369_isolated_forward.py",
+    "scripts/x369_isolated_learning.py",
+    "scripts/x369_parallel2_contract.py",
+    "scripts/x369_persistent_owner.py",
+    "scripts/x369_persistent_transition.py",
+    "scripts/x369_queue_transition.py",
+    "scripts/x369_runtime_phase_worker.py"
+  ],
+  "shader_files_changed": 0,
+  "full_host_readiness_executed": false,
+  "actual_score_cross_replayed": false,
+  "gpu_children_started": 0,
+  "lease_modified": false,
+  "ci_used": false,
+  "production_checkpoint_promoted": false
+}

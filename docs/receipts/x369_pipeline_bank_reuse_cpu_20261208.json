@@ -1,0 +1,48 @@
+{
+  "schema": "x369.pipeline-bank-reuse-cpu-extraction.v1",
+  "implementation_head": "ad9dc74c48cccdb38aeb60bb4861f2b4b30e8c8d",
+  "core_head": "2fce981d1a8f872a94d898d766fd5b7e1d2663a0",
+  "cache": {
+    "helper_blob": "78d7fa7d4dc4bce1779d3f16fa7141e14329992f",
+    "test_blob": "22cce63c2660e69c6260d6b969fdb13df7d43cea",
+    "passed": 2,
+    "total": 2,
+    "seconds": 0.016,
+    "scope": "exact helper and test module, actual cffi buffers, mock driver function"
+  },
+  "bank": {
+    "passed": 1,
+    "total": 1,
+    "scope": "extracted initial_values_and_hashes and writable_bank with synthetic immutable two-bank fixture and mock stale-revision check; not full model test"
+  },
+  "changed_executable_files": [
+    "models/x369_spv_model.py",
+    "models/x369_spv_recurrence.py",
+    "scripts/x369_device_lease.py",
+    "scripts/x369_gate_f_run.py",
+    "scripts/x369_geometric_p0.py",
+    "scripts/x369_shader_admission.py",
+    "scripts/x369_spv_learning.py"
+  ],
+  "added_executable_files": [
+    "models/x369_bank_snapshot.py",
+    "models/x369_signed_port_observation.py",
+    "scripts/run_x369_step8_persistent.py",
+    "scripts/run_x369_step8_queue_transition.py",
+    "scripts/x369_dispatch_plan.py",
+    "scripts/x369_group_supervision.py",
+    "scripts/x369_isolated_forward.py",
+    "scripts/x369_isolated_learning.py",
+    "scripts/x369_parallel2_contract.py",
+    "scripts/x369_persistent_owner.py",
+    "scripts/x369_persistent_transition.py",
+    "scripts/x369_queue_transition.py",
+    "scripts/x369_runtime_phase_worker.py"
+  ],
+  "full_integrated_readiness": false,
+  "driver_calls": false,
+  "gpu_children_started": 0,
+  "throughput_measured": false,
+  "lease_modified": false,
+  "ci_used": false
+}
