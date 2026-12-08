@@ -362,7 +362,7 @@ class Lease:
                 and rr["target_tokens"]==sum(v["target_tokens"] for v in rows)
                 and rr["seconds"]==sum(v["seconds"] for v in rows)
                 and 0<rr["target_tok_s"]==rr["target_tokens"]/rr["seconds"]<rr["floor"]
-                and rr["input_checkpoint_sha256"]==sha(out/"step_000012.pt" if start==12 else s["teacher"]["path"])
+                and rr["input_checkpoint_sha256"]==sha(out/"step_000012.pt" if start==12 else Path(s["teacher"]["path"]))
                 and not (out/f"step_{end:06d}.pt").exists() and not (out/f"receipt_{end:06d}.json").exists())
         except (OSError,ValueError,KeyError,TypeError,ArithmeticError):return False
 
