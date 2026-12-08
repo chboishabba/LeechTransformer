@@ -510,3 +510,35 @@ stage trace before any further removal. Integrated readiness at
 new sealed pins still outstanding; no raw local current receipts,
 no GPU, CI, lease clearance, Nix rebuild or checkpoint promotion.
 Original floor and timing boundary unchanged.
+
+## 8 December — integrated CPU regression path normalization
+
+Operator-reported integrated CPU preparation on LILA 5cbc77c5 /
+DASHICORE 2fce981d: PID47013 predecessor and plan SHA256
+bfde4bebaa6403d408eeecb08b5161b8bd6bfc00409540ab4d28c4c56839c4e8
+passed; 14/15 LILA modules passed, bounded supervision 22 pass /
+1 error at PerformanceReturn.test_actual_receipt_reopen. All
+three DASHICORE modules (5/5 tests, 0.064s) passed. No run invoked,
+zero GPU children. These are operator-reported results, not a
+locally reopened full readiness receipt.
+
+Actual defect: verify_performance_return passes the JSON teacher
+path string to sha(), which requires a Path. cdc71198 changes only
+that call to Path(s["teacher"]["path"]); split16 Path unchanged.
+No change to verifier predicates, guard authority, learning code,
+device admission, timings, or DASHICORE pin. Reproduced the original
+AttributeError with the copied exact sha, Lease constructor,
+verify_performance_return and original test_actual_receipt_reopen
+method in an isolated temporary CPU fixture (1 test, rc1).
+Corrected definitions pass the identical regression (1/1, 0.012s),
+including all six negative receipt assertions. This is not the
+full repository module or integrated readiness run. The separate
+source seal now binds cdc71198; executable inventory unchanged.
+
+Next action: rerun full CPU-only prepare from the new sealed HEAD
+with the same original assets and exact core 2fce981d, a fresh
+output directory, no run subcommand. Do not reuse the incomplete
+5cbc77c5 plan or receipts across source identity. Preserve historical
+lease, checkpoints and incident evidence. Actual current operational
+admission remains independently required before physical execution.
+No further optimization changes, GPU execution, CI, or lease mutation.
