@@ -92,6 +92,11 @@ def main():
     a.directory.mkdir(parents=True,exist_ok=True)
     if s.get("require_port_anchor") is not True:raise ValueError("resident production requires anchored unforced chart")
     net=open_maze_model(s,base);control=initialize_control(net,s)
+    track_language="language_retention" in s
+    if track_language:
+        from scripts.x369_source_acceptance import model_digest
+        initial_backbone_sha=model_digest(net.backbone)
+        current_backbone_sha=initial_backbone_sha
     dev=next(net.parameters()).device
     if dev.type!="cuda":raise ValueError("native GPU required")
     opt=None
@@ -121,6 +126,10 @@ def main():
         if not (phased_eval or language_eval) and cp["revision"]<len(schedule) and (a.directory/f"episode_{cp['revision']+1:06d}.pt").exists():
             raise ValueError("resume from latest committed boundary")
         restore(net,cp["delta"])
+        if track_language:
+            current_backbone_sha=model_digest(net.backbone)
+            if cp.get("initial_backbone_sha256")!=initial_backbone_sha or cp.get("backbone_sha256")!=current_backbone_sha:
+                raise ValueError("retained backbone identity")
         if opt is not None:opt.load_state_dict(cp["optimizer"])
         elif s["learning"]=="forward" and cp["optimizer"] is not None:raise ValueError("forward-only state")
         revision=cp["revision"];accepted=cp["accepted_updates"];parent=a.previous_sha
@@ -135,7 +144,7 @@ def main():
                     (revision and digest(a.previous)!=parent)):
                 raise ValueError("changed evaluation source")
         from scripts.x369_resident_language_retention import run
-        run(net,s,base,a.directory,a.manifest_sha,revision,parent,a.final_sha,deadline,source_guard)
+        run(net,s,base,a.directory,a.manifest_sha,revision,parent,a.final_sha,deadline,source_guard,current_backbone_sha)
         return
     if a.action=="evaluate":
         if phased_eval:
@@ -200,6 +209,10 @@ def main():
             print(json.dumps(dict(stage="deadline",revision=revision,checkpoint_sha=parent,
                 replay_index=i,elapsed=time.monotonic()-start)),flush=True)
             return
+        language_fields={}
+        if track_language:
+            language_fields=dict(initial_backbone_sha256=initial_backbone_sha,
+                                 backbone_sha256=model_digest(net.backbone))
         torch.cuda.synchronize(dev)
         resource=dict(episode_seconds=time.monotonic()-t,
             peak_allocated=torch.cuda.max_memory_allocated(dev),
@@ -208,7 +221,7 @@ def main():
         # Initialization calibration never represents learned-revision
         # fidelity. It remains evidence about the pinned starting carrier.
         phase_fields=dict(objective_phase=phase,optimizer_reset=reset) if plan else {}
-        atomic_save(dest,dict(**phase_fields,schema=SCHEMA,manifest_sha=a.manifest_sha,
+        atomic_save(dest,dict(**phase_fields,**language_fields,schema=SCHEMA,manifest_sha=a.manifest_sha,
             parent_sha=parent,revision=revision,index=i,accepted_updates=accepted,
             control=control,learning=s["learning"],delta=delta(net),
             optimizer=None if opt is None else opt.state_dict(),episode=r,resource=resource,

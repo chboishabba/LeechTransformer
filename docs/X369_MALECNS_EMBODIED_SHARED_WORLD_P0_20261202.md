@@ -286,3 +286,16 @@ or evidence of generalisation. Separate free heldout and original language
 retention remain necessary. Optional only; no change to ordinary LILA or
 GPU qualification. Source-written tests and local CPU controls separate
 from actual native trajectories.
+
+
+For language-retention registrations, record the actual initial backbone
+digest in every episode and the actual current backbone digest at each
+committed boundary. Resume must reopen both; the frozen evaluator verifies
+the reopened digest before shard publication. CPU chain audit checks
+unchanged initial identity. Its optional --language mode reopens pinned
+original development data and every registered milestone's shard identity,
+coverage and summary (including the warm initialization), and reports CE
+and accuracy changes from initialization only when initial coverage is
+complete. Hashing is opt-in and charged to recorded episode time for the
+current digest; initial reconstruction and checkpoint publication still
+belong to external total wall time. No native replay claimed by CPU audit.

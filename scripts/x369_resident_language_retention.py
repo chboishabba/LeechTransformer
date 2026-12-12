@@ -46,7 +46,7 @@ def read_prefix(directory,identity,nrows,width):
     return pos,receipts
 
 
-def run(net,s,base,root,manifest_sha,revision,checkpoint_sha,final_sha,deadline,source_guard):
+def run(net,s,base,root,manifest_sha,revision,checkpoint_sha,final_sha,deadline,source_guard,expected_backbone_sha):
     import numpy as np,torch
     from scripts.x369_plato_local import pinned
     from scripts.x369_p0_active import mode_contract
@@ -65,6 +65,7 @@ def run(net,s,base,root,manifest_sha,revision,checkpoint_sha,final_sha,deadline,
     kw=mode_contract(model,common["mode"])["forward_kwargs"]
     if kw!=net.kw:raise ValueError("same backbone execution kwargs")
     common["backbone_sha256"]=model_digest(model)
+    if common["backbone_sha256"]!=expected_backbone_sha:raise ValueError("reopened backbone digest")
     common["execution_kwargs"]=kw
     ident=identity_for(common,manifest_sha,revision,checkpoint_sha,final_sha)
     directory=root/f"language_r{revision:06d}"
@@ -103,3 +104,48 @@ def run(net,s,base,root,manifest_sha,revision,checkpoint_sha,final_sha,deadline,
     if out.exists():
         if json.loads(out.read_bytes())!=result:raise ValueError("changed language summary")
     else:exclusive_json(out,result)
+
+
+def audit_language(s,base,root,manifest_sha,ledger):
+    """Independent CPU byte/coverage audit, not native inference replay."""
+    import numpy as np
+    from scripts.x369_plato_local import pinned
+    from scripts.x369_p0_pinned_eval import merge
+    if not ledger["complete"] or not ledger["clean"]:raise ValueError("complete clean chain")
+    spec=pinned(base,s["language_retention"]["p0_spec"])
+    original=json.loads(spec.read_bytes());common=contract(s,original)
+    pinned(spec.parent,original["tokenizer"])
+    rows=np.load(pinned(spec.parent,original["dev_ids"]),mmap_mode="r",allow_pickle=False)
+    if rows.ndim!=2 or len(rows)<1 or rows.shape[1]<2 or not np.issubdtype(rows.dtype,np.integer):
+        raise ValueError("original dev window shape")
+    milestones=[0]+([p["phase"]["end"] for p in ledger["objective_phases"]]
+                     if ledger["objective_phases"] else [len(ledger["records"])])
+    results=[];initial=None
+    for rev in milestones:
+        directory=root/f"language_r{rev:06d}"
+        if not directory.exists():
+            results.append(dict(revision=rev,complete=False,rows=0));continue
+        if list(directory.glob("*.partial")):raise ValueError("partial language publication")
+        cp=ledger["records"][rev-1] if rev else None
+        model_sha=cp["backbone_sha256"] if cp else ledger["initial_backbone_sha256"]
+        ident=identity_for(dict(common,backbone_sha256=model_sha,
+            execution_kwargs=dict(student_only=common["mode"]=="student",use_resonator=False)),
+            manifest_sha,rev,cp["sha256"] if cp else None,ledger["latest_sha"])
+        if json.loads((directory/"manifest.json").read_bytes())!=ident:raise ValueError("language milestone identity")
+        pos,receipts=read_prefix(directory,ident,len(rows),rows.shape[1])
+        out=directory/"development.json"
+        if not out.exists():
+            results.append(dict(revision=rev,complete=False,rows=pos));continue
+        expected=merge(receipts,ident,len(rows),rows.shape[1])
+        expected.update(seconds=sum(q["seconds"] for q in receipts),original_dev_windows=True,body_bias_used=False)
+        if json.loads(out.read_bytes())!=expected:raise ValueError("language summary readback")
+        if rev==0:initial=expected
+        results.append(dict(revision=rev,complete=True,rows=pos,ce_nats=expected["ce_nats"],
+            top1_correct=expected["top1_correct"],target_tokens=expected["target_tokens"],
+            seconds=expected["seconds"],
+            ce_change_from_initial=None if initial is None else expected["ce_nats"]-initial["ce_nats"],
+            accuracy_change_from_initial=None if initial is None else
+                (expected["top1_correct"]-initial["top1_correct"])/expected["target_tokens"]))
+    return dict(milestones=results,complete=all(q["complete"] for q in results),
+                recorded_shard_seconds=sum(q.get("seconds",0.) for q in results),
+                actual_model_replay_performed=False)

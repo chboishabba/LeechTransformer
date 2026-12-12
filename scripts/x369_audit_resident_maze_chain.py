@@ -155,7 +155,8 @@ def audit(manifest,manifest_sha,directory):
     s=json.loads(manifest.read_bytes());schedule=s["train_schedule"]
     plan=objective_plan(s);meta=objective_selection(s)
     files=sorted(directory.glob("episode_*.pt"))
-    parent=None;rows=[];accepted=0
+    parent=None;rows=[];accepted=0;initial_backbone_sha=None
+    track_language="language_retention" in s
     collective=s.get("collective_proposals",False)
     if type(collective) is not bool or (collective and s["learning"]!="forward"):
         raise ValueError("registered collective policy")
@@ -171,6 +172,12 @@ def audit(manifest,manifest_sha,directory):
                 or not accepted<=cp["accepted_updates"]<=accepted+1):
             raise ValueError("checkpoint ledger mismatch")
         episode=cp["episode"];resource=cp["resource"]
+        if track_language:
+            init=cp.get("initial_backbone_sha256");current=cp.get("backbone_sha256")
+            if any(not isinstance(h,str) or re.fullmatch("[0-9a-f]{64}",h) is None for h in (init,current)):
+                raise ValueError("retained backbone digest")
+            if initial_backbone_sha is None:initial_backbone_sha=init
+            if initial_backbone_sha!=init:raise ValueError("changed initial backbone digest")
         phase=phase_at(plan,i) if plan else None
         if plan and (cp.get("objective_phase")!=phase or episode["arm"]!=phase["arm"] or
                 cp.get("optimizer_reset") is not phase_reset(plan,i,s["learning"])):
@@ -193,7 +200,8 @@ def audit(manifest,manifest_sha,directory):
         rows.append(dict(revision=i,sha256=h,bytes=p.stat().st_size,
             source_cost=cost,resource=resource,success=episode["success"],steps=episode["steps"],
             efficiency=episode["efficiency"],objective_phase=phase,
-            objective_selected=episode["selection"]["selected_index"] if meta else None))
+            objective_selected=episode["selection"]["selected_index"] if meta else None,
+            backbone_sha256=cp.get("backbone_sha256") if track_language else None))
         parent=h;del cp
     partials=sorted(p.name for p in directory.glob("*.partial"))
     evaluations=[]
@@ -237,6 +245,7 @@ def audit(manifest,manifest_sha,directory):
             max_peak_reserved=max((row["resource"]["peak_reserved"] for row in rows),default=0)),
         objective_phases=phase_results,evaluations=evaluations,
         evaluation_complete=len(evaluations)==len(milestones)*len(s["evaluation_schedule"]),
+        initial_backbone_sha256=initial_backbone_sha,
         records=rows,latest_sha=parent,complete=len(rows)==len(schedule),
         partial_artifacts=partials,clean=not partials,accepted_updates=accepted)
 
@@ -244,7 +253,12 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--manifest",type=Path,required=True);p.add_argument("--manifest-sha",required=True)
     p.add_argument("--directory",type=Path,required=True);p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--language",action="store_true")
     a=p.parse_args();r=audit(a.manifest,a.manifest_sha,a.directory)
+    if a.language:
+        from scripts.x369_resident_language_retention import audit_language
+        r["language_retention"]=audit_language(json.loads(a.manifest.read_bytes()),a.manifest.parent,
+            a.directory,a.manifest_sha,r)
     with a.output.open("x") as f:json.dump(r,f,allow_nan=False,indent=2)
     print(json.dumps(dict(revisions=len(r["records"]),complete=r["complete"],clean=r["clean"])))
     if not r["clean"]:raise SystemExit(1)
