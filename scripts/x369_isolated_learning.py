@@ -96,12 +96,45 @@ def baseline_refusal_evidence(source,routes,native,committed,actual):
         row["layers"].append(d)
     return row
 
+def baseline_witness(owner, tokens, native, summary):
+    """Existing host data only; no device query, retry or training checkpoint."""
+    import dataclasses
+    from models.x369_spv_model import mirror_array
+    b=owner.b
+    require(not torch.cuda.is_initialized()
+            and all(t.device.type=="cpu" for t in b.model.state_dict().values()),
+            "CPU-only structural mirror witness")
+    literal={}
+    cached={}
+    for name in b.banks:
+        if name in b.bank_layouts:
+            arr=np.concatenate([mirror_array(t.T if tr else t) for t,tr in b.bank_layouts[name]])
+            literal[name]=sha(arr.tobytes())
+        if name in getattr(b,"bank_bytes",{}):
+            cached[name]=sha(b.bank_bytes[name].tobytes())
+    # Hash comparison is a host-side consistency test, not a readback
+    # of physical GPU memory or proof of physical retirement.
+    def route_arrays(routes):
+        return [(torch.from_numpy(np.asarray(a,dtype=np.int64).copy()),
+                 torch.from_numpy(np.asarray(z,dtype=np.float32).copy())) for a,z in routes]
+    return dict(schema="x369.failed-baseline-host-witness.v1",step=owner.step,session=owner.session,
+        model_sha256=model_digest(b.model),cpu_mirror_state=b.model.state_dict(),
+        model_config=dataclasses.asdict(b.model.cfg) if hasattr(b.model,"cfg") else None,
+        source=list(owner.source_before),source_routes=route_arrays(owner.routes_before),
+        tokens=[torch.from_numpy(np.asarray(v).copy()) for v in tokens],
+        native=None if native is None else dict(objective=float(native["objective"]),ce=float(native["ce"]),
+            targets=int(native["targets"]),routes=route_arrays(native["routes"]),
+            route_gaps=[torch.from_numpy(np.asarray(v).copy()) for v in native.get("route_gaps",[])]),
+        committed_bank_hashes=owner.committed.copy(),reported_bank_hashes=dict(b.weight_hashes),
+        literal_cpu_bank_hashes=literal,cached_host_bank_hashes=cached,summary=summary,
+        training_checkpoint=False,release_admitted=False,physical_retirement_certified=False)
+
 class NativeOwner:
     """One CPU structural mirror, one already sealed Vulkan ResidentAR.
     Only actual source proposals or native shader candidates modify banks.
     Failure poisons the conversation; no retry/compensating GPU operation.
     """
-    def __init__(self,backend,session,first_step,*,preflight=False):
+    def __init__(self,backend,session,first_step,*,preflight=False,evidence_sink=None):
         require(isinstance(session,str) and len(session)==64 and all(c in "0123456789abcdef" for c in session)
                 and type(first_step) is int and first_step>=1,"source-bound owner identity")
         require(backend.isolated_forward and not backend.setup_only
@@ -111,6 +144,7 @@ class NativeOwner:
                 "fresh isolated consumer-cut owner")
         require(type(preflight) is bool,"explicit preflight authority")
         self.preflight=preflight;self.shutdown=False
+        self.evidence_sink=evidence_sink
         self.b=backend;self.session=session;self.first_step=first_step;self.seq=0
         self.step=first_step-1;self.active=False;self.poisoned=False;self.hello=False
         self.owners,self.mutable,self.topology=named(backend.model,"cpu")
@@ -180,9 +214,11 @@ class NativeOwner:
                     # GPU work, retry, model mutation, or relaxed predicate.
                     from scripts.x369_stage_trace import mark
                     try:
-                        mark("isolated.baseline_refusal","observed",absolute_step=self.step,
-                            **baseline_refusal_evidence(self.source_before,self.routes_before,q,
-                                self.committed,b.weight_hashes))
+                        summary=baseline_refusal_evidence(self.source_before,self.routes_before,q,
+                            self.committed,b.weight_hashes)
+                        mark("isolated.baseline_refusal","observed",absolute_step=self.step,**summary)
+                        if self.evidence_sink is not None and not self.preflight:
+                            self.evidence_sink(baseline_witness(self,a["tokens"],q,summary))
                     except Exception as exc:
                         try:mark("isolated.baseline_evidence_error","observed",absolute_step=self.step,error_type=type(exc).__name__)
                         except Exception:pass
