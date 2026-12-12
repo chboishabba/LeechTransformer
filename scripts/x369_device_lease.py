@@ -330,9 +330,9 @@ class Lease:
             returned=json.loads((root/(phase+".returned.json")).read_bytes())
             s=json.loads(spec.read_bytes());plan_sha=sha(root/"plan.json")
             plan=json.loads((root/"plan.json").read_bytes())
-            stability=plan.get("schema") in ("x369.step8-stability-plan.v1","x369.step8-stability16-plan.v1")
-            horizon=24 if plan.get("schema")=="x369.step8-stability16-plan.v1" else 20
-            transition="x369.step8-stability16-transition.v1" if horizon==24 else "x369.step8-stability-transition.v1"
+            stability=plan.get("schema") in ("x369.step8-stability-plan.v1","x369.step8-stability16-plan.v1","x369.step8-stability5m-plan.v1")
+            horizon=96 if plan.get("schema")=="x369.step8-stability5m-plan.v1" else (24 if plan.get("schema")=="x369.step8-stability16-plan.v1" else 20)
+            transition="x369.step8-stability5m-transition.v1" if horizon==96 else ("x369.step8-stability16-transition.v1" if horizon==24 else "x369.step8-stability-transition.v1")
             if stability and (phase!="uninterrupted" or plan.get("steps")!=[8,horizon]
                     or s.get("steps")!=horizon or s.get("chunk_steps")!=horizon-8
                     or s.get("queue_transition",{}).get("schema")!=transition):return False
@@ -490,7 +490,7 @@ class SupervisionToken:
     def spawn(self,cmd,*,cwd):
         return subprocess.Popen(cmd,cwd=cwd,pass_fds=(self.guard.fileno(),))
 
-def begin_supervision():
+def begin_supervision(*,observer_timeout=90):
     lease=local_lease()
     lease.root.mkdir(parents=True,exist_ok=True,mode=0o700)
     guard=(lease.root/"supervisor.lock").open("a")
@@ -500,7 +500,7 @@ def begin_supervision():
             old=lease.read()
             if old is not None and old.get("requires_passive_observer") and GATE_OBSERVER is None:
                 raise ValueError("cold-boot acceptance requires independent passive observer")
-            if GATE_OBSERVER is not None:GATE_OBSERVER.admit(90)
+            if GATE_OBSERVER is not None:GATE_OBSERVER.admit(observer_timeout)
             # Close the interval between the previous observed child exit and
             # this admission. Older complete receipts have only a start cursor;
             # conservatively replay the prior interval as well.

@@ -66,9 +66,9 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
             original_spec_sha256=original_sha,original_checkpoint_sha256=CHECKPOINT,
             initial_bank_snapshot_sha256=sha(output/"initial-bank-snapshot.json"),
             specs={label:sha(output/(label+".json")) for label in specs},authorities=authorities,
-            steps=[8,24] if stability==16 else ([8,20] if stability else [8,12,16]),gpu_children_started=0,release_admitted=False)
+            steps=[8,96] if stability==88 else ([8,24] if stability==16 else ([8,20] if stability else [8,12,16])),gpu_children_started=0,release_admitted=False)
         if predecessor is not None:
-            plan.update(schema=("x369.step8-stability16-plan.v1" if stability==16 else "x369.step8-stability-plan.v1") if stability else "x369.step8-persistent-plan.v1",predecessor=predecessor)
+            plan.update(schema=("x369.step8-stability5m-plan.v1" if stability==88 else ("x369.step8-stability16-plan.v1" if stability==16 else "x369.step8-stability-plan.v1")) if stability else "x369.step8-persistent-plan.v1",predecessor=predecessor)
         publish(output/"plan.json",plan)
     print(json.dumps(dict(status="prepared_cpu_only",output=str(output),plan_sha256=sha(output/"plan.json"),
         gpu_children_started=0,release_admitted=False)))

@@ -48,5 +48,25 @@ subprocess.run([sys.executable,'-c','import os,sys; assert os.getpgrp()==os.gets
             self.assertTrue(seen);self.assertTrue(list(root.glob("supervisor-fault-*.json")))
             self.assertTrue(t.group_observation["group_absent"])
             self.assertTrue(t.group_observation["abnormal"])
+    def test_long_wait_requires_exact_profile(self):
+        import json
+        from scripts.x369_group_supervision import group_wait_limit
+        from scripts.x369_queue_transition import sha
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            spec=root/"uninterrupted.json"
+            spec.write_text(json.dumps(dict(steps=96,chunk_steps=88,queue_transition=dict(schema="x369.step8-stability5m-transition.v1"))))
+            plan=root/"plan.json"
+            plan.write_text(json.dumps(dict(schema="x369.step8-stability5m-plan.v1",steps=[8,96],specs={"uninterrupted":sha(spec)})))
+            cmd=[sys.executable,"-m","scripts.x369_persistent_owner","--root",str(root),"--phase","uninterrupted"]
+            with patch.dict(os.environ,{"X369_TRANSITION_PLAN_SHA":sha(plan)}):
+                self.assertEqual(group_wait_limit(cmd,cwd=root,timeout=420),420)
+                for seconds in (91,419,421,900):
+                    with self.assertRaises(ValueError):group_wait_limit(cmd,cwd=root,timeout=seconds)
+                with self.assertRaises(ValueError):group_wait_limit(cmd[:-1]+["spv_local"],cwd=root,timeout=420)
+                spec.write_text("{}")
+                with self.assertRaises((ValueError,KeyError)):group_wait_limit(cmd,cwd=root,timeout=420)
+            self.assertEqual(group_wait_limit(["ordinary"],cwd=root,timeout=90),90)
+
     def test_no_signal_own_group(self):
         with self.assertRaises(ValueError):group_alive(os.getpgrp())

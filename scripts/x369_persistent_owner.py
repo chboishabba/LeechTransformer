@@ -14,7 +14,7 @@ import subprocess
 import sys
 from multiprocessing.connection import Connection
 from scripts.x369_queue_transition import require,read,sha,RADV,CORE,CHECKPOINT,MODEL
-from scripts.x369_persistent_transition import phase_scope,phase_end,phase_order,STABILITY_SCHEMAS,STABILITY16_SCHEMA,validate_live_predecessor,execution_boot
+from scripts.x369_persistent_transition import phase_scope,phase_end,phase_order,STABILITY_SCHEMAS,STABILITY16_SCHEMA,STABILITY5M_SCHEMA,validate_live_predecessor,execution_boot
 from scripts.x369_group_supervision import group_identity
 from scripts.x369_device_lease import local_lease,write_atomic
 
@@ -33,7 +33,8 @@ def scope(root,phase):
     plan=read(root/"plan.json");spec,out,case,start=phase_scope(root,phase)
     label=spec.stem;s=read(spec)
     expected_schema={"x369.step8-persistent-plan.v1":"x369.step8-queue-transition.v1",
-        STABILITY_SCHEMAS[0]:"x369.step8-stability-transition.v1",STABILITY16_SCHEMA:"x369.step8-stability16-transition.v1"}
+        STABILITY_SCHEMAS[0]:"x369.step8-stability-transition.v1",STABILITY16_SCHEMA:"x369.step8-stability16-transition.v1",
+        STABILITY5M_SCHEMA:"x369.step8-stability5m-transition.v1"}
     require(plan["schema"] in expected_schema and phase in phase_order(plan)
             and s["queue_transition"]["schema"]==expected_schema[plan["schema"]]
             and plan["source_head"]==s["source_head"] and sha(spec)==plan["specs"][label]

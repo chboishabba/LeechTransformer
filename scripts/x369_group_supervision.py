@@ -66,9 +66,29 @@ def retire_group(p,token,*,primary=None,grace=2.0):
         abnormal=abnormal,physical_retirement_certified=False,
         scope="controlled nonescaping process group; not physical retirement")
 
+def group_wait_limit(cmd,*,cwd,timeout):
+    if 0<timeout<=90:return timeout
+    # The only longer wait is the separately sealed, explicitly selected
+    # five-minute qualification. All fence and observer guards remain.
+    from pathlib import Path
+    from scripts.x369_persistent_transition import STABILITY5M_SCHEMA,phase_order
+    from scripts.x369_queue_transition import read,sha
+    require(timeout==420 and len(cmd)==7 and cmd[:3]==[sys.executable,"-m","scripts.x369_persistent_owner"]
+            and cmd[3]=="--root" and cmd[5:]==["--phase","uninterrupted"],
+            "only fixed five-minute resident group may use extended wait")
+    root=Path(cmd[4]).resolve(strict=True)
+    plan=read(root/"plan.json");spec=read(root/"uninterrupted.json")
+    require(plan["schema"]==STABILITY5M_SCHEMA and phase_order(plan)==("spv_model","spv_local","uninterrupted")
+            and plan["steps"]==[8,96] and spec["steps"]==96 and spec["chunk_steps"]==88
+            and spec["queue_transition"]["schema"]=="x369.step8-stability5m-transition.v1"
+            and plan["specs"]["uninterrupted"]==sha(root/"uninterrupted.json")
+            and os.environ.get("X369_TRANSITION_PLAN_SHA")==sha(root/"plan.json"),
+            "exact registered extended profile")
+    return timeout
+
 def supervised_group_run(cmd,*,cwd,timeout):
-    require(0<timeout<=90,"original bounded child deadline")
-    with begin_supervision() as token:
+    timeout=group_wait_limit(cmd,cwd=cwd,timeout=timeout)
+    with begin_supervision(observer_timeout=max(90,timeout)) as token:
         p=spawn_group(token,cmd,cwd=cwd)
         try:
             rc=p.wait(timeout=timeout)

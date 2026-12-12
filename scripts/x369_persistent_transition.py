@@ -17,20 +17,23 @@ STABILITY_SCHEMA="x369.step8-stability-plan.v1"
 STABILITY_PRIOR_PLAN="9702e66ffb81ff385029dd69da242c9aa8f470fec984440783ac12170e7d681a"
 STABILITY_PRIOR_HEAD="be88b5dd18be7a3be36ec7520c31d1d52d12621d"
 STABILITY16_SCHEMA="x369.step8-stability16-plan.v1"
-STABILITY_SCHEMAS=(STABILITY_SCHEMA,STABILITY16_SCHEMA)
+STABILITY5M_SCHEMA="x369.step8-stability5m-plan.v1"
+STABILITY_SCHEMAS=(STABILITY_SCHEMA,STABILITY16_SCHEMA,STABILITY5M_SCHEMA)
+STABILITY5M_PRIOR_PLAN="05f8f5e52688ea73d2c7c6cb32aff50004b074b0212e2c14d89c0cf45fc6f779"
+STABILITY5M_PRIOR_HEAD="3cfcecf9d58d4203523847a4f3bd3fdbceb699de"
 STABILITY16_PRIOR_PLAN="bfff56d18240f9ace388fa88af0ad7a4d2faa0e1b8738caabda77152118a5daa"
 STABILITY16_PRIOR_HEAD="294a2d8cc12c0d70277c97b678b5751a1ba6f6c3"
 
 def phase_order(plan):
     if plan.get("schema") in STABILITY_SCHEMAS:
-        end=24 if plan["schema"]==STABILITY16_SCHEMA else 20
+        end=96 if plan["schema"]==STABILITY5M_SCHEMA else (24 if plan["schema"]==STABILITY16_SCHEMA else 20)
         require(plan["steps"]==[8,end] and set(plan["specs"])=={"uninterrupted"},"fixed stability scope")
         return PHASES[:3]
     return PHASES
 
 def phase_end(plan,phase):
     require(phase in phase_order(plan),"registered phase")
-    return (24 if plan["schema"]==STABILITY16_SCHEMA else 20) if plan.get("schema") in STABILITY_SCHEMAS else (12 if phase=="split12" else 16)
+    return (96 if plan["schema"]==STABILITY5M_SCHEMA else (24 if plan["schema"]==STABILITY16_SCHEMA else 20)) if plan.get("schema") in STABILITY_SCHEMAS else (12 if phase=="split12" else 16)
 
 EXTRA_CHANGED={"scripts/x369_spv_learning.py","scripts/x369_device_lease.py","scripts/x369_shader_admission.py"}
 EXTRA_ADDED={"models/x369_signed_port_observation.py","scripts/x369_isolated_learning.py",
@@ -126,10 +129,11 @@ def admitted_new_boot():
 def observed_stability_prior(lease, prior, *, updates=12):
     """Reopen only the exact clean, already-complete performance refusal."""
     prior=Path(prior).resolve(strict=True)
-    require(updates in (12,16),"fixed successor profile")
-    pin=STABILITY16_PRIOR_PLAN if updates==16 else STABILITY_PRIOR_PLAN
-    head=STABILITY16_PRIOR_HEAD if updates==16 else STABILITY_PRIOR_HEAD
-    schema=STABILITY_SCHEMA if updates==16 else "x369.step8-persistent-plan.v1"
+    require(updates in (12,16,88),"fixed successor profile")
+    pin,head,schema={
+        12:(STABILITY_PRIOR_PLAN,STABILITY_PRIOR_HEAD,"x369.step8-persistent-plan.v1"),
+        16:(STABILITY16_PRIOR_PLAN,STABILITY16_PRIOR_HEAD,STABILITY_SCHEMA),
+        88:(STABILITY5M_PRIOR_PLAN,STABILITY5M_PRIOR_HEAD,STABILITY16_SCHEMA)}[updates]
     require(sha(prior/"plan.json")==pin,"exact prior physical attempt")
     p=read(prior/"plan.json")
     require(p["source_head"]==head and p["schema"]==schema
@@ -169,6 +173,29 @@ def observed_stability_prior(lease, prior, *, updates=12):
         out["timing_projection"]=dict(prior_arm_to_observed_exit_seconds=arm,prior_resident_seconds=resident,
             modeled_arm_to_observed_exit_seconds=estimate,unmeasured_prearm_reserve_seconds=90-estimate,
             projection_only=True,prior_result_sha256=sha(prior/"result.json"))
+    if updates==88:
+        result=read(prior/"result.json");rr=read(prior/"uninterrupted.performance-refusal.json")
+        life=read(prior/"uninterrupted.lifetime.json")
+        require(result["schema"]=="x369.step8-stability-result.v1" and result["plan_sha256"]==pin
+                and result["source_head"]==head and result["boot_id"]==lease.boot_id
+                and result["stability_execution_passed"] is True and result["performance_passed"] is False
+                and result["updates"]==16 and result["memory_samples_complete"] is True
+                and result["groups"]["uninterrupted"]==sha(prior/"uninterrupted.observed.json")
+                and result["lifetime_receipts"]["uninterrupted"]==sha(prior/"uninterrupted.lifetime.json")
+                and life["phase"]=="uninterrupted" and life["plan_sha256"]==pin
+                and life["observed_sha256"]==sha(prior/"uninterrupted.observed.json")
+                and life["child_wait_limit_seconds"]==90
+                and rr["start"]==8 and rr["end"]==24 and rr["target_tokens"]==64512,
+                "actual prior sixteen-update stability result")
+        resident=rr["seconds"]-sum(v.get("resident_setup_seconds",0)+v.get("resident_close_seconds",0) for v in rr["trace"])
+        whole=life["supervisor_call_seconds"]
+        require(0<resident<=rr["seconds"]<=whole<120,"consistent prior measured intervals")
+        active=88*resident/16
+        estimate=whole+72*resident/16
+        require(280<=active<=340 and estimate<=380,"five-minute profile outside modeled envelope")
+        out["timing_projection"]=dict(prior_supervisor_call_seconds=whole,prior_resident_seconds=resident,
+            modeled_active_seconds=active,modeled_supervisor_call_seconds=estimate,
+            child_wait_limit_seconds=420,projection_only=True,prior_result_sha256=sha(prior/"result.json"))
     return out
 
 def execution_boot(plan):
@@ -183,7 +210,7 @@ def validate_live_predecessor(lease,root,plan,phase):
     operational=plan["predecessor"].get("operational") if i==0 else None
     if i==0 and plan.get("schema") in STABILITY_SCHEMAS:
         require(operational==observed_stability_prior(lease,plan["predecessor"]["stability_prior"],
-                    updates=16 if plan["schema"]==STABILITY16_SCHEMA else 12),
+                    updates=88 if plan["schema"]==STABILITY5M_SCHEMA else (16 if plan["schema"]==STABILITY16_SCHEMA else 12)),
                 "unchanged exact prior clean group")
     elif operational is not None:
         require(state==operational["state"] and lease.boot_id!=BOOT
