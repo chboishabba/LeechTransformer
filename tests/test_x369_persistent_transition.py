@@ -104,6 +104,53 @@ class PersistentTransition(unittest.TestCase):
                 write(root/"uninterrupted.observed.json",dict(q,lease_state_sha256="wrong"))
                 with self.assertRaises(ValueError):observed_stability_prior(lease,root)
 
+    def test_fixed_sixteen_scope(self):
+        from scripts.x369_persistent_transition import phase_order,phase_end,STABILITY16_SCHEMA
+        plan=dict(schema=STABILITY16_SCHEMA,steps=[8,24],specs={"uninterrupted":"digest"})
+        self.assertEqual(phase_order(plan),PHASES[:3]);self.assertEqual(phase_end(plan,"uninterrupted"),24)
+        with self.assertRaises(ValueError):phase_end(plan,"split12")
+        with self.assertRaises(ValueError):phase_order(dict(plan,steps=[8,20]))
+        with self.assertRaises(ValueError):phase_order(dict(plan,steps=[8,64]))
+
+    def test_sixteen_prior_and_timing_budget(self):
+        from scripts.x369_persistent_transition import observed_stability_prior,STABILITY16_PRIOR_HEAD,STABILITY_SCHEMA
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);state=root/"state.json"
+            def write(path,obj):path.write_text(json.dumps(obj))
+            plan=dict(source_head=STABILITY16_PRIOR_HEAD,schema=STABILITY_SCHEMA,predecessor=dict(operational=dict(boot_id="fresh")))
+            write(root/"plan.json",plan)
+            pin=sha(root/"plan.json")
+            base=dict(status="complete",exit_returncode=0,workload_disposition="performance_refused",
+                source_head=STABILITY16_PRIOR_HEAD,output=str(root/"uninterrupted"),device="0000:01:00.0",
+                boot_id="fresh",requires_passive_observer=True,physical_retirement_certified=False,pid=11,
+                performance_guard_receipt=dict(artifact_sha256="artifact"),
+                kernel_observation=dict(complete=True,fault_lines=[],process_group_observation=
+                    dict(pgid=11,leader_reaped=True,group_absent=True,abnormal=False)),
+                realtime_ns=1000000000,exit_observed_ns=65833000000)
+            write(root/"uninterrupted.returned.json",{})
+            write(root/"uninterrupted.performance-refusal.json",dict(start=8,end=20,target_tokens=48384,
+                seconds=58.385,trace=[dict(resident_setup_seconds=13.291,resident_close_seconds=3.326)]))
+            result=dict(schema="x369.step8-stability-result.v1",plan_sha256=pin,source_head=STABILITY16_PRIOR_HEAD,
+                boot_id="fresh",stability_execution_passed=True,performance_passed=False,updates=12,memory_samples_complete=True)
+            def publish(row):
+                write(state,row);write(root/"uninterrupted.lease.json",row)
+                q=dict(schema="x369.persistent-group-observed.v1",phase="uninterrupted",passed=False,
+                    checkpoint_sha256=None,plan_sha256=pin,lease_copy_sha256=sha(root/"uninterrupted.lease.json"),
+                    lease_state_sha256=sha(state),artifact_sha256="artifact",returned_sha256=sha(root/"uninterrupted.returned.json"))
+                write(root/"uninterrupted.observed.json",q)
+                write(root/"result.json",dict(result,groups={"uninterrupted":sha(root/"uninterrupted.observed.json")}))
+            lease=SimpleNamespace(state=state,boot_id="fresh",device="0000:01:00.0",
+                check_current_cold_boot=lambda:read(state),verify_performance_return=lambda s:True)
+            with patch("scripts.x369_persistent_transition.STABILITY16_PRIOR_PLAN",pin):
+                publish(base)
+                timing=observed_stability_prior(lease,root,updates=16)["timing_projection"]
+                self.assertAlmostEqual(timing["modeled_arm_to_observed_exit_seconds"],78.7556666667)
+                publish(dict(base,exit_observed_ns=71000000000))
+                with self.assertRaisesRegex(ValueError,"margin"):observed_stability_prior(lease,root,updates=16)
+                publish(base);write(root/"result.json",dict(read(root/"result.json"),memory_samples_complete=False))
+                with self.assertRaises(ValueError):observed_stability_prior(lease,root,updates=16)
+
     def test_session_binding(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td);(p/"plan.json").write_text("{}");base=session_id(p,"spv_model","attempt","model")
