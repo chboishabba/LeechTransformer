@@ -67,6 +67,8 @@ def demand(request,root):
 
 
 def verify(receipt,scope,query):
+    require(query=='query:x369:'+native_digest('x369.independent.semantic.demand.v1',scope),
+        'native predicate query does not commit to exact appraisal scope')
     require(receipt['schema']=='slr.authenticated-bounded-source-semantic-query.v1' and
         receipt['formal_premise_paid'] is True and all(receipt[k] is False for k in
         ('common_current_authority_snapshot','creates_semantic_authority','all_live_semantic_readings_covered',
@@ -124,24 +126,39 @@ def native_read(root,request,query,cli):
 
 
 def assemble(rows):
-    seen=set();slots={};face=None
+    """Historical inventory, with separate coverage of a revision/consumer.
+    
+    Observations are independent slots and need not have the same identity.
+    Even a complete group is not a current authority snapshot or permission.
+    """
+    seen=set();slots={};face=None;groups={}
     for r in rows:
         require(r['evidence_ref'] not in seen,'one referee evidence cannot pay distinct demands')
         seen.add(r['evidence_ref'])
         s=r['scope']
+        key=(s['source_revision_ref'],s['consumer_ref'])
+        group=groups.setdefault(key,dict(axes=set(),face=False))
         if s['kind']=='face':
             require(face is None,'duplicate independent face');face=r
+            group['face']=r['result']['available']
         else:
             k=s['geometry']['axis']
             require(k in AXES and k not in slots,'duplicate original axis')
             slots[k]=r
+            if r['result']['available']:group['axes'].add(k)
     held=[k for k in AXES if k not in slots or not slots[k]['result']['available']]
+    coverage=[dict(source_revision_ref=revision,consumer_ref=consumer,
+        held_axes=[k for k in AXES if k not in group['axes']],
+        independent_face_available=group['face'])
+        for (revision,consumer),group in sorted(groups.items())]
     return dict(axes=[slots.get(k) for k in AXES],held_axes=held,independent_face=face,
         all_13_historical_bounded_answers_available=not held,
         independent_face_available=bool(face and face['result']['available']),
+        historical_coverage_by_revision_consumer=coverage,
+        joint_historical_coordinate_coverage=any(not g['held_axes'] and
+            g['independent_face_available'] for g in coverage),
         common_current_authority_snapshot=False,original_neural_stage13_identified=False,
         source_independence_paid=False,world_truth_paid=False)
-
 
 def assemble_manifest(root,m):
     require(m['schema']=='x369.independent-appraisal-assembly.v1' and
