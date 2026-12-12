@@ -72,14 +72,14 @@ def changed_policy(old,new_core_root,*,persistent=False):
     p.update(core_root=str(new_core_root),core_head=PERSISTENT_CACHE_CORE if persistent else CORE,queue_diagnostic=copy.deepcopy(POLICY))
     return p
 
-def construct_spec(old,src_head,assets,parent,link,original_spec,original_sha,core_root,variant,*,persistent=False):
-    require(variant in ("uninterrupted","split"),"bounded variant")
+def construct_spec(old,src_head,assets,parent,link,original_spec,original_sha,core_root,variant,*,persistent=False,stability=False):
+    require(variant in ("uninterrupted","split") and (not stability or (persistent and variant=="uninterrupted")),"bounded variant")
     new=copy.deepcopy(old)
     for k in ("checkpoint_retention","campaign_milestones"):new.pop(k,None)
-    new.update(source_head=src_head,steps=16,chunk_steps=8 if variant=="uninterrupted" else 4,
+    new.update(source_head=src_head,steps=20 if stability else 16,chunk_steps=12 if stability else (8 if variant=="uninterrupted" else 4),
         teacher=dict(path=str(parent/"step_000008.pt"),sha256=CHECKPOINT),config=None,
         continuation=copy.deepcopy(link),spv_forward=changed_policy(old["spv_forward"],core_root,persistent=persistent),
-        queue_transition=dict(schema="x369.step8-queue-transition.v1",variant=variant,
+        queue_transition=dict(schema="x369.step8-stability-transition.v1" if stability else "x369.step8-queue-transition.v1",variant=variant,
             original_spec=str(original_spec),original_spec_sha256=original_sha))
     for k,v in assets.items():
         if k not in ("teacher","config"):new[k]["path"]=str(v)
@@ -87,8 +87,9 @@ def construct_spec(old,src_head,assets,parent,link,original_spec,original_sha,co
 
 def validate_spec(old,s,*,persistent=False):
     q=s["queue_transition"]
+    stability=q["schema"]=="x369.step8-stability-transition.v1"
     require(set(q)=={"schema","variant","original_spec","original_spec_sha256"}
-            and q["schema"]=="x369.step8-queue-transition.v1"
+            and (q["schema"]=="x369.step8-queue-transition.v1" or (stability and persistent and q["variant"]=="uninterrupted"))
             and q["variant"] in ("uninterrupted","split"),"transition schema")
     require("continuation" not in old and "queue_transition" not in old
             and old["source_head"]==ORIGINAL and old["batch"]==64
@@ -96,7 +97,7 @@ def validate_spec(old,s,*,persistent=False):
             and old.get("min_training_tok_s",0)>=900 and old.get("deterministic_algorithms",True) is True
             and not any(old.get(k) for k in ("optimizer_control","joint_secant","adamw_fibre","sparse_credit","resident_forward","paired_training","stream_training_window","hyperfabric_residual","moment_retrieval","plato_keys")),
             "original registered adaptive lane")
-    require(s["steps"]==16 and s["chunk_steps"]==(8 if q["variant"]=="uninterrupted" else 4)
+    require(s["steps"]==(20 if stability else 16) and s["chunk_steps"]==(12 if stability else (8 if q["variant"]=="uninterrupted" else 4))
             and s["config"] is None and "checkpoint_retention" not in s and "campaign_milestones" not in s,
             "bounded step8 to step16; retain diagnostic payloads")
     link=s["continuation"]
