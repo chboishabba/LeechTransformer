@@ -13,6 +13,20 @@ EVIDENCE="be32214018bb00361d859c83bf2ac93dd4ee3d97"
 OLD_FENCED="bc6649c9e4c6f9b42ca446b7af26f515a8e88e11"
 BOOT="c1543976-2823-47b7-ba16-588a969aeeda"
 PHASES=("spv_model","spv_local","uninterrupted","split12","split16")
+STABILITY_SCHEMA="x369.step8-stability-plan.v1"
+STABILITY_PRIOR_PLAN="9702e66ffb81ff385029dd69da242c9aa8f470fec984440783ac12170e7d681a"
+STABILITY_PRIOR_HEAD="be88b5dd18be7a3be36ec7520c31d1d52d12621d"
+
+def phase_order(plan):
+    if plan.get("schema")==STABILITY_SCHEMA:
+        require(plan["steps"]==[8,20] and set(plan["specs"])=={"uninterrupted"},"fixed 12-update stability scope")
+        return PHASES[:3]
+    return PHASES
+
+def phase_end(plan,phase):
+    require(phase in phase_order(plan),"registered phase")
+    return 20 if plan.get("schema")==STABILITY_SCHEMA else (12 if phase=="split12" else 16)
+
 EXTRA_CHANGED={"scripts/x369_spv_learning.py","scripts/x369_device_lease.py","scripts/x369_shader_admission.py"}
 EXTRA_ADDED={"models/x369_signed_port_observation.py","scripts/x369_isolated_learning.py",
     "scripts/x369_group_supervision.py","scripts/x369_persistent_transition.py",
@@ -46,13 +60,13 @@ def phase_scope(root,phase):
     return root/(label+".json"),root/label,case,12 if phase=="split16" else 8
 
 def previous_hash(root,plan,phase):
-    i=PHASES.index(phase)
+    phases=phase_order(plan);i=phases.index(phase)
     if i==0:return plan["predecessor"].get("operational",plan["predecessor"])["lease_state_sha256"]
-    q=read(root/(PHASES[i-1]+".observed.json"))
-    require(q["schema"]=="x369.persistent-group-observed.v1" and q["phase"]==PHASES[i-1]
+    q=read(root/(phases[i-1]+".observed.json"))
+    require(q["schema"]=="x369.persistent-group-observed.v1" and q["phase"]==phases[i-1]
             and q["plan_sha256"]==sha(root/"plan.json") and q["passed"] is True,
             "actual previous observed group")
-    old=PHASES[i-1];r=read(root/(old+".returned.json"));state=read(root/(old+".lease.json"))
+    old=phases[i-1];r=read(root/(old+".returned.json"));state=read(root/(old+".lease.json"))
     j=state["kernel_observation"];group=j["process_group_observation"]
     require(q["returned_sha256"]==sha(root/(old+".returned.json"))
             and q["lease_copy_sha256"]==sha(root/(old+".lease.json"))
@@ -104,6 +118,32 @@ def admitted_new_boot():
                 "fresh independent operational admission; not historical score lease")
         return dict(boot_id=lease.boot_id,lease_state_sha256=sha(lease.state),state=state)
 
+def observed_stability_prior(lease, prior):
+    """Reopen only the exact clean, already-complete performance refusal."""
+    prior=Path(prior).resolve(strict=True)
+    require(sha(prior/"plan.json")==STABILITY_PRIOR_PLAN,"exact prior physical attempt")
+    p=read(prior/"plan.json")
+    require(p["source_head"]==STABILITY_PRIOR_HEAD and p["schema"]=="x369.step8-persistent-plan.v1"
+            and p["predecessor"]["operational"]["boot_id"]==lease.boot_id,"same observed operational boot")
+    state=lease.check_current_cold_boot()
+    q=read(prior/"uninterrupted.observed.json");copy=prior/"uninterrupted.lease.json"
+    j=state["kernel_observation"];group=j["process_group_observation"]
+    require(state==read(copy) and state["status"]=="complete" and state["exit_returncode"]==0
+            and state["workload_disposition"]=="performance_refused" and state["source_head"]==STABILITY_PRIOR_HEAD
+            and state["output"]==str(prior/"uninterrupted") and state["device"]==lease.device=="0000:01:00.0"
+            and state["boot_id"]==lease.boot_id and state["requires_passive_observer"] is True
+            and state["physical_retirement_certified"] is False and j["complete"] is True and not j["fault_lines"]
+            and group["pgid"]==state["pid"] and group["leader_reaped"] is True
+            and group["group_absent"] is True and group["abnormal"] is False
+            and q["schema"]=="x369.persistent-group-observed.v1" and q["phase"]=="uninterrupted"
+            and q["passed"] is False and q["checkpoint_sha256"] is None
+            and q["plan_sha256"]==STABILITY_PRIOR_PLAN and q["lease_copy_sha256"]==sha(copy)
+            and q["lease_state_sha256"]==sha(lease.state)
+            and q["artifact_sha256"]==state["performance_guard_receipt"]["artifact_sha256"]
+            and q["returned_sha256"]==sha(prior/"uninterrupted.returned.json")
+            and lease.verify_performance_return(state),"exact clean observed performance-only predecessor")
+    return dict(boot_id=lease.boot_id,lease_state_sha256=sha(lease.state),state=state)
+
 def execution_boot(plan):
     return plan["predecessor"].get("operational",{}).get("boot_id",BOOT)
 
@@ -112,15 +152,18 @@ def validate_live_predecessor(lease,root,plan,phase):
             and lease.device=="0000:01:00.0" and sha(lease.state)==previous_hash(root,plan,phase),
             "current complete observed predecessor; no intervening GPU attempt")
     state=lease.read()
-    i=PHASES.index(phase)
+    phases=phase_order(plan);i=phases.index(phase)
     operational=plan["predecessor"].get("operational") if i==0 else None
-    if operational is not None:
+    if i==0 and plan.get("schema")==STABILITY_SCHEMA:
+        require(operational==observed_stability_prior(lease,plan["predecessor"]["stability_prior"]),
+                "unchanged exact prior clean group")
+    elif operational is not None:
         require(state==operational["state"] and lease.boot_id!=BOOT
                 and state.get("stage") in ("cold_boot_operational_candidate","new_boot_operational_candidate")
                 and state.get("pid") is None and state.get("real_recovery_admitted") is False,
                 "exact independently admitted fresh boot state")
     else:
-        copy=(Path(plan["predecessor"]["cross"])/"lease-copy.json" if i==0 else root/(PHASES[i-1]+".lease.json"))
+        copy=(Path(plan["predecessor"]["cross"])/"lease-copy.json" if i==0 else root/(phases[i-1]+".lease.json"))
         require(state==read(copy) and state["exit_returncode"]==0,"live state agrees with actual observed lease copy")
     require(state["status"]=="complete"
             and state["requires_passive_observer"] is True

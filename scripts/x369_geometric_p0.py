@@ -792,6 +792,14 @@ def main_run(a,lease=None,*,persistent_owner=None):
                 with step_scope(t),span("pytorch.existing_step_fence"):
                     torch.cuda.synchronize()
                 secs=time.perf_counter()-tic
+                if s.get("queue_transition",{}).get("schema")=="x369.step8-stability-transition.v1":
+                    # Read-only counters; missing interfaces remain explicit. No new GPU commands.
+                    dev=Path("/sys/bus/pci/devices")/lease.device
+                    memory={}
+                    for name in ("mem_info_vram_used","mem_info_vram_total","mem_info_gtt_used","mem_info_gtt_total"):
+                        try:memory[name]=int((dev/name).read_text())
+                        except (OSError,ValueError):memory[name]=None
+                    q["stability_memory_after_step"]=memory
                 if backend is not None:
                     q["resident_setup_seconds"]=spv_setup if t==step+1 else 0.
                     secs+=q["resident_setup_seconds"]

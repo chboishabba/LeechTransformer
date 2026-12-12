@@ -43,6 +43,14 @@ class Transition(unittest.TestCase):
         src["files"]["models/model.py"]="bad"
         with self.assertRaises(ValueError):check_source_delta(old,src)
 
+    def test_stability_only_exact_twelve(self):
+        s=construct_spec(self.old,"new",{},Path("/parent"),self.new["continuation"],Path("/oldspec"),"s","/core","uninterrupted",persistent=True,stability=True)
+        validate_spec(self.old,s,persistent=True)
+        with self.assertRaises(ValueError):validate_spec(self.old,s)
+        for key,val in (("steps",64),("chunk_steps",8),("min_training_tok_s",0),("batch",32)):
+            bad=copy.deepcopy(s);bad[key]=val
+            with self.subTest(key=key),self.assertRaises(ValueError):validate_spec(self.old,bad,persistent=True)
+
     def test_both_incident_boots_refused(self):
         self.assertTrue(failed_boot(FAILED_BOOT))
         self.assertTrue(failed_boot("2708a364-abcd"))

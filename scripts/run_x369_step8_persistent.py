@@ -12,7 +12,7 @@ import sys
 import time
 from types import SimpleNamespace
 from scripts.x369_queue_transition import require,sha,read,git,GFX,OBSERVER,RADV
-from scripts.x369_persistent_transition import PHASES,phase_scope,score_predecessor,validate_live_predecessor,admitted_new_boot
+from scripts.x369_persistent_transition import PHASES,phase_scope,phase_order,phase_end,STABILITY_SCHEMA,score_predecessor,validate_live_predecessor,admitted_new_boot,observed_stability_prior
 from scripts.run_x369_step8_queue_transition import prepare,final_payload,rate,publish
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -39,8 +39,15 @@ def prepare_persistent(a):
     from scripts.x369_shader_admission import validate
     from scripts.x369_source_acceptance import source_identity
     predecessor=score_predecessor(a.prior_fenced,a.score_cross,a.evidence_root)
-    if a.admitted_new_boot:predecessor["operational"]=admitted_new_boot()
-    prepare(a,predecessor=predecessor)
+    stability=getattr(a,"stability_prior",None) is not None
+    if stability:
+        require(not a.admitted_new_boot,"distinct exact prior complete lease, not a new boot claim")
+        from scripts.x369_device_lease import local_lease
+        l=local_lease()
+        with l.lock():predecessor["operational"]=observed_stability_prior(l,a.stability_prior)
+        predecessor["stability_prior"]=str(a.stability_prior.resolve(strict=True))
+    elif a.admitted_new_boot:predecessor["operational"]=admitted_new_boot()
+    prepare(a,predecessor=predecessor,stability=stability)
     root=a.output.resolve();plan=read(root/"plan.json")
     src=source_identity(ROOT,plan["source_head"]);tests=test_inventory()
     shader=dict(validate(binary_dir=root/"shader-binaries"),source_head=src["head"],core_head=read(root/"uninterrupted.json")["spv_forward"]["core_head"])
@@ -115,7 +122,7 @@ def check_artifact(root,phase,plan):
             require(r["restored_bitwise"] is True and (not r["route_available"] or r["route_cut_verified"] is True)
                     and (not r["even_available"] or r["even_cut_verified"] is True),"complete original local preflight")
         return sha(path),None
-    end=12 if phase=="split12" else 16
+    end=phase_end(plan,phase)
     cursor,q=chain(out,reg)
     require(cursor==end and q["step"]==end and q["start_step"]==start,"actual original chunk chain")
     rows=q["trace"][start:end]
@@ -138,22 +145,31 @@ def run(a):
     from scripts.x369_queue_transition import validate_transition
     from scripts.x369_resume_parity import match_payloads,match_learning_decisions
     root=a.output.resolve(strict=True);plan=read(root/"plan.json")
-    require(a.accept_residual_gpu_risk and plan["schema"]=="x369.step8-persistent-plan.v1"
+    stability=plan["schema"]==STABILITY_SCHEMA
+    phases=phase_order(plan)
+    require(a.accept_residual_gpu_risk and plan["schema"] in ("x369.step8-persistent-plan.v1",STABILITY_SCHEMA)
             and not os.environ.get("RADV_QUEUE_DISABLE"),"explicit persistent changed-runtime risk")
     src=source_identity(ROOT,plan["source_head"])
     check_readiness(root,plan)
     pred=plan["predecessor"]
-    require(score_predecessor(pred["fenced"],pred["cross"],pred["evidence"])=={k:v for k,v in pred.items() if k!="operational"},"reopened exact local score certificate")
+    require(score_predecessor(pred["fenced"],pred["cross"],pred["evidence"])=={k:v for k,v in pred.items() if k not in ("operational","stability_prior")},"reopened exact local score certificate")
+    # Check the complete registered environment before any supervised child.
+    s=read(root/"uninterrupted.json");link=s["continuation"]
+    parent=Path(link["run"])/"registration.json"
+    require(sha(parent)==link["registration_sha256"],"registered parent identity")
+    expected=read(parent)["runtime"]["startup_runtime"]
+    require(expected["kernel"]==os.uname().release and all(os.environ.get(k)==v for k,v in expected["env"].items()),
+            "registered runtime environment mismatch before GPU initialization")
     gfx=a.gfx803_root.resolve(strict=True);local=a.local_output.resolve(strict=True)
     require(local.is_dir() and not local.is_relative_to(root) and not root.is_relative_to(local),
             "separate local observer capture")
     l=lease.local_lease()
-    with l.lock():validate_live_predecessor(l,root,plan,PHASES[0])
+    with l.lock():validate_live_predecessor(l,root,plan,phases[0])
     with run_lock(root):
         require(not (root/"run-start.json").exists() and not (root/"result.json").exists()
                 and not any((root/k).exists() for k in ("uninterrupted","split")),
                 "one-shot persistent qualification; no retry")
-        for label in ("uninterrupted","split"):
+        for label in (("uninterrupted",) if stability else ("uninterrupted","split")):
             sp=root/(label+".json")
             require(sha(sp)==plan["specs"][label] and validate_transition(read(sp),src,ROOT,persistent=True)==plan["authorities"][label],
                     "sealed actual registered spec")
@@ -183,7 +199,7 @@ def run(a):
                     lease.GATE_OBSERVER=obs._gfx803_observer
                     try:
                         cache_seed=None
-                        for phase in PHASES:
+                        for phase in phases:
                             require(w.poll() is None,"watcher ended before group")
                             with l.lock():validate_live_predecessor(l,root,plan,phase)
                             dispatch=session/phase;dispatch.mkdir(mode=0o700)
@@ -199,7 +215,7 @@ def run(a):
                             refused=returned.get("disposition")=="performance_refused"
                             if refused:
                                 rp=root/(phase+".performance-refusal.json");rr=read(rp)
-                                spec,out,case,start=phase_scope(root,phase);end=12 if phase=="split12" else 16
+                                spec,out,case,start=phase_scope(root,phase);end=phase_end(plan,phase)
                                 require(case is None and rr["schema"]=="x369.persistent-performance-refusal.v1"
                                     and rr["phase"]==phase and rr["start"]==start and rr["end"]==end
                                     and rr["passed"] is False and rr["checkpoint_written"] is False
@@ -257,20 +273,41 @@ def run(a):
                                     lease_copy_sha256=sha(root/(phase+".lease.json")),
                                     returned_sha256=sha(root/(phase+".returned.json")),pipeline_cache_receipt_sha256=sha(cache_path),release_admitted=False))
                             if refused:
+                                if stability:break
                                 raise ValueError("performance floor refused after clean observed group; no checkpoint or further group")
                             cache_seed=(cache_path,sha(cache_path))
-                        ar,ap,ah=final_payload(root,"uninterrupted");br,bp,bh=final_payload(root,"split")
-                        for k in ("source","runtime","objective","method","prefix","rounds","sigma",
-                                "initial_model_sha256","transfer","execution","trainable"):
-                            require(ar[k]==br[k],"original paired registration "+k)
-                        checks=match_payloads(ap,bp);checks["learning_decisions"]=match_learning_decisions(ap,bp)
-                        rates={"uninterrupted":rate(ap),"split":rate(bp)}
-                        require(all(checks.values()) and all(x>=900 for x in rates.values()),"actual split resume and throughput")
-                        result=dict(schema="x369.step8-persistent-result.v1",passed=True,
-                            plan_sha256=sha(root/"plan.json"),source_head=src["head"],boot_id=l.boot_id,
-                            groups={p:sha(root/(p+".observed.json")) for p in PHASES},
-                            checks=checks,target_tok_s=rates,checkpoint_sha256={"uninterrupted":ah,"split":bh},
-                            production_checkpoint_promoted=False,physical_recovery_certified=False,release_admitted=False)
+                        if stability:
+                            require(phase=="uninterrupted","all stability phases executed")
+                            observed=read(root/"uninterrupted.observed.json")
+                            rr=read(root/"uninterrupted.performance-refusal.json") if refused else read(root/"uninterrupted"/"receipt_000020.json")
+                            rows=[v for v in rr["trace"] if 8<v["step"]<=20]
+                            require([v["step"] for v in rows]==list(range(9,21))
+                                    and all("stability_memory_after_step" in v for v in rows),"complete stability trace")
+                            seconds=sum(v["seconds"] for v in rows);tokens=sum(v["target_tokens"] for v in rows)
+                            setup=sum(v.get("resident_setup_seconds",0) for v in rows);close=sum(v.get("resident_close_seconds",0) for v in rows)
+                            require(seconds>setup+close,"positive resident learning time")
+                            result=dict(schema="x369.step8-stability-result.v1",passed=not refused,
+                                stability_execution_passed=True,performance_passed=not refused,terminal_parity_paid=False,
+                                memory_samples_complete=all(all(x is not None for x in v["stability_memory_after_step"].values()) for v in rows),
+                                plan_sha256=sha(root/"plan.json"),source_head=src["head"],boot_id=l.boot_id,
+                                groups={p:sha(root/(p+".observed.json")) for p in phases},
+                                updates=12,target_tokens=tokens,charged_seconds=seconds,setup_seconds=setup,close_seconds=close,
+                                charged_tok_s=tokens/seconds,resident_tok_s=tokens/(seconds-setup-close),
+                                checkpoint_sha256=observed["checkpoint_sha256"],production_checkpoint_promoted=False,
+                                physical_recovery_certified=False,release_admitted=False)
+                        else:
+                            ar,ap,ah=final_payload(root,"uninterrupted");br,bp,bh=final_payload(root,"split")
+                            for k in ("source","runtime","objective","method","prefix","rounds","sigma",
+                                    "initial_model_sha256","transfer","execution","trainable"):
+                                require(ar[k]==br[k],"original paired registration "+k)
+                            checks=match_payloads(ap,bp);checks["learning_decisions"]=match_learning_decisions(ap,bp)
+                            rates={"uninterrupted":rate(ap),"split":rate(bp)}
+                            require(all(checks.values()) and all(x>=900 for x in rates.values()),"actual split resume and throughput")
+                            result=dict(schema="x369.step8-persistent-result.v1",passed=True,
+                                plan_sha256=sha(root/"plan.json"),source_head=src["head"],boot_id=l.boot_id,
+                                groups={p:sha(root/(p+".observed.json")) for p in PHASES},
+                                checks=checks,target_tok_s=rates,checkpoint_sha256={"uninterrupted":ah,"split":bh},
+                                production_checkpoint_promoted=False,physical_recovery_certified=False,release_admitted=False)
                     finally:
                         lease.GATE_OBSERVER=None
                         for key in ("X369_DRIVER_PIPELINE_CACHE","X369_PIPELINE_CACHE_SEED","X369_PIPELINE_CACHE_SEED_SHA"):
@@ -280,6 +317,7 @@ def run(a):
                 if sys.exc_info()[0] is None and w.poll() is None:w.terminate();w.wait(timeout=5)
         publish(root/"result.json",result)
         print(json.dumps(result,allow_nan=False))
+    if not result["passed"]:raise SystemExit(1)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="action",required=True)
@@ -287,6 +325,7 @@ def main():
     for key in ("spec","parent-run","old-checkout","core-root","output","prior-fenced","score-cross","evidence-root"):
         a.add_argument("--"+key,type=Path,required=True)
     a.add_argument("--admitted-new-boot",action="store_true",help="bind existing independent fresh-boot admission; never admit or clear a lease")
+    a.add_argument("--stability-prior",type=Path,help="fixed 12-update stability profile from exact clean observed prior; no lease override")
     b=sub.add_parser("run")
     for key in ("output","gfx803-root","local-output"):b.add_argument("--"+key,type=Path,required=True)
     b.add_argument("--accept-residual-gpu-risk",action="store_true",required=True)

@@ -12,7 +12,7 @@ def publish(path,row):
     from scripts.x369_process_owner_learning import durable_receipt
     durable_receipt(path,row)
 
-def prepare(a,*,predecessor=None):
+def prepare(a,*,predecessor=None,stability=False):
     from scripts.x369_source_acceptance import source_identity
     from scripts.x369_p0_learner import run_lock
     original=a.spec.resolve(strict=True);parent=a.parent_run.resolve(strict=True)
@@ -42,8 +42,8 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
         link=dict(run=str(parent),step=8,registration_sha256=sha(parent/"registration.json"),
             receipt_sha256=sha(parent/"receipt_000008.json"))
         original_sha=sha(original);specs={};authorities={}
-        for label in ("uninterrupted","split"):
-            s=construct_spec(old,src["head"],assets,parent,link,original,original_sha,core,label,persistent=predecessor is not None)
+        for label in (("uninterrupted",) if stability else ("uninterrupted","split")):
+            s=construct_spec(old,src["head"],assets,parent,link,original,original_sha,core,label,persistent=predecessor is not None,stability=stability)
             authorities[label]=validate_transition(s,src,ROOT,persistent=predecessor is not None);specs[label]=s
         # Exact CPU literal source bank materialization; no HIP or Vulkan.
         from scripts.x369_p0_active import load_model,initialise
@@ -66,9 +66,9 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
             original_spec_sha256=original_sha,original_checkpoint_sha256=CHECKPOINT,
             initial_bank_snapshot_sha256=sha(output/"initial-bank-snapshot.json"),
             specs={label:sha(output/(label+".json")) for label in specs},authorities=authorities,
-            steps=[8,12,16],gpu_children_started=0,release_admitted=False)
+            steps=[8,20] if stability else [8,12,16],gpu_children_started=0,release_admitted=False)
         if predecessor is not None:
-            plan.update(schema="x369.step8-persistent-plan.v1",predecessor=predecessor)
+            plan.update(schema="x369.step8-stability-plan.v1" if stability else "x369.step8-persistent-plan.v1",predecessor=predecessor)
         publish(output/"plan.json",plan)
     print(json.dumps(dict(status="prepared_cpu_only",output=str(output),plan_sha256=sha(output/"plan.json"),
         gpu_children_started=0,release_admitted=False)))

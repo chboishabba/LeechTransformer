@@ -14,7 +14,7 @@ import subprocess
 import sys
 from multiprocessing.connection import Connection
 from scripts.x369_queue_transition import require,read,sha,RADV,CORE,CHECKPOINT,MODEL
-from scripts.x369_persistent_transition import phase_scope,validate_live_predecessor,execution_boot
+from scripts.x369_persistent_transition import phase_scope,phase_end,phase_order,STABILITY_SCHEMA,validate_live_predecessor,execution_boot
 from scripts.x369_group_supervision import group_identity
 from scripts.x369_device_lease import local_lease,write_atomic
 
@@ -32,7 +32,8 @@ def scope(root,phase):
     from scripts.x369_queue_transition import validate_transition
     plan=read(root/"plan.json");spec,out,case,start=phase_scope(root,phase)
     label=spec.stem;s=read(spec)
-    require(plan["schema"]=="x369.step8-persistent-plan.v1"
+    require(plan["schema"] in ("x369.step8-persistent-plan.v1",STABILITY_SCHEMA) and phase in phase_order(plan)
+            and (plan["schema"]==STABILITY_SCHEMA)==(s["queue_transition"]["schema"]=="x369.step8-stability-transition.v1")
             and plan["source_head"]==s["source_head"] and sha(spec)==plan["specs"][label]
             and sha(root/"initial-bank-snapshot.json")==plan["initial_bank_snapshot_sha256"]
             and os.environ.get("X369_TRANSITION_PLAN_SHA")==sha(root/"plan.json")
@@ -264,7 +265,7 @@ def hip_worker(root,phase):
             artifact=f.out/f"preflight_{f.start:06d}_{f.case}.json";cp_hash=None
             require(f.native_receipt["model_sha256"]==MODEL,"disposable preflight native mirror restored")
         else:
-            end=12 if phase=="split12" else 16
+            end=phase_end(f.plan,phase)
             artifact=f.out/f"receipt_{end:06d}.json"
             q=read(artifact);cp_hash=sha(f.out/f"step_{end:06d}.pt")
             require(q["checkpoint_sha256"]==cp_hash and q["model_sha256"]==f.native_receipt["model_sha256"],
