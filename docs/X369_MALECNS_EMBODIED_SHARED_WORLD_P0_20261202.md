@@ -376,3 +376,15 @@ World source blob cb0eed4d9edb91e48286b0aebc74eddbb7e88cb0 locally hash-matched
 and executed: 5,184 paths, independent rational Brier checks, 20,736 corrupted
 observation refusals and 45,000 hysteresis transitions (adaptive and sham).
 Constructed environment controls, not real trained model acceptance.
+
+
+Pair extracted helper verification on CPU: 128 matched manifests, 640
+unmatched refusals, 25 scheduling states, 256 result comparisons, 1,024
+corrupted comparisons refused and 3 attempt-record refusal controls.
+The supervisor synchronizes attempt/registration files and directories
+after exclusive publication; truncated/unresolved records refuse, not
+repair. Actual selected-core update flag is checked by the rechart audit.
+A serialized checkpoint-chain regression (three criterion transitions
+with no accepted parameter updates, five corruption controls) is included.
+The comparison's child time is supervised child wall time, not independently
+proven whole-run cost or an accounting of manual external invocations.

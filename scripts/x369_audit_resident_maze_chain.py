@@ -211,6 +211,8 @@ def audit(manifest,manifest_sha,directory):
                 elif "assessment_rechart" in episode:raise ValueError("unregistered rechart")
                 cost=meta_cost(episode,meta,collective,j,current_assessment)
                 accepted_now=episode["selection"]["accepted"]
+                if rechart and episode.get("core_updated") is not (accepted_now and episode["parameter"].startswith("core.")):
+                    raise ValueError("actual selected core update receipt")
             else:
                 cost=forward_cost(episode,collective);accepted_now=episode["trial"]["accepted"]
             if cp["accepted_updates"]-accepted!=int(accepted_now):

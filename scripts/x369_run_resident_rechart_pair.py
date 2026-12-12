@@ -105,7 +105,15 @@ def read_attempts(root,reg):
 def run(a):
     from scripts.x369_p0_learner import child,run_lock
     from scripts.x369_plato_local import digest
-    from scripts.run_x369_ordered_campaign import exclusive_json
+    from scripts.run_x369_ordered_campaign import exclusive_json as write_json
+    def exclusive_json(path,value):
+        # Reuse the existing exclusive writer, then synchronize the file and
+        # directory. A truncated record is not repaired or silently reused.
+        write_json(path,value)
+        with path.open("rb") as f:os.fsync(f.fileno())
+        fd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+        try:os.fsync(fd)
+        finally:os.close(fd)
     from scripts.x369_audit_resident_maze_chain import audit,objective_selection
     from scripts.x369_resident_language_retention import audit_language
     from scripts.x369_egocentric_maze import Maze,validate_splits
