@@ -127,3 +127,28 @@ class CollectiveForward(unittest.TestCase):
         self.assertFalse(result["accepted"])
         self.assertTrue(result["full_source_replay"])
         self.assertEqual(int(torch.count_nonzero(model.weight)),0)
+
+
+class ResidentCost(unittest.TestCase):
+    def test_forward_cost_and_counter_corruption(self):
+        from scripts.x369_audit_resident_maze_chain import forward_cost
+        from itertools import product
+        for rank,enabled,replay,accept,trace,word in product((1,2,3),(False,True),
+                (False,True),(False,True),(False,True),(1,7)):
+            if accept and not replay:continue
+            n=2*rank
+            extra=[dict(label='collective:'+''.join(s),changed=True)
+                   for s in product('-+',repeat=3)] if enabled and rank==3 else []
+            trial=dict(trials=[dict(label=str(i),changed=True) for i in range(n)]+extra,
+                baseline_source_calls=1,trial_source_calls=n+len(extra),full_source_replay=replay,
+                accepted=accept,full_source_calls=1+n+len(extra)+int(replay),trial_suffix_blocks=0,
+                joint_objective=True,target_tokens=word,backward_calls=0,objective_before=10.,
+                objective_after=6. if accept else 10.,subspace_dimension=rank)
+            if enabled:trial['collective_probe']=dict(dimension=rank,attempted=len(extra),evaluated=len(extra))
+            e=dict(trial=trial,trajectory=[None]*word,trace_retained_after_revision=False,
+                   eligibility=dict(visits=word) if trace else None)
+            self.assertEqual(forward_cost(e,enabled)['objective_observations'],
+                             word*(1+n+len(extra)+int(replay)))
+            for k,v in [('full_source_calls',0),('target_tokens',word+1),('backward_calls',1)]:
+                bad=dict(e,trial=dict(trial,**{k:v}))
+                with self.assertRaises(ValueError):forward_cost(bad,enabled)

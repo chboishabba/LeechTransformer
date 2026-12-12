@@ -179,3 +179,17 @@ three insufficient-rank controls passed. Full native regression source
 includes measured source calls and rollback after a failed winner replay;
 not executed as the full repository suite here. No real compact source
 trajectory, GPU or kernel acceptance claimed.
+
+
+The existing independent resident checkpoint-chain audit also aggregates
+actual recorded episode wall time, native peak memory, forward source
+calls, experience and eligibility observations, complete fixed-word
+objective evaluations and winner replay. It checks consistency of accepted
+updates, source counts and opt-in probes; readback of recorded counters is
+not independent execution of the source. Frozen dev/heldout evaluations
+are bound to the final checkpoint and manifest. AdamW is not assigned
+fabricated forward-probe counters. Local extracted accounting helper:
+72 admissible cases and 216 corrupted-counter refusals passed. Native
+chain and full campaign remain to be executed. Episode seconds exclude
+campaign setup/checkpoint/evaluation overhead; use external whole-run
+wall time for final end-to-end comparison.
