@@ -12,7 +12,7 @@ import sys
 import time
 from types import SimpleNamespace
 from scripts.x369_queue_transition import require,sha,read,git,GFX,OBSERVER,RADV
-from scripts.x369_persistent_transition import PHASES,phase_scope,phase_order,phase_end,STABILITY_SCHEMA,score_predecessor,validate_live_predecessor,admitted_new_boot,observed_stability_prior
+from scripts.x369_persistent_transition import PHASES,phase_scope,phase_order,phase_end,STABILITY_SCHEMAS,STABILITY16_SCHEMA,score_predecessor,validate_live_predecessor,admitted_new_boot,observed_stability_prior
 from scripts.run_x369_step8_queue_transition import prepare,final_payload,rate,publish
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -39,12 +39,13 @@ def prepare_persistent(a):
     from scripts.x369_shader_admission import validate
     from scripts.x369_source_acceptance import source_identity
     predecessor=score_predecessor(a.prior_fenced,a.score_cross,a.evidence_root)
-    stability=getattr(a,"stability_prior",None) is not None
+    stability=getattr(a,"stability_updates",12) if getattr(a,"stability_prior",None) is not None else False
+    require(stability or getattr(a,"stability_updates",12)==12,"16-update profile requires exact prior")
     if stability:
         require(not a.admitted_new_boot,"distinct exact prior complete lease, not a new boot claim")
         from scripts.x369_device_lease import local_lease
         l=local_lease()
-        with l.lock():predecessor["operational"]=observed_stability_prior(l,a.stability_prior)
+        with l.lock():predecessor["operational"]=observed_stability_prior(l,a.stability_prior,updates=stability)
         predecessor["stability_prior"]=str(a.stability_prior.resolve(strict=True))
     elif a.admitted_new_boot:predecessor["operational"]=admitted_new_boot()
     prepare(a,predecessor=predecessor,stability=stability)
@@ -145,9 +146,9 @@ def run(a):
     from scripts.x369_queue_transition import validate_transition
     from scripts.x369_resume_parity import match_payloads,match_learning_decisions
     root=a.output.resolve(strict=True);plan=read(root/"plan.json")
-    stability=plan["schema"]==STABILITY_SCHEMA
+    stability=plan["schema"] in STABILITY_SCHEMAS
     phases=phase_order(plan)
-    require(a.accept_residual_gpu_risk and plan["schema"] in ("x369.step8-persistent-plan.v1",STABILITY_SCHEMA)
+    require(a.accept_residual_gpu_risk and plan["schema"] in ("x369.step8-persistent-plan.v1",*STABILITY_SCHEMAS)
             and not os.environ.get("RADV_QUEUE_DISABLE"),"explicit persistent changed-runtime risk")
     src=source_identity(ROOT,plan["source_head"])
     check_readiness(root,plan)
@@ -209,8 +210,21 @@ def run(a):
                             if cache_seed is not None:
                                 os.environ["X369_PIPELINE_CACHE_SEED"]=str(cache_seed[0])
                                 os.environ["X369_PIPELINE_CACHE_SEED_SHA"]=cache_seed[1]
+                            extended=plan["schema"]==STABILITY16_SCHEMA
+                            if extended:
+                                def memory_sample():
+                                    dev=Path("/sys/bus/pci/devices")/l.device
+                                    row={}
+                                    for name in ("mem_info_vram_used","mem_info_vram_total","mem_info_gtt_used","mem_info_gtt_total"):
+                                        try:row[name]=int((dev/name).read_text())
+                                        except (OSError,ValueError):row[name]=None
+                                    return row
+                                before_memory=memory_sample();group_start=time.monotonic_ns()
                             supervised_group_run([sys.executable,"-m","scripts.x369_persistent_owner",
                                 "--root",str(root),"--phase",phase],cwd=ROOT,timeout=90)
+                            if extended:
+                                group_elapsed=(time.monotonic_ns()-group_start)/1e9
+                                after_memory=memory_sample()
                             returned=read(root/(phase+".returned.json"));native=read(root/(phase+".native.json"))
                             refused=returned.get("disposition")=="performance_refused"
                             if refused:
@@ -272,6 +286,14 @@ def run(a):
                                     artifact_sha256=artifact,checkpoint_sha256=cp,lease_state_sha256=sha(l.state),
                                     lease_copy_sha256=sha(root/(phase+".lease.json")),
                                     returned_sha256=sha(root/(phase+".returned.json")),pipeline_cache_receipt_sha256=sha(cache_path),release_admitted=False))
+                            if extended:
+                                publish(root/(phase+".lifetime.json"),dict(schema="x369.stability-group-lifetime.v1",
+                                    phase=phase,plan_sha256=sha(root/"plan.json"),
+                                    observed_sha256=sha(root/(phase+".observed.json")),
+                                    supervisor_call_seconds=group_elapsed,child_wait_limit_seconds=90,
+                                    board_memory_before=before_memory,board_memory_after_observed_return=after_memory,
+                                    scope="supervisor call wall time includes observation; board-wide read-only memory",
+                                    physical_retirement_certified=False))
                             if refused:
                                 if stability:break
                                 raise ValueError("performance floor refused after clean observed group; no checkpoint or further group")
@@ -279,9 +301,10 @@ def run(a):
                         if stability:
                             require(phase=="uninterrupted","all stability phases executed")
                             observed=read(root/"uninterrupted.observed.json")
-                            rr=read(root/"uninterrupted.performance-refusal.json") if refused else read(root/"uninterrupted"/"receipt_000020.json")
-                            rows=[v for v in rr["trace"] if 8<v["step"]<=20]
-                            require([v["step"] for v in rows]==list(range(9,21))
+                            end=phase_end(plan,phase)
+                            rr=read(root/"uninterrupted.performance-refusal.json") if refused else read(root/"uninterrupted"/f"receipt_{end:06d}.json")
+                            rows=[v for v in rr["trace"] if 8<v["step"]<=end]
+                            require([v["step"] for v in rows]==list(range(9,end+1))
                                     and all("stability_memory_after_step" in v for v in rows),"complete stability trace")
                             seconds=sum(v["seconds"] for v in rows);tokens=sum(v["target_tokens"] for v in rows)
                             setup=sum(v.get("resident_setup_seconds",0) for v in rows);close=sum(v.get("resident_close_seconds",0) for v in rows)
@@ -291,10 +314,12 @@ def run(a):
                                 memory_samples_complete=all(all(x is not None for x in v["stability_memory_after_step"].values()) for v in rows),
                                 plan_sha256=sha(root/"plan.json"),source_head=src["head"],boot_id=l.boot_id,
                                 groups={p:sha(root/(p+".observed.json")) for p in phases},
-                                updates=12,target_tokens=tokens,charged_seconds=seconds,setup_seconds=setup,close_seconds=close,
+                                updates=end-8,target_tokens=tokens,charged_seconds=seconds,setup_seconds=setup,close_seconds=close,
                                 charged_tok_s=tokens/seconds,resident_tok_s=tokens/(seconds-setup-close),
                                 checkpoint_sha256=observed["checkpoint_sha256"],production_checkpoint_promoted=False,
                                 physical_recovery_certified=False,release_admitted=False)
+                            if plan["schema"]==STABILITY16_SCHEMA:
+                                result["lifetime_receipts"]={p:sha(root/(p+".lifetime.json")) for p in phases}
                         else:
                             ar,ap,ah=final_payload(root,"uninterrupted");br,bp,bh=final_payload(root,"split")
                             for k in ("source","runtime","objective","method","prefix","rounds","sigma",
@@ -326,6 +351,7 @@ def main():
         a.add_argument("--"+key,type=Path,required=True)
     a.add_argument("--admitted-new-boot",action="store_true",help="bind existing independent fresh-boot admission; never admit or clear a lease")
     a.add_argument("--stability-prior",type=Path,help="fixed 12-update stability profile from exact clean observed prior; no lease override")
+    a.add_argument("--stability-updates",type=int,choices=(12,16),default=12)
     b=sub.add_parser("run")
     for key in ("output","gfx803-root","local-output"):b.add_argument("--"+key,type=Path,required=True)
     b.add_argument("--accept-residual-gpu-risk",action="store_true",required=True)

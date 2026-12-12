@@ -330,11 +330,13 @@ class Lease:
             returned=json.loads((root/(phase+".returned.json")).read_bytes())
             s=json.loads(spec.read_bytes());plan_sha=sha(root/"plan.json")
             plan=json.loads((root/"plan.json").read_bytes())
-            stability=plan.get("schema")=="x369.step8-stability-plan.v1"
-            if stability and (phase!="uninterrupted" or plan.get("steps")!=[8,20]
-                    or s.get("steps")!=20 or s.get("chunk_steps")!=12
-                    or s.get("queue_transition",{}).get("schema")!="x369.step8-stability-transition.v1"):return False
-            start=12 if phase=="split16" else 8;end=20 if stability else (12 if phase=="split12" else 16)
+            stability=plan.get("schema") in ("x369.step8-stability-plan.v1","x369.step8-stability16-plan.v1")
+            horizon=24 if plan.get("schema")=="x369.step8-stability16-plan.v1" else 20
+            transition="x369.step8-stability16-transition.v1" if horizon==24 else "x369.step8-stability-transition.v1"
+            if stability and (phase!="uninterrupted" or plan.get("steps")!=[8,horizon]
+                    or s.get("steps")!=horizon or s.get("chunk_steps")!=horizon-8
+                    or s.get("queue_transition",{}).get("schema")!=transition):return False
+            start=12 if phase=="split16" else 8;end=horizon if stability else (12 if phase=="split12" else 16)
             from math import isfinite
             rows=rr["trace"]
             return (sha(rp)==proof["artifact_sha256"]==returned["artifact_sha256"]

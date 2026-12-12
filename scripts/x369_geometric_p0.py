@@ -792,7 +792,7 @@ def main_run(a,lease=None,*,persistent_owner=None):
                 with step_scope(t),span("pytorch.existing_step_fence"):
                     torch.cuda.synchronize()
                 secs=time.perf_counter()-tic
-                if s.get("queue_transition",{}).get("schema")=="x369.step8-stability-transition.v1":
+                if s.get("queue_transition",{}).get("schema") in ("x369.step8-stability-transition.v1","x369.step8-stability16-transition.v1"):
                     # Read-only counters; missing interfaces remain explicit. No new GPU commands.
                     dev=Path("/sys/bus/pci/devices")/lease.device
                     memory={}
