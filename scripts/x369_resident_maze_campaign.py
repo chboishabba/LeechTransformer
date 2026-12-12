@@ -10,9 +10,9 @@ from scripts.x369_plato_local import digest,atomic_save
 from scripts.x369_run_connectome_maze import open_maze_model
 from scripts.x369_egocentric_maze import Maze,validate_splits
 from models.x369_embodied_lila import ARMS,train_episode,collect
-from models.x369_embodied_eligibility import forward_episode
+from models.x369_embodied_eligibility import forward_episode,meta_forward_episode
 from scripts.x369_audit_resident_maze_chain import (
-    audit,objective_plan,phase_at,phase_reset,evaluation_path)
+    audit,objective_plan,phase_at,phase_reset,evaluation_path,objective_selection)
 
 SCHEMA="x369.connectome-resident.v1"
 
@@ -78,7 +78,7 @@ def main():
             or any(type(i)is not int or not 0<=i<len(ms) or ms[i].split!="train" for i in schedule)
             or any(type(i)is not int or not 0<=i<len(ms) or ms[i].split not in ("dev","heldout") for i in evaluation)
             or len(set(evaluation))!=len(evaluation)):raise ValueError("split-bound schedule")
-    plan=objective_plan(s)
+    plan=objective_plan(s);meta=objective_selection(s)
     language_eval=a.action=="language-evaluate"
     phased_eval=bool(plan and a.action=="evaluate")
     if language_eval or phased_eval:
@@ -179,7 +179,15 @@ def main():
                 seed=seed,carry=s["carry"],deadline=deadline)
         if phase:kw["process_weight"]=phase["process_weight"]
         try:
-            if opt is None:
+            if meta:
+                j=meta["assessment_schedule"][revision]
+                r=meta_forward_episode(net,ms[i],ms[j],candidates=meta["candidates"],
+                    assessment=meta["assessment"],max_steps=s["max_steps"],seed=seed,visit=revision,
+                    sigma=s["sigma"],carry=s["carry"],deadline=deadline,
+                    trace_mode=s.get("trace_mode","ordered"),collective_proposals=collective)
+                r["assessment_index"]=j
+                accepted+=int(r["selection"]["accepted"])
+            elif opt is None:
                 r=forward_episode(net,ms[i],**kw,visit=revision,sigma=s["sigma"],
                                   trace_mode=s.get("trace_mode","ordered"),collective_proposals=collective)
                 accepted+=int(r["trial"]["accepted"])

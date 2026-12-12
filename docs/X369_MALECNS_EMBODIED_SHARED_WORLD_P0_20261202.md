@@ -261,3 +261,28 @@ initializations. Refuse premature summary or partial publication. Check
 backbone digest again before complete summary; model digest is a byte
 readback, not a semantic proof. Resident soft deadline capped at 90 s;
 external hard supervisor still required for indivisible native calls.
+
+
+### Bounded endogenous selection of the learning objective
+
+Fresh forward-only resident campaigns (no objective_phases) may opt into
+objective_selection = {candidates: [{arm,process_weight}, ...], assessment:
+{arm,process_weight}, assessment_schedule:[...]} with 2–4 distinct permitted
+baseline/answer_only/full_ooda objectives, initial arm represented, and
+one separate training-only assessment family/layout per training episode.
+Acquire each experienced word once from the original revision, and freeze
+both. Existing forward_word shares the original signed/collective proposal
+owner; independently try each candidate from exactly the same original
+selected parameter. Only inner-accepted proposals receive outer evaluation
+on the common frozen assessment word and externally registered criterion.
+Retain strictly improving lowest measured outer loss, ties retain earliest
+candidate (incumbent wins ties), and require exact outer replay; on refusal
+or exception restore the original parameter. Discard all old eligibility.
+Every inner evaluation, acquisition and outer evaluation/replay is counted
+by the existing chain audit, including unsuccessful proposals. This is
+actual bounded meta-selection of an update-generating objective, NOT
+autonomous revision of the outer criterion, independent semantic permission,
+or evidence of generalisation. Separate free heldout and original language
+retention remain necessary. Optional only; no change to ordinary LILA or
+GPU qualification. Source-written tests and local CPU controls separate
+from actual native trajectories.

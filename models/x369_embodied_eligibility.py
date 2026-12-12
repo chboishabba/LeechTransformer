@@ -63,6 +63,15 @@ def forward_episode(model,maze,*,max_steps,arm,seed,visit,sigma,carry=True,
         raise ValueError("native compact train-only forward objective")
     model.eval()
     records,score=collect(model,maze,max_steps=max_steps,carry=carry,seed=seed,deadline=deadline)
+    return forward_word(model,records,score,arm=arm,seed=seed,visit=visit,sigma=sigma,
+        carry=carry,gamma=gamma,process_weight=process_weight,rho=rho,clip=clip,
+        trace_mode=trace_mode,deadline=deadline,collective_proposals=collective_proposals)
+
+
+def forward_word(model,records,score,*,arm,seed,visit,sigma,carry=True,gamma=.98,
+                 process_weight=.25,rho=.9,clip=5.,trace_mode="ordered",deadline=None,
+                 collective_proposals=False):
+    """Same existing proposal owner, on one already acquired training word."""
     returns,targets=episode_targets(records,arm,seed,gamma)
     name,p,coordinate,_=adaptive_parameter(model,visit)
     layer={"core.M.values":model.core.M,"core.C.values":model.core.C}.get(name)
@@ -84,4 +93,70 @@ def forward_episode(model,maze,*,max_steps,arm,seed,visit,sigma,carry=True,
     return dict(**score,arm=arm,learning="native_forward_eligibility",trajectory=records,
         trial=trial,eligibility=receipt,trace_retained_after_revision=False,
         core_updated=trial["accepted"] and name.startswith("core."),
+        proof_authority=False,donor_assisted=False)
+
+
+@torch.no_grad()
+def choose_objective_update(p,candidates,propose,assess):
+    """Bounded single-parameter transaction. Outer criterion stays fixed.
+
+    propose must use the existing single-parameter adaptive owner. assess
+    returns finite, JSON-compatible records with a common loss coordinate.
+    Every candidate begins with the exact same parameter; no trial history
+    or optimizer state is carried into another candidate.
+    """
+    old=p.clone();best_tensor=None;best=None;rows=[];committed=False;replay=None
+    base=assess()
+    if not math.isfinite(base["loss"]):raise ValueError("nonfinite outer baseline")
+    try:
+        for i,candidate in enumerate(candidates):
+            p.copy_(old)
+            inner=propose(candidate)
+            accepted=inner["trial"]["accepted"]
+            q=assess() if accepted else None
+            if q is not None and not math.isfinite(q["loss"]):raise ValueError("nonfinite outer candidate")
+            rows.append(dict(objective=candidate,trial=inner["trial"],eligibility=inner["eligibility"],
+                             outer=q))
+            if q is not None and q["loss"]<base["loss"] and (
+                    best is None or q["loss"]<rows[best]["outer"]["loss"]):
+                best=i;best_tensor=p.clone()
+        if best is not None:
+            p.copy_(best_tensor);replay=assess()
+            if not math.isfinite(replay["loss"]):raise ValueError("nonfinite outer replay")
+            committed=replay==rows[best]["outer"] and replay["loss"]<base["loss"]
+        return dict(before=base,candidates=rows,proposed_index=best,
+                    selected_index=best if committed else None,replay=replay,
+                    accepted=committed,outer_calls=1+sum(q["outer"] is not None for q in rows)+int(replay is not None),
+                    current_semantic_authority=False,outer_criterion_revised=False)
+    finally:
+        if not committed:p.copy_(old)
+
+
+@torch.no_grad()
+def meta_forward_episode(model,maze,assessment_maze,*,candidates,assessment,max_steps,
+                         seed,visit,sigma,carry=True,trace_mode="ordered",deadline=None,
+                         collective_proposals=False):
+    if (not model.compact or maze.split!="train" or assessment_maze.split!="train" or
+            maze.family==assessment_maze.family or maze.fingerprint()==assessment_maze.fingerprint() or
+            trace_mode not in ("ordered","none","shuffled")):
+        raise ValueError("separate registered training-only assessment family/layout")
+    model.eval()
+    records,score=collect(model,maze,max_steps=max_steps,carry=carry,seed=seed,deadline=deadline)
+    other,other_score=collect(model,assessment_maze,max_steps=max_steps,carry=carry,
+                              seed=seed+104729,deadline=deadline)
+    returns,targets=episode_targets(other,assessment["arm"],seed+104729,.98)
+    name,p,_,_=adaptive_parameter(model,visit)
+    def propose(candidate):
+        return forward_word(model,records,score,**candidate,seed=seed,visit=visit,sigma=sigma,
+                            carry=carry,trace_mode=trace_mode,deadline=deadline,
+                            collective_proposals=collective_proposals)
+    def assess():
+        loss,policy,n,components=fixed_objective(model,other,returns,targets,assessment["arm"],
+                                                carry,assessment["process_weight"],deadline)
+        return dict(loss=float(loss),policy=float(policy),target_tokens=n,components=components)
+    selection=choose_objective_update(p,candidates,propose,assess)
+    return dict(**score,learning="native_forward_objective_selection",trajectory=records,
+        assessment_trajectory=other,assessment_score=other_score,assessment_objective=assessment,
+        selection=selection,parameter=name,trace_retained_after_revision=False,
+        core_updated=selection["accepted"] and name.startswith("core."),
         proof_authority=False,donor_assisted=False)

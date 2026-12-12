@@ -47,6 +47,73 @@ def phase_reset(plan,revision,learning):
                 revision==phase_at(plan,revision)["start"])
 
 
+def objective_selection(s):
+    if "objective_selection" not in s:return None
+    q=s["objective_selection"]
+    if (s["learning"]!="forward" or "objective_phases" in s or type(q) is not dict or
+            set(q)!={"candidates","assessment","assessment_schedule"}):
+        raise ValueError("explicit forward-only objective selection")
+    def valid(p):
+        return (type(p) is dict and set(p)=={"arm","process_weight"} and
+            p["arm"] in ("baseline","answer_only","full_ooda") and
+            type(p["process_weight"]) in (int,float) and math.isfinite(p["process_weight"]) and
+            p["process_weight"]>=0 and (p["arm"]=="full_ooda" or p["process_weight"]==0))
+    cs=q["candidates"];schedule=q["assessment_schedule"]
+    if (type(cs) is not list or not 2<=len(cs)<=4 or not all(valid(p) for p in cs) or
+            len({(p["arm"],p["process_weight"]) for p in cs})!=len(cs) or
+            not any(p["arm"]==s["arm"] for p in cs) or not valid(q["assessment"]) or
+            type(schedule) is not list or len(schedule)!=len(s["train_schedule"])):
+        raise ValueError("registered candidate and assessment policy")
+    from scripts.x369_egocentric_maze import Maze
+    ms=[Maze(m["family"],m["split"],tuple(m["grid"]),m.get("heading",0)) for m in s["mazes"]]
+    for i,j in zip(s["train_schedule"],schedule):
+        if (type(i) is not int or type(j) is not int or not 0<=i<len(ms) or not 0<=j<len(ms) or
+                ms[i].split!="train" or ms[j].split!="train" or ms[i].family==ms[j].family or
+                ms[i].fingerprint()==ms[j].fingerprint()):
+            raise ValueError("separate assessment training family/layout")
+    return q
+
+
+def meta_cost(episode,policy,collective,index):
+    selection=episode["selection"];word=episode["trajectory"];other=episode["assessment_trajectory"]
+    if (not word or not other or episode["assessment_index"]!=index or
+            episode["assessment_objective"]!=policy["assessment"] or
+            episode["trace_retained_after_revision"] is not False or
+            selection["current_semantic_authority"] is not False or
+            selection["outer_criterion_revised"] is not False or
+            [q["objective"] for q in selection["candidates"]]!=policy["candidates"]):
+        raise ValueError("objective selection scope")
+    def loss(q):
+        if q["target_tokens"]!=len(other) or not math.isfinite(q["loss"]):
+            raise ValueError("outer objective word")
+        return q["loss"]
+    base=loss(selection["before"]);best=None;costs=[];calls=1
+    for i,q in enumerate(selection["candidates"]):
+        if q["trial"]["parameter"]!=episode["parameter"]:raise ValueError("single parameter selection")
+        costs.append(forward_cost(dict(trial=q["trial"],trajectory=word,eligibility=q["eligibility"],
+                    trace_retained_after_revision=False),collective))
+        if (q["outer"] is not None)!=q["trial"]["accepted"]:raise ValueError("outer evaluation coverage")
+        if q["outer"] is not None:
+            v=loss(q["outer"]);calls+=1
+            if v<base and (best is None or v<loss(selection["candidates"][best]["outer"])):best=i
+    replay=selection["replay"]
+    if (replay is not None)!=(best is not None) or selection["proposed_index"]!=best:
+        raise ValueError("outer winner coverage")
+    accepted=False
+    if best is not None:
+        calls+=1;loss(replay)
+        accepted=replay==selection["candidates"][best]["outer"]
+    if (selection["accepted"] is not accepted or selection["selected_index"]!=(best if accepted else None) or
+            selection["outer_calls"]!=calls):
+        raise ValueError("outer replay decision")
+    out={k:sum(q[k] for q in costs) for k in costs[0]}
+    out.update(experience_observations=len(word)+len(other),
+        objective_observations=out["objective_observations"]+len(other)*calls,
+        full_objective_calls=out["full_objective_calls"]+calls,
+        winner_replay_calls=out["winner_replay_calls"]+int(replay is not None))
+    return out
+
+
 def forward_cost(episode,collective):
     trial=episode['trial'];word=len(episode['trajectory'])
     if not word or episode['trace_retained_after_revision'] is not False:
@@ -86,7 +153,7 @@ def forward_cost(episode,collective):
 def audit(manifest,manifest_sha,directory):
     if digest(manifest)!=manifest_sha:raise ValueError("manifest identity")
     s=json.loads(manifest.read_bytes());schedule=s["train_schedule"]
-    plan=objective_plan(s)
+    plan=objective_plan(s);meta=objective_selection(s)
     files=sorted(directory.glob("episode_*.pt"))
     parent=None;rows=[];accepted=0
     collective=s.get("collective_proposals",False)
@@ -113,15 +180,20 @@ def audit(manifest,manifest_sha,directory):
             raise ValueError("episode resource accounting")
         cost=None
         if s["learning"]=="forward":
-            cost=forward_cost(episode,collective)
-            if cp["accepted_updates"]-accepted!=int(episode["trial"]["accepted"]):
+            if meta:
+                cost=meta_cost(episode,meta,collective,meta["assessment_schedule"][i-1])
+                accepted_now=episode["selection"]["accepted"]
+            else:
+                cost=forward_cost(episode,collective);accepted_now=episode["trial"]["accepted"]
+            if cp["accepted_updates"]-accepted!=int(accepted_now):
                 raise ValueError("accepted update count")
         accepted=cp["accepted_updates"]
         if (s["learning"]=="forward" and cp["optimizer"] is not None) or (s["learning"]=="adamw" and cp["optimizer"] is None):
             raise ValueError("optimizer ledger")
         rows.append(dict(revision=i,sha256=h,bytes=p.stat().st_size,
             source_cost=cost,resource=resource,success=episode["success"],steps=episode["steps"],
-            efficiency=episode["efficiency"],objective_phase=phase))
+            efficiency=episode["efficiency"],objective_phase=phase,
+            objective_selected=episode["selection"]["selected_index"] if meta else None))
         parent=h;del cp
     partials=sorted(p.name for p in directory.glob("*.partial"))
     evaluations=[]
