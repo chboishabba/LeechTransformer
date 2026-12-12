@@ -1,7 +1,9 @@
 import copy
+from itertools import product
 import unittest
 from scripts.x369_native_independent_semantic_appraisal import verify,digest,assemble,SCHEMA
 from scripts.audit_x369_native_reasoning_evidence import native_digest
+from scripts.x369_native_stage13_evidence_manifest import AXES,expected_address
 
 
 def fixture(kind='axis',value=None):
@@ -59,5 +61,44 @@ class IndependentAppraisal(unittest.TestCase):
         self.assertEqual(len(out['held_axes']),12)
         self.assertTrue(out['independent_face_available'])
         with self.assertRaises(ValueError):assemble([a,a])
+
+    def test_scope_query_cannot_be_reused_with_changed_interpretation(self):
+        r,s,q=fixture(value=dict(positive=True,negative=False))
+        changed=copy.deepcopy(s)
+        changed['interpretation_sha256']='different-interpretation'
+        with self.assertRaises(ValueError):verify(r,changed,q)
+        changed=copy.deepcopy(s)
+        changed['interpretation_source_ref']='different-source'
+        with self.assertRaises(ValueError):verify(r,changed,q)
+
+    def test_joint_historical_coordinate_coverage(self):
+        # assemble consumes verified rows. Distinct observation coordinates
+        # are intended; these finite assembly fixtures are not source answers.
+        rows=[]
+        for i,k in enumerate(AXES+('face',)):
+            scope=dict(kind='face' if k=='face' else 'axis',
+                geometry={} if k=='face' else dict(axis=k,address=expected_address(i)),
+                source_revision_ref='r0',consumer_ref='c0',observation_ref=f'obs-{i}')
+            rows.append(dict(scope=scope,evidence_ref=f'e{i}',result=dict(available=True)))
+        self.assertTrue(assemble(rows)['joint_historical_coordinate_coverage'])
+        self.assertEqual(assemble(rows[::-1]),assemble(rows))
+        self.assertFalse(assemble(rows[:-1])['joint_historical_coordinate_coverage'])
+        self.assertFalse(assemble(rows[1:])['joint_historical_coordinate_coverage'])
+        self.assertEqual(assemble([])['historical_coverage_by_revision_consumer'],[])
+        for field in ('source_revision_ref','consumer_ref'):
+            for assignment in product(range(2),repeat=14):
+                candidate=[dict(r,scope=dict(r['scope'],**{field:str(v)}))
+                    for r,v in zip(rows,assignment)]
+                out=assemble(candidate)
+                self.assertTrue(out['all_13_historical_bounded_answers_available'])
+                self.assertTrue(out['independent_face_available'])
+                self.assertEqual(out['joint_historical_coordinate_coverage'],len(set(assignment))==1)
+                self.assertEqual(len(out['historical_coverage_by_revision_consumer']),len(set(assignment)))
+                self.assertFalse(out['common_current_authority_snapshot'])
+        for assignment in product((False,True),repeat=14):
+            candidate=[dict(r,result=dict(available=v)) for r,v in zip(rows,assignment)]
+            out=assemble(candidate)
+            self.assertEqual(out['joint_historical_coordinate_coverage'],all(assignment))
+            self.assertEqual(out['all_13_historical_bounded_answers_available'],all(assignment[:13]))
 
 if __name__=='__main__':unittest.main()
