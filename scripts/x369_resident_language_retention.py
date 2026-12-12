@@ -50,6 +50,7 @@ def run(net,s,base,root,manifest_sha,revision,checkpoint_sha,final_sha,deadline,
     import numpy as np,torch
     from scripts.x369_plato_local import pinned
     from scripts.x369_p0_active import mode_contract
+    from scripts.x369_source_acceptance import model_digest
     from scripts.lila_dense_training_parity import validate_tokens
     from scripts.x369_p0_pinned_eval import evaluate_slice,merge
     from scripts.run_x369_ordered_campaign import exclusive_json
@@ -63,6 +64,8 @@ def run(net,s,base,root,manifest_sha,revision,checkpoint_sha,final_sha,deadline,
     model=net.backbone.eval()
     kw=mode_contract(model,common["mode"])["forward_kwargs"]
     if kw!=net.kw:raise ValueError("same backbone execution kwargs")
+    common["backbone_sha256"]=model_digest(model)
+    common["execution_kwargs"]=kw
     ident=identity_for(common,manifest_sha,revision,checkpoint_sha,final_sha)
     directory=root/f"language_r{revision:06d}"
     directory.mkdir(exist_ok=True)
@@ -72,7 +75,9 @@ def run(net,s,base,root,manifest_sha,revision,checkpoint_sha,final_sha,deadline,
     else:
         if any(directory.iterdir()):raise ValueError("unregistered language output")
         exclusive_json(mp,ident)
+    if list(directory.glob("*.partial")):raise ValueError("partial language publication; inspect before resume")
     pos,receipts=read_prefix(directory,ident,len(rows),rows.shape[1])
+    if (directory/"development.json").exists() and pos!=len(rows):raise ValueError("premature language summary")
     device=next(model.parameters()).device
     while pos<len(rows):
         if time.monotonic()>=deadline:return
@@ -90,6 +95,7 @@ def run(net,s,base,root,manifest_sha,revision,checkpoint_sha,final_sha,deadline,
         exclusive_json(directory/f"rows_{pos:06d}.json",q)
         receipts.append(q);pos=end
     source_guard()
+    if model_digest(model)!=common["backbone_sha256"]:raise ValueError("evaluation mutated backbone")
     result=merge(receipts,ident,len(rows),rows.shape[1])
     result.update(seconds=sum(q["seconds"] for q in receipts),
                   original_dev_windows=True,body_bias_used=False)

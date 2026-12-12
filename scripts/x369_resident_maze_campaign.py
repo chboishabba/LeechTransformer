@@ -57,7 +57,7 @@ def main():
     p.add_argument("--max-episodes",type=int,default=4);p.add_argument("--soft-seconds",type=float,default=75)
     a=p.parse_args();start=time.monotonic()
     if (digest(a.manifest)!=a.manifest_sha or not 1<=a.max_episodes<=128
-            or not math.isfinite(a.soft_seconds) or a.soft_seconds<=0
+            or not math.isfinite(a.soft_seconds) or not 0<a.soft_seconds<=90
             or (a.previous is None)!=(a.previous_sha is None)):raise ValueError("campaign identity/budget")
     deadline=start+a.soft_seconds
     s=json.loads(a.manifest.read_bytes());base=a.manifest.parent

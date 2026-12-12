@@ -254,3 +254,10 @@ all pretraining, or a heldout corpus. Compare initial vs phase-end CE,
 accuracy and complete cost; body-conditioned language remains a separate
 consumer. Native source/trajectory, complete full tests and actual
 retention performance remain unpaid.
+
+The retention identity also includes actual reopened backbone bytes and
+execution kwargs, so resumed shards cannot silently combine different
+initializations. Refuse premature summary or partial publication. Check
+backbone digest again before complete summary; model digest is a byte
+readback, not a semantic proof. Resident soft deadline capped at 90 s;
+external hard supervisor still required for indivisible native calls.
