@@ -68,6 +68,10 @@ def main():
     torch.set_num_threads(a.threads)
     torch.use_deterministic_algorithms(True)
     w=torch.load(a.witness,map_location="cpu",weights_only=True)
+    plan_path=a.spec.parent/"plan.json"
+    need(sha(plan_path)=="59602816c66cd7ec4234e54638a248bc42d058439b5213d70cb41117393090d6","exact replay plan")
+    plan=json.loads(plan_path.read_text())
+    need(a.spec.name=="uninterrupted.json" and sha(a.spec)==plan["specs"]["uninterrupted"],"exact replay spec")
     spec=json.loads(a.spec.read_text())
     need(w["schema"]=="x369.failed-baseline-host-witness.v1" and w["step"]==63
         and w["model_sha256"]==MODEL and w["training_checkpoint"] is False
