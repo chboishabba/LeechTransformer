@@ -50,5 +50,20 @@ def test_radix_route():
     assert [4*t-t*t for t in range(4)]==[0,3,4,3]
     print('PASS 8193 magnitude roundtrips;',count,'packed path routes;',ties,'ties; 4 source routes; fallback/tie/polynomial controls')
 
+def test_fixture_bucket_planes():
+    from models.x369_radix_route import fixture_bucket_planes
+    count=0
+    for width in (1,2,3,31,32,33,384):
+        for offset in range(4):
+            x=tuple((i+offset)%4 for i in range(width))
+            assert unpack(fixture_bucket_planes(x),width)==tuple((0,2,9,0)[t] for t in x)
+            count+=width
+    assert count==1944
+    for t in (-4,-3,-2,-1,4):
+        try: fixture_bucket_planes((t,))
+        except ValueError: pass
+        else: raise AssertionError('off-domain fixture accepted')
+
 if __name__=='__main__':
     test_radix_route()
+    test_fixture_bucket_planes()
