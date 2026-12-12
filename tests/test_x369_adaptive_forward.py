@@ -168,9 +168,11 @@ class ObjectivePhases(unittest.TestCase):
         self.assertFalse(any(phase_reset(p,i,"forward") for i in range(1,7)))
         for phases in (s["objective_phases"][:-1],
             [dict(s["objective_phases"][0],end=True)]+s["objective_phases"][1:],
-            [dict(s["objective_phases"][0],process_weight=.25)]+s["objective_phases"][1:],
-            [s["objective_phases"][0],dict(s["objective_phases"][0],end=4),s["objective_phases"][2]]):
+            [dict(s["objective_phases"][0],process_weight=.25)]+s["objective_phases"][1:]):
             with self.assertRaises(ValueError):objective_plan(dict(s,objective_phases=phases))
+        sham=objective_plan(dict(s,objective_phases=[dict(end=i,arm="baseline",process_weight=0) for i in (2,4,6)]))
+        self.assertFalse(any(p["objective_changed"] for p in sham))
+        self.assertEqual([i for i in range(1,7) if phase_reset(sham,i,"adamw")],[3,5])
 
     def test_historical_evaluation_bound_to_completed_chain(self):
         import json,tempfile,hashlib
@@ -189,7 +191,7 @@ class ObjectivePhases(unittest.TestCase):
                 torch.save(dict(schema="x369.connectome-resident.v1",manifest_sha=ms,
                     revision=i,index=0,parent_sha=parent,learning="adamw",control="source",
                     source_calibration_scope="initialization_only",current_source_fidelity_certified=False,
-                    accepted_updates=i,optimizer={},objective_phase=dict(p,phase=i-1,start=i),
+                    accepted_updates=i,optimizer={},objective_phase=dict(p,phase=i-1,start=i,objective_changed=i>1),
                     optimizer_reset=i>1,episode=dict(arm=p["arm"],success=True,steps=1,efficiency=1.),
                     resource=dict(episode_seconds=1.,peak_allocated=8,peak_reserved=16)),cp)
                 parent=sha(cp);hashes.append(parent)

@@ -207,7 +207,7 @@ objective switch and return, not autonomous objective discovery or a
 guaranteed behavioural reversal. Each phase consumes newly acquired
 experience and the existing fixed-word source objective. Forward eligibility
 is discarded after each update as before; AdamW moment state is cleared
-at the first episode of each changed phase, identically on resume.
+at the first episode of each later registered phase, identically on resume.
 Keep checkpoint state and audit history. Old manifests remain unchanged.
 
 After the entire chain is trained, use existing resident evaluate with the
@@ -226,3 +226,10 @@ evaluation set; maze performance does not establish language retention.
 This is source-written; integrated native execution and independently
 governed adaptive choice of the objective remain unpaid. No ordinary
 LILA training or GPU qualification gate is changed.
+
+Matched sham phases may repeat the same objective. They retain the same
+milestones and AdamW reset boundaries, so objective change is not confounded
+with extra optimizer resets or measurement cadence. The audit distinguishes
+actual changes from sham boundaries and reports training episode counts,
+recorded episode seconds and forward costs per phase. This is still a
+controlled intervention, not endogenous objective selection.

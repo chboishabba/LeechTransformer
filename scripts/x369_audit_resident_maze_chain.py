@@ -23,9 +23,9 @@ def objective_plan(s):
                 (p["arm"] in ("baseline","answer_only") and p["process_weight"]!=0)):
             raise ValueError("objective phase declaration")
         objective=(p["arm"],p["process_weight"])
-        if objective==previous or (i==0 and p["arm"]!=s["arm"]):
-            raise ValueError("distinct consecutive objectives and initial arm")
-        out.append(dict(phase=i,start=end+1,**p))
+        if i==0 and p["arm"]!=s["arm"]:
+            raise ValueError("initial arm")
+        out.append(dict(phase=i,start=end+1,objective_changed=i>0 and objective!=previous,**p))
         end=p["end"];previous=objective
     if end!=len(s["train_schedule"]):raise ValueError("objective phases must cover schedule")
     return out
@@ -146,7 +146,10 @@ def audit(manifest,manifest_sha,directory):
     if plan:
         for phase in plan:
             stage=[q for q in evaluations if q["revision"]==phase["end"]]
+            paid=[row for row in rows if phase["start"]<=row["revision"]<=phase["end"]]
             phase_results.append(dict(phase=phase,complete=len(stage)==len(s["evaluation_schedule"]),
+                training_episodes=len(paid),episode_seconds=sum(row["resource"]["episode_seconds"] for row in paid),
+                forward_source_cost={k:sum(row["source_cost"][k] for row in paid) for k in paid[0]["source_cost"]} if paid and s["learning"]=="forward" else None,
                 by_split={split:dict(count=len(group),successes=sum(q["success"] for q in group),
                     mean_efficiency=sum(q["efficiency"] for q in group)/len(group) if group else None)
                     for split in ("dev","heldout") for group in [[q for q in stage if q["split"]==split]]}))
