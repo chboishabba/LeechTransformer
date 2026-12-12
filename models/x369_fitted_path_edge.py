@@ -2,6 +2,7 @@
 Original Leech-LILA: Anatolii Kornienko; DASHI packed path extension.
 """
 import math
+import json
 from fractions import Fraction
 from models.x369_radix_route import radix_path
 
@@ -88,16 +89,23 @@ def acquire_edge(model,x,h):
         for e in inactive:same(h[:,e],n[:,e])
     fields=dict(x=x,history=h,logits=logits,weights=w,signs=s,output=y,next_history=n,
                 selected_history=old,selected_output=ports,selected_next_history=updated)
+    port_records=tuple(dict(expert=e,orientation=int(s[0,slot].item()),
+                            history=tensor_path(old[:,slot]),output=tensor_path(ports[:,slot]),
+                            next_history=tensor_path(updated[:,slot]))
+                       for slot,e in enumerate(ids[0].tolist()))
     return dict(ids=tuple(ids[0].tolist()),inactive=inactive,strict_source_margin=margin,
-                paths={k:tensor_path(v) for k,v in fields.items()})
+                paths={k:tensor_path(v) for k,v in fields.items()},ports=port_records)
 
-def observed_port(edge,slot,x,history,orientation):
-    """Finite receipt lookup only; no interpolation or invented source cell."""
-    p=edge["paths"]
+def observed_port(edge,slot,expert,x_path,history_path,orientation):
+    """Packed exact receipt lookup; never reopen scalar tensors on this path.
+    Source model/revision authority belongs to the enclosing receipt.
+    Unobserved cells refuse; this is not a learned operator compiler.
+    """
     if type(slot) is not int or not 0<=slot<len(edge["ids"]):raise ValueError("unknown selected slot")
-    from scripts.x369_r4_execution_device import bitwise_equal
-    if not all(bitwise_equal(a,b) for a,b in ((x,reopen_tensor(p["x"])),
-        (history,reopen_tensor(p["selected_history"])[:,slot]),
-        (orientation,reopen_tensor(p["signs"])[:,slot]))):
+    p=edge["ports"][slot]
+    if type(expert) is not int or type(orientation) is not int or expert!=p["expert"] or orientation!=p["orientation"]:
+        raise ValueError("unobserved selected expert/orientation")
+    def canonical(v):return json.dumps(v,sort_keys=True,separators=(",",":"),allow_nan=False)
+    if canonical(x_path)!=canonical(edge["paths"]["x"]) or canonical(history_path)!=canonical(p["history"]):
         raise ValueError("unobserved selected port")
-    return (reopen_tensor(p["selected_output"])[:,slot],reopen_tensor(p["selected_next_history"])[:,slot])
+    return p["output"],p["next_history"]
