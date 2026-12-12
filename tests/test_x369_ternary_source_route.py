@@ -125,3 +125,27 @@ def test_static_route_no_token_bank_repack():
         import pytest
         with pytest.raises(ValueError):
             bank.device_packet(x,h,"wrong-revision")
+
+
+def test_actual_source_port_nonclosure():
+    import torch
+    import pytest
+    from models.history_orbit_moe import HistoryOrbitMoE
+    from models.x369_ternary_source_route import capture_source_port
+    model=HistoryOrbitMoE(d_model=6,num_experts=4,top_k=2,
+                          route_geometry="c2_c3_residual").double().eval()
+    with torch.no_grad():
+        model.orientation.weight.zero_()
+        for layer in (model.experts[0][0],model.experts[0][2],model.transitions[0]):
+            layer.weight.zero_()
+            layer.bias.zero_()
+        model.experts[0][0].weight[0,0]=1
+        model.experts[0][2].weight[0,0]=1
+        model.transitions[0].weight[0,12]=1
+    x=(1,0,0,0,0,0); h=(0,)*6
+    with pytest.raises(ValueError,match="nontrit source output"):
+        capture_source_port(model,0,x,h)
+    with torch.no_grad():
+        model.experts[0][2].weight.zero_()
+    p=capture_source_port(model,0,x,h)
+    assert p["orientation"]==1 and p["output"]==h and p["history"]==h

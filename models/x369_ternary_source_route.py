@@ -294,3 +294,39 @@ def static_packet_partials(packet):
             orient=reduce(X,(row(4),))+reduce(H,(row(5),))
             out.append((score,orient))
     return tuple(out)
+
+
+def capture_source_port(model,e,x,h):
+    """Admission of original local_transport values, not a quantizer.
+
+    Single unweighted selected port only. The zero orientation has no
+    recoverable canonical label. No future/path or IEEE byte equivalence
+    is claimed. Refuse a nontrit instead of rounding it into the table.
+    """
+    import torch
+    x,h=trits(x),trits(h)
+    _source_bank(model,len(x))
+    if (model.training or model.history_cap is not None or
+        len(h)!=len(x) or type(e) is not int or not 0<=e<model.num_experts or
+        "local_transport" in model.__dict__):
+        raise ValueError("unsupported source port admission")
+    w=model.orientation.weight
+    X=torch.tensor([x],dtype=w.dtype,device=w.device)
+    H=torch.tensor([h],dtype=w.dtype,device=w.device)
+    with torch.no_grad():
+        y,new_h,sign=model.local_transport(e,X,H,train_sign=False)
+    def admitted(name,values):
+        result=[]
+        for j,v in enumerate(values.detach().cpu().reshape(-1).tolist()):
+            if v not in (-1,0,1):
+                raise ValueError(f"nontrit source {name} at {j}: {v!r}")
+            result.append(int(v))
+        return tuple(result)
+    y=admitted("output",y); new_h=admitted("history",new_h)
+    (sigma,)=admitted("orientation",sign)
+    if len(y)!=len(x) or len(new_h)!=len(h):
+        raise ValueError("source port shape")
+    return dict(orientation=sigma,output=y,history=new_h,
+                canonical=None if sigma==0 else
+                (tuple(sigma*v for v in x),tuple(sigma*v for v in h),
+                 tuple(sigma*v for v in y),tuple(sigma*v for v in new_h)))
