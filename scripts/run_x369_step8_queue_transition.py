@@ -5,7 +5,7 @@ import argparse,json,os,shutil,subprocess,sys,time
 from pathlib import Path
 from types import SimpleNamespace
 from scripts.x369_queue_transition import (ORIGINAL,CORE,CHECKPOINT,RADV,FAILED_BOOT,GFX,OBSERVER,
-    require,sha,read,git,construct_spec,validate_transition,check_preflight)
+    require,sha,read,git,construct_spec,validate_transition,check_preflight,failed_boot)
 ROOT=Path(__file__).resolve().parents[1]
 
 def publish(path,row):
@@ -86,14 +86,14 @@ def run(a):
     from scripts.x369_resume_parity import match_payloads,match_learning_decisions
     from scripts.x369_corpus_admission import trace_equal
     root=a.output.resolve(strict=True);plan=read(root/"plan.json")
-    require(a.accept_residual_gpu_risk and plan["schema"]=="x369.step8-queue-diagnostic-plan.v1"
+    require(a.setup_only and a.accept_residual_gpu_risk and plan["schema"]=="x369.step8-queue-diagnostic-plan.v1"
             and not os.environ.get("RADV_QUEUE_DISABLE"),"explicit changed-topology risk and single queue variable")
     src=source_identity(ROOT,plan["source_head"]);gfx=a.gfx803_root.resolve(strict=True)
     local=a.local_output.resolve(strict=True)
     require(local.is_dir() and not local.is_relative_to(root),"separate local observer directory")
     # No changes to host admission or lease semantics.
     l=lease.local_lease()
-    require(l.device=="0000:01:00.0" and l.boot_id!=FAILED_BOOT,"distinct admitted operational boot")
+    require(l.device=="0000:01:00.0" and not failed_boot(l.boot_id),"distinct admitted operational boot")
     with l.lock():
         state=l.read()
         require(state is not None and state["status"]=="complete" and state.get("cold_boot_receipt")
@@ -111,9 +111,10 @@ def run(a):
         raw=git(gfx,"show",GFX+":scripts/gfx803_bounded_devcoredump.py")
         with watcher.open("xb") as f:f.write(raw)
         os.environ.update(X369_STAGE_TRACE="1",X369_RADV_SHA256=RADV,
-            X369_DISPATCH_PLAN_DIR=str(session),X369_TRANSITION_PLAN_SHA=sha(root/"plan.json"))
+            X369_DISPATCH_PLAN_DIR=str(session),X369_TRANSITION_PLAN_SHA=sha(root/"plan.json"),
+            DASHI_VULKAN_SETUP_TRACE="1")
         publish(root/"run-start.json",dict(plan_sha256=sha(root/"plan.json"),boot_id=l.boot_id,
-            local_capture=str(session),physical_recovery_certified=False,release_admitted=False))
+            local_capture=str(session),setup_only=True,physical_recovery_certified=False,release_admitted=False))
         obs=SimpleNamespace(output=session,gfx803_observer_root=gfx,gfx803_observer_head=OBSERVER,gfx803_observer_seconds=900)
         with (session/"watcher.log").open("xb") as log:
             w=subprocess.Popen([sys.executable,str(watcher),"--bdf",l.device,"--output",str(session),
@@ -143,31 +144,25 @@ def run(a):
                             lease.supervised_run(cmd,cwd=ROOT,timeout=90)
                             lease.check_available()
                             require(w.poll() is None,"dump watcher ended; stop diagnostic")
-                        child("uninterrupted","preflight","spv_model")
-                        child("uninterrupted","preflight","spv_local")
-                        proofs=check_preflight(root,plan)
-                        child("uninterrupted","train")
-                        child("split","train")
-                        require((root/"split/receipt_000012.json").is_file(),"actual split midpoint")
-                        child("split","train")
-                        ar,ap,ah=final_payload(root,"uninterrupted");br,bp,bh=final_payload(root,"split")
-                        for k in ("source","runtime","objective","method","prefix","rounds","sigma",
-                                  "initial_model_sha256","execution","trainable","transfer"):
-                            require(ar[k]==br[k],"matched registered diagnostic "+k)
-                        parent=read(Path(ar["continuation"]["parent_run"])/"receipt_000008.json")
-                        require(trace_equal(ap["trace"][:8],parent["trace"]) and trace_equal(bp["trace"][:8],parent["trace"]),
-                                "exact original trace prefix")
-                        checks=match_payloads(ap,bp);decisions=match_learning_decisions(ap,bp)
-                        rates=dict(uninterrupted=rate(ap),split=rate(bp))
-                        floor=ar["spec"]["min_training_tok_s"]
-                        require(all(checks.values()) and decisions and all(v>=floor for v in rates.values()),
-                                "changed topology parity or throughput refused")
-                        result=dict(schema="x369.step8-queue-diagnostic-result.v1",passed=True,checks=checks,
-                            learning_decisions_exact=decisions,throughput_tok_s=rates,minimum=floor,
-                            original_checkpoint_sha256=CHECKPOINT,source_head=src["head"],core_head=CORE,
-                            plan_sha256=sha(root/"plan.json"),preflights=proofs,terminal_checkpoint_sha256=dict(uninterrupted=ah,split=bh),
-                            observer_session=obs._gfx803_observer.id,local_capture=str(session),
-                            physical_recovery_certified=False,release_admitted=False,production_checkpoint_promoted=False)
+                        child("uninterrupted","preflight","spv_setup")
+                        p=root/"uninterrupted";rp=p/"preflight_000008_spv_setup.json"
+                        receipt=read(rp);r=receipt["result"]
+                        require(receipt["case"]=="spv_setup" and receipt["step"]==8
+                            and receipt["registration_sha256"]==sha(p/"registration.json")
+                            and receipt["checkpoint_written"] is False and r["vulkan_submissions"]==0
+                            and r["vulkan_dispatches"]==0 and r["device"]["queue_flags"]&3==3
+                            and r["device"]["queue_policy"]=="graphics_compute_required",
+                            "actual zero-submission setup receipt")
+                        require(not list(p.glob("step_*.pt")),"setup-only forbids checkpoints")
+                        plans=list(session.glob("plan-*.json"))
+                        require(len(plans)==1 and sha(plans[0])==r["plan_sha256"],"actual durable plan")
+                        result=dict(schema="x369.step8-queue-setup-result.v1",passed=True,
+                            setup_only=True,source_head=src["head"],core_head=CORE,
+                            plan_sha256=sha(root/"plan.json"),setup_receipt_sha256=sha(rp),
+                            vulkan_submissions=0,vulkan_dispatches=0,gpu_children_started=1,
+                            local_capture=str(session),observer_session=obs._gfx803_observer.id,
+                            physical_recovery_certified=False,release_admitted=False,
+                            production_checkpoint_promoted=False)
                     finally:lease.GATE_OBSERVER=None
                 require(w.poll() is None,"dump watcher ended before acceptance")
             finally:
@@ -185,6 +180,7 @@ def main():
     q=sub.add_parser("run")
     for k in ("output","gfx803-root","local-output"):q.add_argument("--"+k,type=Path,required=True)
     q.add_argument("--accept-residual-gpu-risk",action="store_true")
+    q.add_argument("--setup-only",action="store_true",required=True,help="one bounded child, no Vulkan submissions or learning")
     a=p.parse_args();(prepare if a.action=="prepare" else run)(a)
 
 if __name__=="__main__":main()

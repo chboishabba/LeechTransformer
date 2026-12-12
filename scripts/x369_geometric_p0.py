@@ -513,7 +513,25 @@ def main_run(a,lease=None):
     if resident is not None:
         from models.x369_resident_forward import attach
         attach(model,s["batch"],tr.shape[1]-1,resident["reserved_cap_bytes"],resident.get("tile_tokens"))
-    if a.action=="preflight" and a.preflight_case in ("spv_model","spv_local"):
+    if a.action=="preflight" and a.preflight_case=="spv_setup":
+        require(queue_authority is not None and step==start==8 and spv is not None,"exact step8 setup-only admission")
+        from models.x369_spv_model import ResidentAR
+        before=model_digest(model)
+        with step_scope(step),span("vulkan.source_setup_only"):
+            with ResidentAR(model,s["batch"],tr.shape[1]-1,spv,setup_only=True) as backend:
+                require(backend.plan_sha is not None and backend.s.submissions==0 and backend.s.dispatches==0
+                    and backend.s.setup_only,"record-only setup receipt")
+                result=dict(plan_sha256=backend.plan_sha,device=backend.s.device_info,
+                    allocated_bytes=backend.s.allocated,programs=len(backend.s.programs),
+                    vulkan_submissions=0,vulkan_dispatches=0,checkpoint_written=False)
+            require(backend.s.closed and not backend.s.poisoned,"setup-only clean Vulkan teardown")
+        require(model_digest(model)==before,"setup-only model changed")
+        require(source_identity(ROOT,s["source_head"])==src and admission(s,spec.parent)==assets,"setup source changed")
+        q=dict(case="spv_setup",step=step,registration_sha256=file_sha256(mp),model_before_sha256=before,
+            result=result,checkpoint_written=False,release_admitted=False)
+        exclusive_json(d/f"preflight_{step:06d}_spv_setup.json",q)
+        print(json.dumps(q,allow_nan=False))
+    elif a.action=="preflight" and a.preflight_case in ("spv_model","spv_local"):
         require(step==start and (start==0 or queue_authority is not None) and spv is not None,
                 "fresh or exact step8 queue-transition resident source admission")
         from models.x369_spv_model import ResidentAR,admit,admit_local,RetainedRouteBaselineRefusal
@@ -1238,7 +1256,7 @@ def main():
     p.add_argument("--fine-archive",type=Path)
     p.add_argument("--kv-archive",type=Path);p.add_argument("--kv-anchor-every",type=int,default=4)
     p.add_argument("--kv-fit",type=Path);p.add_argument("--kv-fit-sha256");p.add_argument("--kv-fit-rows",type=int,default=2)
-    p.add_argument("--preflight-case",choices=("forward","cache","memory","update","registered_update","executor_parity","spv_recurrence","spv_model","spv_local"),default="forward")
+    p.add_argument("--preflight-case",choices=("forward","cache","memory","update","registered_update","executor_parity","spv_recurrence","spv_model","spv_local","spv_setup"),default="forward")
     p.add_argument("--spv-core-root",type=Path);p.add_argument("--spv-core-head")
     p.add_argument("--spv-device-index",type=int,default=0);p.add_argument("--spv-cap-mib",type=int,default=2048)
     p.add_argument("--spv-tile",type=int,default=7);p.add_argument("--spv-layer",type=int)

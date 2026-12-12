@@ -1,0 +1,54 @@
+{
+  "schema": "x369.persistent-host-qualification.operator-report.v1",
+  "evidence_scope": "Transcription of operator's integrated CPU preparation and subsequent read-only admission report; raw workstation artifacts not independently accessed or copied. Hashes reported by operator, not recomputed here.",
+  "source_head": "be88b5dd18be7a3be36ec7520c31d1d52d12621d",
+  "implementation_head": "cdc71198d09f0be44ed5024f01e641bcaceeda77",
+  "core_head": "2fce981d1a8f872a94d898d766fd5b7e1d2663a0",
+  "output": "/mnt/truenas/comet-net/experiments/x369_native_translation_20261126/step8_persistent_be88b5dd_2fce981d",
+  "reported_sha256": {
+    "plan.json": "a8c51d3c4a0345134b3e1604b44d1b571d7f0556dd513b224316070bd814652c",
+    "persistent-shader-admission.json": "65e34dc2883c0ae9df8e5c5968b8a4b77781ebf343dbd192cca78e5b0067f772",
+    "source_gate_persistent.json": "548e76a4e1885f67002503b4e502599d25db07ed7bc253a1ef00ebc5e46cb174",
+    "persistent-core-cache-tests.json": "0dcad668c472d1ee99fae1d5f04aaa24d2a132c2b27a7ba5d23485161917f531",
+    "persistent-readiness.json": "0ebd90cc5287ff8f984f5c8b537865fbaf1ba9ecbe9e3b8bd662383faa3995fa"
+  },
+  "cpu": {
+    "passed": true,
+    "lila_modules": 15,
+    "lila_tests_passed": 90,
+    "lila_seconds": 43.463,
+    "core_modules": 3,
+    "core_tests_passed": 5,
+    "total_tests_passed": 95,
+    "supervision_tests_passed": 23,
+    "tracked_test_files": 251,
+    "shaders_validated": 17,
+    "score_predecessor_pid": 47013,
+    "score_predecessor_verified": true,
+    "gpu_children_started": 0,
+    "run_invoked": false
+  },
+  "admission": {
+    "checked": true,
+    "passed": false,
+    "boot_id": "c788885e-448f-49f0-83bc-a2349c3a6581",
+    "device": "0000:01:00.0",
+    "lease_status": "blocked",
+    "pid": 6415,
+    "exit_returncode": -11,
+    "stage": "p9.audio_policy_compare.begin",
+    "source_head": "8ab698030d30c6bef55c63131500c2c4a668d809",
+    "reported_kernel_fault_lines": [],
+    "check_exit_code": 1,
+    "physical_retirement_certified": false,
+    "lease_modified": false
+  },
+  "next": {
+    "scope": "LILA only; preserve qualified implementation pins and original step8; fresh independent operational admission before preparing a plan bound to current boot; no same-boot clearance or automatic reset.",
+    "target_tok_s": 900,
+    "uninterrupted_max_seconds": 35.84,
+    "split_chunk_max_seconds": 17.92,
+    "terminal_parity_required": true
+  },
+  "release_admitted": false
+}

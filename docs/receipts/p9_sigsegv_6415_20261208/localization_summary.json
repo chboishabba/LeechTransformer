@@ -1,0 +1,17 @@
+{
+  "boot_id": "c788885e-448f-49f0-83bc-a2349c3a6581",
+  "crash_instruction": "or %r15b, 0x40(%rax) with rax=0x0 after call to offset 0x97c610",
+  "crash_offset": "libvulkan_radeon.so + 0x192966",
+  "dashiCORE_head": "8ab698030d30c6bef55c63131500c2c4a668d809",
+  "kernel_gpu_faults": 0,
+  "llvm_linked": "/usr/lib/libLLVM.so.23.1",
+  "pid": 6415,
+  "python_call_boundary": "ResidentAudioProjection.__init__ -> ResidentFourier.__init__ -> vkCreateComputePipelines (create_vulkan_handles succeeded prior to crash)",
+  "radv_build_id": "a25872a9e22dc4cd4a2ebb9a49170caa56dcd54c",
+  "radv_icd": "/var/tmp/radv_26_2_5_isolated/radeon_icd_26_2_5.json",
+  "radv_lib": "/var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so",
+  "radv_sha256": "0580ed99c59877b82218f842bbbc3625ee5e3b1230d0290176b016cc51bb445b",
+  "raw_coredump_excluded": true,
+  "schema": "dashi.p9-sigsegv-6415-localization.v1",
+  "signal": "SIGSEGV (11) SEGV_MAPERR"
+}
