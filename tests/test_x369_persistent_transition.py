@@ -151,6 +151,51 @@ class PersistentTransition(unittest.TestCase):
                 publish(base);write(root/"result.json",dict(read(root/"result.json"),memory_samples_complete=False))
                 with self.assertRaises(ValueError):observed_stability_prior(lease,root,updates=16)
 
+    def test_five_minute_prior_and_timing_budget(self):
+        from scripts.x369_persistent_transition import observed_stability_prior,STABILITY5M_PRIOR_HEAD,STABILITY16_SCHEMA
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);state=root/"state.json"
+            def write(path,obj):path.write_text(json.dumps(obj))
+            plan=dict(source_head=STABILITY5M_PRIOR_HEAD,schema=STABILITY16_SCHEMA,predecessor=dict(operational=dict(boot_id="fresh")))
+            write(root/"plan.json",plan)
+            pin=sha(root/"plan.json")
+            base=dict(status="complete",exit_returncode=0,workload_disposition="performance_refused",
+                source_head=STABILITY5M_PRIOR_HEAD,output=str(root/"uninterrupted"),device="0000:01:00.0",
+                boot_id="fresh",requires_passive_observer=True,physical_retirement_certified=False,pid=11,
+                performance_guard_receipt=dict(artifact_sha256="artifact"),
+                kernel_observation=dict(complete=True,fault_lines=[],process_group_observation=
+                    dict(pgid=11,leader_reaped=True,group_absent=True,abnormal=False)),
+                realtime_ns=1000000000,exit_observed_ns=79246000000)
+            write(root/"uninterrupted.returned.json",{})
+            write(root/"uninterrupted.performance-refusal.json",dict(start=8,end=24,target_tokens=64512,
+                seconds=72.097,trace=[dict(resident_setup_seconds=13.898,resident_close_seconds=1.923)]))
+            result=dict(schema="x369.step8-stability-result.v1",plan_sha256=pin,source_head=STABILITY5M_PRIOR_HEAD,
+                boot_id="fresh",stability_execution_passed=True,performance_passed=False,updates=16,memory_samples_complete=True)
+            def publish(row):
+                write(state,row);write(root/"uninterrupted.lease.json",row)
+                q=dict(schema="x369.persistent-group-observed.v1",phase="uninterrupted",passed=False,
+                    checkpoint_sha256=None,plan_sha256=pin,lease_copy_sha256=sha(root/"uninterrupted.lease.json"),
+                    lease_state_sha256=sha(state),artifact_sha256="artifact",returned_sha256=sha(root/"uninterrupted.returned.json"))
+                write(root/"uninterrupted.observed.json",q)
+                write(root/"uninterrupted.lifetime.json",dict(phase="uninterrupted",plan_sha256=pin,
+                    observed_sha256=sha(root/"uninterrupted.observed.json"),child_wait_limit_seconds=90,
+                    supervisor_call_seconds=82.0))
+                write(root/"result.json",dict(result,groups={"uninterrupted":sha(root/"uninterrupted.observed.json")},
+                    lifetime_receipts={"uninterrupted":sha(root/"uninterrupted.lifetime.json")}))
+            lease=SimpleNamespace(state=state,boot_id="fresh",device="0000:01:00.0",
+                check_current_cold_boot=lambda:read(state),verify_performance_return=lambda s:True)
+            with patch("scripts.x369_persistent_transition.STABILITY5M_PRIOR_PLAN",pin):
+                publish(base)
+                timing=observed_stability_prior(lease,root,updates=88)["timing_projection"]
+                self.assertAlmostEqual(timing["modeled_active_seconds"],309.518)
+                self.assertAlmostEqual(timing["modeled_supervisor_call_seconds"],335.242)
+                life=read(root/"uninterrupted.lifetime.json")
+                write(root/"uninterrupted.lifetime.json",dict(life,supervisor_call_seconds=200))
+                with self.assertRaises(ValueError):observed_stability_prior(lease,root,updates=88)
+                publish(base);write(root/"result.json",dict(read(root/"result.json"),memory_samples_complete=False))
+                with self.assertRaises(ValueError):observed_stability_prior(lease,root,updates=88)
+
     def test_fixed_five_minute_scope(self):
         from scripts.x369_persistent_transition import phase_order,phase_end,STABILITY5M_SCHEMA
         plan=dict(schema=STABILITY5M_SCHEMA,steps=[8,96],specs={"uninterrupted":"digest"})
