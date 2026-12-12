@@ -204,6 +204,44 @@ class PersistentTransition(unittest.TestCase):
         with self.assertRaises(ValueError):phase_order(dict(plan,steps=[8,24]))
         with self.assertRaises(ValueError):phase_order(dict(plan,steps=[8,64]))
 
+    def test_diagnostic_cold_boot_binds_archived_failure_and_latch(self):
+        from scripts.x369_persistent_transition import (diagnostic_cold_boot,FAILED5M_HEAD,
+            FAILED5M_BOOT,STABILITY5M_SCHEMA)
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);prior=root/"failed";prior.mkdir();archive=root/"archive";archive.mkdir()
+            def write(path,row):path.write_text(json.dumps(row))
+            write(prior/"plan.json",dict(source_head=FAILED5M_HEAD,schema=STABILITY5M_SCHEMA,steps=[8,96]))
+            pin=sha(prior/"plan.json")
+            write(prior/"run-start.json",dict(plan_sha256=pin,boot_id=FAILED5M_BOOT))
+            old=dict(status="blocked",boot_id=FAILED5M_BOOT,pid=519248,source_head=FAILED5M_HEAD,
+                output=str(prior/"uninterrupted"),error_type="ValueError",exit_returncode=1,
+                kernel_observation=dict(complete=True,fault_lines=[],process_group_observation=dict(group_absent=True)))
+            write(archive/"fault-0.json",old);blocked=sha(archive/"fault-0.json")
+            write(archive/"fault-1.json",dict(schema="x369.supervisor-fault.v1",boot_id=FAILED5M_BOOT,pid=519248,pgid=519248))
+            rec=dict(operator_cold_power_cycle_confirmed=True,physical_retirement_certified=False,
+                fault_sha256=[blocked,sha(archive/"fault-1.json")])
+            state=dict(stage="cold_boot_operational_candidate",pid=None,real_recovery_admitted=False,
+                cold_boot_receipt=dict(path=str(archive/"receipt.json")))
+            write(root/"state.json",state)
+            lease=SimpleNamespace(boot_id="fresh",device="0000:01:00.0",state=root/"state.json",
+                check_current_cold_boot=lambda:read(root/"state.json"),_verify_boot_receipt=lambda s:rec)
+            with patch("scripts.x369_persistent_transition.FAILED5M_PLAN",pin),patch(
+                    "scripts.x369_persistent_transition.FAILED5M_LEASE",blocked):
+                out=diagnostic_cold_boot(lease,prior)
+                self.assertEqual(out["archived_latch_sha256"],rec["fault_sha256"][1:])
+                self.assertFalse(out["physical_retirement_certified"])
+                lease.boot_id=FAILED5M_BOOT
+                with self.assertRaises(ValueError):diagnostic_cold_boot(lease,prior)
+                lease.boot_id="fresh"
+                rec["fault_sha256"]=[blocked]
+                with self.assertRaises(ValueError):diagnostic_cold_boot(lease,prior)
+                rec["fault_sha256"].append(sha(archive/"fault-1.json"))
+                write(archive/"fault-1.json",{"tampered":True})
+                with self.assertRaises(ValueError):diagnostic_cold_boot(lease,prior)
+                write(prior/"result.json",{})
+                with self.assertRaises(ValueError):diagnostic_cold_boot(lease,prior)
+
     def test_session_binding(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td);(p/"plan.json").write_text("{}");base=session_id(p,"spv_model","attempt","model")
