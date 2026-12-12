@@ -223,7 +223,9 @@ def audit(manifest,manifest_sha,directory):
             efficiency=episode["efficiency"],objective_phase=phase,
             objective_selected=episode["selection"]["selected_index"] if meta else None,
             backbone_sha256=cp.get("backbone_sha256") if track_language else None,
-            assessment_rechart=episode.get("assessment_rechart") if rechart else None))
+            assessment_rechart=episode.get("assessment_rechart") if rechart else None,
+            parameter=episode.get("parameter") if meta else (episode.get("trial") or {}).get("parameter"),
+            core_updated=episode.get("core_updated")))
         parent=h;del cp
     partials=sorted(p.name for p in directory.glob("*.partial"))
     evaluations=[]

@@ -351,3 +351,28 @@ replay. Compare adaptive vs sham with the same registered thresholds,
 objectives, schedule, seed and max step budget; acquired trajectories
 and evaluation costs may differ and must be measured, not assumed
 equal. Native campaign execution remains unpaid.
+
+
+### Bounded matched pair supervisor
+
+Use scripts.x369_run_resident_rechart_pair on two fresh, independently
+pinned resident manifests in the same source directory. They must match
+exactly except adaptive/sham assessment_rechart.mode and register original
+language retention plus both maze evaluation splits. CLI: --adaptive PATH
+--adaptive-sha SHA --sham PATH --sham-sha SHA --directory DIR
+[--timeout 90 --max-episodes 1 --max-children 2]. Uses existing hard child,
+exclusive lock, resident learner, chain audit and language audit. Completes
+both training chains before any evaluation, records attempted child time
+including model setup/checkpoint IO/evaluation and failed children, resumes
+only at existing verified boundaries; unresolved attempts/partials refuse.
+No automatic deletion, release or selection. Final comparison reports actual
+matched outcomes, initial language equality, criterion transitions, sampled-C
+updates, source acquisition costs and measured child wall time. Supervisor
+time and external whole-run wall time are separate; equal declared horizon
+and step budget are not equal realized compute. Native execution remains
+unpaid pending actual registered source files and host admission.
+
+World source blob cb0eed4d9edb91e48286b0aebc74eddbb7e88cb0 locally hash-matched
+and executed: 5,184 paths, independent rational Brier checks, 20,736 corrupted
+observation refusals and 45,000 hysteresis transitions (adaptive and sham).
+Constructed environment controls, not real trained model acceptance.
