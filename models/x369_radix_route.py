@@ -77,3 +77,23 @@ def path_decisions(bank,x,history,xden=1,hden=1):
         raise ValueError('unresolved source top-k tie')
     ids=tuple(ids[:bank.k])
     return ids,tuple(signs[e] for e in ids),tuple(scores)
+
+
+def fixture_bucket_planes(loads):
+    """Original reset R4 Nat-cell observer on loads 0,1,2,3 only.
+    A compact two-selector lowering, not fitted source or mixture values.
+    The existing source proof certifies floor(10*y) = (0,2,9,0).
+    """
+    loads=tuple(loads)
+    if not loads or any(type(t) is not int or not 0<=t<=3 for t in loads):
+        raise ValueError('outside original four-load fixture')
+    path=radix_path(loads)
+    low=path[0]; high=path[1] if len(path)>1 else ((0,0),)*len(low)
+    result=[[],[],[]]
+    for (ls,lp),(hs,hp) in zip(low,high):
+        a=lp & ~hs       # load 1: (+1,0)
+        b=(ls^lp) & hp   # load 2: (-1,+1)
+        result[0].append((a,0))  # 2 = -1 + 3
+        result[1].append((a,a))
+        result[2].append((b,b))  # 9 = 0 + 0 + 9
+    return tuple(map(tuple,result))
