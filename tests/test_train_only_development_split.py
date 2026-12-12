@@ -7,7 +7,7 @@ import unittest
 
 import numpy as np
 
-from scripts.prepare_train_only_development import create_train_only_development
+from scripts.prepare_train_only_development import create_train_only_development, register_legacy_tinystories, _sha_file
 
 
 class TrainOnlyDevelopmentSplitTests(unittest.TestCase):
@@ -58,6 +58,31 @@ class TrainOnlyDevelopmentSplitTests(unittest.TestCase):
                 create_train_only_development(base,base/"derived",
                                               development_fraction=.6)
 
+
+    def test_existing_tinystories_registration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp)/"data";d.mkdir();s=Path(tmp)/"old_split";o=Path(tmp)/"new"
+            x=np.arange(120,dtype=np.int64).reshape(20,6)
+            np.save(d/"train_ids.npy",x)
+            m=dict(source=dict(dataset="roneneldan/TinyStories",train_split="train",heldout_split="validation"),
+                tokenizer_vocab=2048,tokenizer_sha256="0"*64,length=6,
+                real_dataset_samples=True,not_random_token_smoke=True,record_separation="duplicate text SHA256",
+                split_audit=dict(train=dict(rows=20,window_array_sha256=hashlib.sha256(x.tobytes()).hexdigest())))
+            p=d/"provenance.json";p.write_text(json.dumps(m))
+            create_train_only_development(d,s,seed=7)
+            r=s/"train_only_dev_provenance.json"
+            args=dict(provenance_sha256=_sha_file(p),split_sha256=_sha_file(r))
+            q=register_legacy_tinystories(d,s,o,**args)
+            self.assertFalse(q["heldout_opened"])
+            self.assertFalse(q["known_lineage_isolation"])
+            self.assertTrue(q["prior_development_exposure_unknown"])
+            np.testing.assert_array_equal(np.load(o/"train_ids.npy"),np.load(s/"train_only_fit.npy"))
+            np.testing.assert_array_equal(np.load(o/"development_ids.npy"),np.load(s/"train_only_development.npy"))
+            self.assertFalse((d/"heldout_ids.npy").exists())
+            self.assertFalse((o/"heldout_ids.npy").exists())
+            with self.assertRaises(FileExistsError):register_legacy_tinystories(d,s,o,**args)
+            a=s/"train_only_fit.npy";v=np.load(a);v[0,0]^=1;np.save(a,v)
+            with self.assertRaises(ValueError):register_legacy_tinystories(d,s,Path(tmp)/"bad",**args)
 
 if __name__=="__main__":
     unittest.main()

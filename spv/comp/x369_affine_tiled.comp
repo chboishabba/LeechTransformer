@@ -1,0 +1,33 @@
+#version 450
+// Reuses DASHICORE matmul_micro_8x8 tile geometry. Bounds cover arbitrary
+// source vocabulary and widths. B is input-major; optional A transpose
+// contracts the existing head sufficient statistic without repeated exp.
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer A { float a[]; };
+layout(std430,binding=1) readonly buffer B { float b[]; };
+layout(std430,binding=2) writeonly buffer C { float c[]; };
+layout(push_constant) uniform Params { uint M;uint N;uint K;uint flags;float scale; } p;
+shared float aa[8][8];
+shared float bb[8][8];
+float erf_approx(float v){
+    float t=1.0/(1.0+0.3275911*abs(v));
+    return sign(v)*(1.0-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*exp(-v*v));
+}
+void main(){
+    uint x=gl_LocalInvocationID.x,y=gl_LocalInvocationID.y;
+    uint row=gl_WorkGroupID.y*8u+y,col=gl_WorkGroupID.x*8u+x;
+    float s=0.0;
+    for(uint kb=0;kb<p.K;kb+=8u){
+        uint ka=kb+x,kb0=kb+y;
+        aa[y][x]=(row<p.M&&ka<p.K)?((p.flags&4u)!=0u?a[ka*p.M+row]:a[row*p.K+ka]):0.0;
+        bb[y][x]=(kb0<p.K&&col<p.N)?b[kb0*p.N+col]:0.0;
+        barrier();
+        for(uint k=0u;k<8u;k++)s+=aa[y][k]*bb[k][x];
+        barrier();
+    }
+    if(row<p.M&&col<p.N){
+        if((p.flags&1u)!=0u)s+=b[p.K*p.N+col];
+        if((p.flags&2u)!=0u)s=0.5*s*(1.0+erf_approx(s*0.7071067811865475));
+        c[row*p.N+col]=s*p.scale;
+    }
+}

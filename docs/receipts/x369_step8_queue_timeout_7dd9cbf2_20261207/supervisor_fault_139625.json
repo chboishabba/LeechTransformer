@@ -1,0 +1,13 @@
+{
+  "schema": "x369.supervisor-fault.v1",
+  "device": "0000:01:00.0",
+  "boot_id": "2708a364-cab5-417b-9c46-b773599dddd1",
+  "pid": 139625,
+  "previous_attempt_id": "69fc13c8a8654728b88640e4a5cf24d1",
+  "kernel_cursor": "s=df803f167bef4abcbe31225e3032134a;i=111eeaa;b=2708a364cab5417b9c46b773599dddd1;m=27f23b495;t=6620b86853282;x=cf6c9298735eb0d7",
+  "reason": "termination_required",
+  "deadline_exceeded": true,
+  "exit_at_latch": null,
+  "realtime_ns": 1796651667469625555,
+  "physical_retirement_certified": false
+}

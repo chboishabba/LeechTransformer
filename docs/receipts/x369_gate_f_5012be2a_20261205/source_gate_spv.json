@@ -1,0 +1,8 @@
+{
+  "elapsed_seconds": 6.977973254979588,
+  "modules": [
+    "tests.test_x369_spv_model"
+  ],
+  "passed": true,
+  "source_head": "5012be2a385272f2ccb3dcc002bf475f89c9dea2"
+}

@@ -1,0 +1,40 @@
+{
+  "async_thread_abort": "rocr::core::Runtime::HwExceptionHandler -> abort (HW Exception by GPU node-1 reason :GPU Hang)",
+  "boot_id": "c8aac9e2-f33f-4771-850b-b8d88f9df998",
+  "common_spec_sha256": "24bb4e1808b609ea7ebef8eec7cc2bc728bcf016f4d79b387002aba4bdac9930",
+  "core_head": "6a47eb1bcc435c32c80fe679d87c6b0b33d3def5",
+  "corpus_source": "hf:roneneldan/TinyStories@f54c09fd23315a6f9c86f9dc80f725de7d8f9c64 (cdla-sharing-1.0, 4096x64 train / 256x64 dev / 256x64 heldout, 0 drops)",
+  "date_local": "2026-12-05T10:15:11+10:00",
+  "failing_pid": 2555379,
+  "failing_step": null,
+  "failing_tid": 2555479,
+  "gfx803_head": "004d41004f7ff6383fe2d3b0e68145752565df99",
+  "host_jsonl_samples": 223,
+  "kernel_first_fault": "10:15:11.733 (mono 569671.594s): qcm fence wait loop timeout expired -> Failed to evict process queues -> Failed to quiesce KFD -> GPU reset begin!. Source: 4 -> BACO reset -> VRAM is lost due to GPU reset! -> GPU reset(39) succeeded!",
+  "kernel_jsonl_events": 67,
+  "kernel_version": "Linux cachy-lambo 7.3.0-2-cachyos-bore #1 SMP PREEMPT_DYNAMIC Thu, 22 Oct 2026 06:22:42 +0000 x86_64 GNU/Linux",
+  "last_stage_event": "child.identity (10:14:53.664, mono 569653.525s)",
+  "lila_head": "5012be2a385272f2ccb3dcc002bf475f89c9dea2",
+  "main_thread_fault_stack": [
+    "at::native::_to_copy (donor.to('cuda:0') in scripts/x369_geometric_p0.py:258 transplant)",
+    "at::native::empty_strided_cuda",
+    "at::native::fill_empty_deterministic_",
+    "hipLaunchKernel",
+    "rocr::HSA::hsa_executable_freeze",
+    "rocr::RegionMemory::Freeze",
+    "rocr::AMD::BlitKernel::SubmitLinearCopyCommand",
+    "rocr::core::InterruptSignal::WaitRelaxed"
+  ],
+  "prepare_exit_code": 1,
+  "preserved_off_repo_paths": {
+    "drm_devcoredump": "/sys/class/drm/card1/device/devcoredump/data",
+    "local_capture_dir": "/var/tmp/x369_gate_f_capture_20261205_5012be2a/",
+    "python_core_zst": "/var/lib/systemd/coredump/core.python.1000.c8aac9e2f33f4771850bb8d88f9df998.2555379.1796429711000000.zst",
+    "truenas_capture_mirror": "/mnt/truenas/comet-net/experiments/x369_native_translation_20261126/gate_f_capture_20261205_5012be2a/",
+    "truenas_failed_execution_dir": "/mnt/truenas/comet-net/experiments/x369_native_translation_20261126/gate_f_spv_b64_5012be2a_20261205.execution/"
+  },
+  "raw_cores_uploaded": false,
+  "retry_performed": false,
+  "schema": "x369.gate-f-capture-handoff.v1",
+  "vulkan_opened_in_failing_child": false
+}

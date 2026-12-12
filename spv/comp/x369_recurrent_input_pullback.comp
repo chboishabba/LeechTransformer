@@ -1,0 +1,29 @@
+#version 450
+// Reuse DASHICORE 8x8 contraction geometry for the input-only signed
+// affine pullbacks. One independent expert per z group, all token rows
+// in y. Output [B*T,E,W+rows]. Original packed input-major source ABI.
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer X { float x[]; };
+layout(std430,binding=1) readonly buffer P { float w[]; };
+layout(std430,binding=2) writeonly buffer Q { float q[]; };
+layout(push_constant) uniform Params {uint N;uint D;uint E;uint W;uint R;} p;
+shared float aa[8][8];shared float bb[8][8];
+void main(){
+    uint lx=gl_LocalInvocationID.x,ly=gl_LocalInvocationID.y;
+    uint row=gl_WorkGroupID.y*8u+ly,col=gl_WorkGroupID.x*8u+lx,e=gl_WorkGroupID.z;
+    uint rows=p.R==0u?p.D:p.R, width=p.W+rows;
+    uint bank=p.W*2u*p.D+p.W+p.D*p.W+p.D+
+        (p.R==0u?p.D*3u*p.D+p.D:p.R*3u*p.D+p.D*p.R+p.D);
+    uint a0=6u*p.D+1u+p.E+e*bank,tr=a0+p.W*2u*p.D+p.W+p.D*p.W+p.D;
+    float z=0.0;
+    for(uint k=0u;k<p.D;k+=8u){
+        uint u=k+lx,v=k+ly;
+        aa[ly][lx]=(row<p.N&&u<p.D)?x[row*p.D+u]:0.0;
+        bb[ly][lx]=(v<p.D&&col<width)?
+            (col<p.W?w[a0+v*p.W+col]:w[tr+(p.D+v)*rows+col-p.W]):0.0;
+        barrier();
+        for(uint j=0u;j<8u;j++)z+=aa[ly][j]*bb[j][lx];
+        barrier();
+    }
+    if(row<p.N&&col<width)q[(row*p.E+e)*width+col]=z;
+}
