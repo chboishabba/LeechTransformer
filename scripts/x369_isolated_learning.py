@@ -54,6 +54,48 @@ def problem_from(tokens):
     require(len(tokens)==2 and all(isinstance(a,np.ndarray) and a.dtype==np.int64 and a.ndim==2 for a in tokens),"exact token carrier")
     return torch.from_numpy(tokens[0].copy()),torch.from_numpy(tokens[1].copy()),None,None,None
 
+def baseline_refusal_evidence(source,routes,native,committed,actual):
+    """Explain the existing failed conjunction; never authorize another evaluation."""
+    row=dict(native_result_present=native is not None,
+        bank_hashes_exact=actual==committed,
+        bank_differences=[dict(bank=k,expected=committed.get(k),actual=actual.get(k))
+            for k in sorted(set(committed)|set(actual)) if committed.get(k)!=actual.get(k)])
+    if native is None:return row
+    obj,ce,n=source
+    def scalar(x,y):
+        x,y=float(x),float(y)
+        return dict(source=x if math.isfinite(x) else None,native=y if math.isfinite(y) else None,
+            exact_guard=math.isclose(x,y,rel_tol=2e-3,abs_tol=5e-4),
+            absolute_difference=abs(x-y) if math.isfinite(x-y) else None)
+    row.update(objective=scalar(obj,native["objective"]),ce=scalar(ce,native["ce"]),
+        targets=dict(source=int(n),native=int(native["targets"]),exact=n==native["targets"]),
+        source_layers=len(routes),native_layers=len(native["routes"]),layers=[])
+    for j,((a,b),(x,y)) in enumerate(zip(routes,native["routes"])):
+        a,b,x,y=map(np.asarray,(a,b,x,y))
+        d=dict(layer=j,source_id_shape=list(a.shape),source_sign_shape=list(b.shape),
+            native_id_shape=list(x.shape),native_sign_shape=list(y.shape),
+            ids_exact=bool(np.array_equal(a,x)),signs_exact=bool(np.array_equal(b,y)))
+        if a.shape==b.shape==x.shape==y.shape and a.ndim>=1 and a.size:
+            ids=np.any(a!=x,axis=-1);signs=np.any(b!=y,axis=-1)
+            d.update(id_mismatch_sites=int(ids.sum()),sign_mismatch_sites=int(signs.sum()))
+            sa=np.argsort(a,axis=-1,kind="stable");sx=np.argsort(x,axis=-1,kind="stable")
+            aligned_ids=np.take_along_axis(a,sa,-1)==np.take_along_axis(x,sx,-1)
+            aligned_signs=np.take_along_axis(b,sa,-1)==np.take_along_axis(y,sx,-1)
+            d["sorted_ids_equal_sites"]=int(np.all(aligned_ids,axis=-1).sum())
+            d["sorted_signed_equal_sites"]=int(np.all(aligned_ids & aligned_signs,axis=-1).sum())
+            d["site_count"]=int(ids.size)
+            bad=np.argwhere(ids|signs)
+            if len(bad):
+                site=tuple(int(v) for v in bad[0])
+                d["first_mismatch"]=dict(site=list(site),source_ids=a[site].tolist(),
+                    native_ids=x[site].tolist(),source_signs=b[site].tolist(),native_signs=y[site].tolist())
+                gaps=native.get("route_gaps",[])
+                if j<len(gaps) and np.asarray(gaps[j]).shape==ids.shape:
+                    gap=float(gaps[j][site])
+                    d["first_mismatch"]["native_gap"]=gap if math.isfinite(gap) else None
+        row["layers"].append(d)
+    return row
+
 class NativeOwner:
     """One CPU structural mirror, one already sealed Vulkan ResidentAR.
     Only actual source proposals or native shader candidates modify banks.
@@ -132,8 +174,19 @@ class NativeOwner:
             q=b.run(pr,full=a["full"],force=a["force"],route_parameter=route)
             self.retired()
             if self.baseline is None:
-                require(q is not None and matches(self.source_before,self.routes_before,q)
-                        and b.weight_hashes==self.committed,"exact registered baseline and committed banks")
+                exact=q is not None and matches(self.source_before,self.routes_before,q) and b.weight_hashes==self.committed
+                if not exact:
+                    # Already-returned CPU arrays and metadata only; no new
+                    # GPU work, retry, model mutation, or relaxed predicate.
+                    from scripts.x369_stage_trace import mark
+                    try:
+                        mark("isolated.baseline_refusal","observed",absolute_step=self.step,
+                            **baseline_refusal_evidence(self.source_before,self.routes_before,q,
+                                self.committed,b.weight_hashes))
+                    except Exception as exc:
+                        try:mark("isolated.baseline_evidence_error","observed",absolute_step=self.step,error_type=type(exc).__name__)
+                        except Exception:pass
+                require(exact,"exact registered baseline and committed banks")
                 self.baseline=q
             else:self.candidate=q
             return q
