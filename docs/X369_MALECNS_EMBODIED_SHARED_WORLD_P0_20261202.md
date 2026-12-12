@@ -233,3 +233,24 @@ with extra optimizer resets or measurement cadence. The audit distinguishes
 actual changes from sham boundaries and reports training episode counts,
 recorded episode seconds and forward costs per phase. This is still a
 controlled intervention, not endogenous objective selection.
+
+
+### Actual language retention at resident milestones
+
+Fresh resident manifests may register language_retention = {p0_spec:
+{path,sha256}, shard_rows:N}, pinning the original active P0 spec, exact
+original dev token rows and tokenizer identity, same mode, original batch
+and shard size divisible by that batch. Use language-evaluate with
+--final-sha of the complete clean resident chain. Omit --previous for the
+actual reconstructed warm initialization; otherwise supply the exact
+registered phase-end/final checkpoint and digest. It evaluates the same
+native backbone without body bias, not a separate language model. All
+shards have milestone/final identity, exact token counts and original
+next-token CE/top1. Complete coverage required; partial work resumable
+with exclusive shard receipts. Existing P0 pinned evaluator now shares
+the original slice computation with this owner. No training or heldout
+selection. The original dev corpus is not newly claimed independent of
+all pretraining, or a heldout corpus. Compare initial vs phase-end CE,
+accuracy and complete cost; body-conditioned language remains a separate
+consumer. Native source/trajectory, complete full tests and actual
+retention performance remain unpaid.

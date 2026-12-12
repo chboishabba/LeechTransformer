@@ -43,6 +43,26 @@ def context(a):
         runtime=reg["settings"]["runtime"],batch=s["batch"],shard_rows=a.shard_rows)
     return s,reg,p,cp,identity
 
+def evaluate_slice(model,rows,lo,hi,batch,kwargs,device,guard=lambda:None):
+    """Original fixed-window next-token evaluation; caller owns source pins."""
+    import torch,math
+    from torch.nn import functional as F
+    if not (type(batch) is int and batch>0 and 0<=lo<hi<=len(rows)):
+        raise ValueError("evaluation slice")
+    loss=0.;n=0;correct=0
+    with torch.no_grad():
+        for i in range(lo,hi,batch):
+            guard()
+            x=torch.as_tensor(rows[i:min(i+batch,hi)].copy(),device=device,dtype=torch.long)
+            y=model(x[:,:-1].contiguous(),**kwargs)[0];target=x[:,1:]
+            if not bool(torch.isfinite(y).all()):raise ValueError("nonfinite logits")
+            loss+=float(F.cross_entropy(y.flatten(0,1),target.flatten(),reduction="sum"))
+            correct+=int((y.argmax(-1)==target).sum());n+=target.numel()
+        guard()
+    if not math.isfinite(loss):raise ValueError("nonfinite evaluation loss")
+    return dict(loss_sum=loss,target_tokens=n,top1_correct=correct)
+
+
 def worker(a):
     import numpy as np,torch
     from torch.nn import functional as F
@@ -68,19 +88,12 @@ def worker(a):
     model.to("cuda:0").eval()
     kwargs=identity["execution"]["forward_kwargs"]
     torch.cuda.synchronize();tic=time.perf_counter()
-    n=0;correct=0;loss=0.
-    with torch.no_grad():
-        for i in range(lo,hi,s["batch"]):
-            x=torch.as_tensor(rows[i:min(i+s["batch"],hi)].copy(),device="cuda:0",dtype=torch.long)
-            y=model(x[:,:-1].contiguous(),**kwargs)[0];target=x[:,1:]
-            require(bool(torch.isfinite(y).all()),"nonfinite logits")
-            loss+=float(F.cross_entropy(y.flatten(0,1),target.flatten(),reduction="sum"))
-            correct+=int((y.argmax(-1)==target).sum());n+=target.numel()
+    counts=evaluate_slice(model,rows,lo,hi,s['batch'],kwargs,'cuda:0')
     torch.cuda.synchronize()
     require(source_identity(a.checkout,s["source_head"])==reg["settings"]["source"] and
             sha(cp)==(s["teacher"]["sha256"] if a.step==0 else identity["checkpoint_sha256"]) and sha(p)==identity["ids_sha256"],"source changed")
     exclusive_json(a.output/f"rows_{lo:06d}.json",dict(identity=identity,start=lo,end=hi,
-        loss_sum=loss,target_tokens=n,top1_correct=correct,seconds=time.perf_counter()-tic))
+        **counts,seconds=time.perf_counter()-tic))
 
 def merge(receipts,identity,nrows,width):
     pos=0;total=0;correct=0;losses=[]

@@ -49,7 +49,7 @@ def initialize_control(net,s):
     return control
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("action",choices=("train","evaluate"))
+    p=argparse.ArgumentParser();p.add_argument("action",choices=("train","evaluate","language-evaluate"))
     p.add_argument("--manifest",type=Path,required=True);p.add_argument("--manifest-sha",required=True)
     p.add_argument("--directory",type=Path,required=True)
     p.add_argument("--previous",type=Path);p.add_argument("--previous-sha")
@@ -79,9 +79,12 @@ def main():
             or any(type(i)is not int or not 0<=i<len(ms) or ms[i].split not in ("dev","heldout") for i in evaluation)
             or len(set(evaluation))!=len(evaluation)):raise ValueError("split-bound schedule")
     plan=objective_plan(s)
+    language_eval=a.action=="language-evaluate"
     phased_eval=bool(plan and a.action=="evaluate")
-    if phased_eval:
-        if a.previous is None or not a.final_sha:raise ValueError("phased evaluation requires milestone and final pins")
+    if language_eval or phased_eval:
+        if language_eval and "language_retention" not in s:raise ValueError("registered language retention required")
+        if (phased_eval and a.previous is None) or not a.final_sha:
+            raise ValueError("evaluation requires milestone and final pins")
         ledger=audit(a.manifest,a.manifest_sha,a.directory)
         if not ledger["complete"] or not ledger["clean"] or ledger["latest_sha"]!=a.final_sha:
             raise ValueError("evaluate only after complete clean frozen training")
@@ -92,7 +95,7 @@ def main():
     dev=next(net.parameters()).device
     if dev.type!="cuda":raise ValueError("native GPU required")
     opt=None
-    if s["learning"]=="adamw":
+    if s["learning"]=="adamw" and not language_eval:
         if not math.isfinite(s["lr"]) or s["lr"]<=0:raise ValueError("learning rate")
         opt=torch.optim.AdamW([p for p in net.parameters() if p.requires_grad],lr=s["lr"])
     revision=0;accepted=0;parent=None
@@ -115,13 +118,25 @@ def main():
         if plan and (cp.get("objective_phase")!=phase_at(plan,cp["revision"]) or
                 cp.get("optimizer_reset") is not phase_reset(plan,cp["revision"],s["learning"])):
             raise ValueError("resume objective phase identity")
-        if not phased_eval and cp["revision"]<len(schedule) and (a.directory/f"episode_{cp['revision']+1:06d}.pt").exists():
+        if not (phased_eval or language_eval) and cp["revision"]<len(schedule) and (a.directory/f"episode_{cp['revision']+1:06d}.pt").exists():
             raise ValueError("resume from latest committed boundary")
         restore(net,cp["delta"])
         if opt is not None:opt.load_state_dict(cp["optimizer"])
-        elif cp["optimizer"] is not None:raise ValueError("forward-only state")
+        elif s["learning"]=="forward" and cp["optimizer"] is not None:raise ValueError("forward-only state")
         revision=cp["revision"];accepted=cp["accepted_updates"];parent=a.previous_sha
         del cp
+    if language_eval:
+        milestones={0,len(schedule)}|{p["end"] for p in plan}
+        if revision not in milestones or (revision and ledger["records"][revision-1]["sha256"]!=parent):
+            raise ValueError("registered frozen language milestone")
+        def source_guard():
+            if (digest(a.manifest)!=a.manifest_sha or
+                    digest(a.directory/f"episode_{len(schedule):06d}.pt")!=a.final_sha or
+                    (revision and digest(a.previous)!=parent)):
+                raise ValueError("changed evaluation source")
+        from scripts.x369_resident_language_retention import run
+        run(net,s,base,a.directory,a.manifest_sha,revision,parent,a.final_sha,deadline,source_guard)
+        return
     if a.action=="evaluate":
         if phased_eval:
             if revision not in {p["end"] for p in plan} or ledger["records"][revision-1]["sha256"]!=parent:
