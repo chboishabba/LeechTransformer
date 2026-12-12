@@ -368,6 +368,22 @@ class PerformanceReturn(unittest.TestCase):
                 publish(dict(rr,**changes));self.assertFalse(lease.verify_performance_return(old))
             publish(rr);(out/"step_000016.pt").write_bytes(b"not allowed")
             self.assertFalse(lease.verify_performance_return(old))
+            # The distinct stability profile extends exactly to 20, not arbitrary horizons.
+            (out/"step_000016.pt").unlink()
+            spec=write("uninterrupted.json",dict(source_head="source",teacher=dict(path=str(cp)),min_training_tok_s=900,
+                steps=20,chunk_steps=12,queue_transition=dict(schema="x369.step8-stability-transition.v1")))
+            plan=write("plan.json",dict(schema="x369.step8-stability-plan.v1",steps=[8,20],source_head="source",
+                specs=dict(uninterrupted=spec)))
+            n=write("uninterrupted.native.json",dict(pid=12,pgid=11,session="session",closed=True,fences_retired=True,
+                hip_initialized=False,settled=dict(step=20),physical_retirement_certified=False))
+            old["spec_sha256"]=spec
+            ret.update(plan_sha256=plan,native_sha256=n)
+            rows20=[dict(rows[0],step=t) for t in range(9,21)]
+            rr20=dict(rr,plan_sha256=plan,native_sha256=n,trace=rows20,end=20,target_tokens=48384,seconds=72.)
+            publish(rr20);self.assertTrue(lease.verify_performance_return(old))
+            publish(dict(rr20,end=64));self.assertFalse(lease.verify_performance_return(old))
+            publish(rr20);(out/"step_000020.pt").write_bytes(b"not allowed")
+            self.assertFalse(lease.verify_performance_return(old))
     def test_group_receipt_and_fault_controls(self):
         from scripts.x369_device_lease import Lease
         for label,rc,group,fault,proof_ok in (
