@@ -320,3 +320,34 @@ accepted by the existing independent dashiBRAIN sampled-row solve and
 join. This exports a target only; feasibility, complete sign/support
 row payment, effective source overlay, nonlinear trajectory replay and
 upstream theta remain separate. No native run or production default change.
+
+
+### Registered observation-grounded assessment rechart
+
+For new objective_selection manifests, optional assessment_rechart =
+{mode: adaptive|sham, lower, upper, process_weight} activates a bounded
+criterion adequacy assay. Initial assessment must be baseline (zero
+process weight). The actual prior-revision assessment word contains
+predictions made before each observed successor. Replay the actions on
+the independent deterministic Arena and check every observation,
+successor, terminal flag, complete word and score; compute componentwise
+Brier error on retained prediction probabilities. If error >= upper,
+recommend full_ooda with the registered positive process weight; if
+error <= lower, recommend baseline; otherwise retain prior criterion.
+Sham computes the same evidence and recommendation but keeps baseline.
+This hysteresis is an externally declared engineering policy, not a
+learned threshold, optimality claim or independent semantic authority.
+
+Decide before any inner candidate changes a parameter; keep chosen
+criterion fixed across all candidate assessments and winner replay.
+Criterion state evolves even if the proposed parameter update is
+refused. Durable checkpoint records prior, recommendation, choice,
+evidence and registered policy; exact chain audit reconstructs this
+history from the actual two experienced words, and training resumes
+only from the complete clean audited prefix. No heldout selection.
+Environment replay checks source targets, not that a recorded model
+prediction equals actual native inference; that still requires model
+replay. Compare adaptive vs sham with the same registered thresholds,
+objectives, schedule, seed and max step budget; acquired trajectories
+and evaluation costs may differ and must be measured, not assumed
+equal. Native campaign execution remains unpaid.

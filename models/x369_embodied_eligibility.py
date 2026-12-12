@@ -135,7 +135,7 @@ def choose_objective_update(p,candidates,propose,assess):
 @torch.no_grad()
 def meta_forward_episode(model,maze,assessment_maze,*,candidates,assessment,max_steps,
                          seed,visit,sigma,carry=True,trace_mode="ordered",deadline=None,
-                         collective_proposals=False):
+                         collective_proposals=False,rechart=None,prior_assessment=None):
     if (not model.compact or maze.split!="train" or assessment_maze.split!="train" or
             maze.family==assessment_maze.family or maze.fingerprint()==assessment_maze.fingerprint() or
             trace_mode not in ("ordered","none","shuffled")):
@@ -144,6 +144,12 @@ def meta_forward_episode(model,maze,assessment_maze,*,candidates,assessment,max_
     records,score=collect(model,maze,max_steps=max_steps,carry=carry,seed=seed,deadline=deadline)
     other,other_score=collect(model,assessment_maze,max_steps=max_steps,carry=carry,
                               seed=seed+104729,deadline=deadline)
+    decision=None
+    if rechart is not None:
+        from scripts.x369_egocentric_maze import replay_word,assessment_decision
+        decision=assessment_decision(rechart,prior_assessment,
+            replay_word(assessment_maze,other,other_score,max_steps))
+        assessment=decision["chosen"]
     returns,targets=episode_targets(other,assessment["arm"],seed+104729,.98)
     name,p,_,_=adaptive_parameter(model,visit)
     def propose(candidate):
@@ -155,7 +161,8 @@ def meta_forward_episode(model,maze,assessment_maze,*,candidates,assessment,max_
                                                 carry,assessment["process_weight"],deadline)
         return dict(loss=float(loss),policy=float(policy),target_tokens=n,components=components)
     selection=choose_objective_update(p,candidates,propose,assess)
-    return dict(**score,learning="native_forward_objective_selection",trajectory=records,
+    decision_fields=dict(assessment_rechart=decision) if decision is not None else {}
+    return dict(**score,**decision_fields,learning="native_forward_objective_selection",trajectory=records,
         assessment_trajectory=other,assessment_score=other_score,assessment_objective=assessment,
         selection=selection,parameter=name,trace_retained_after_revision=False,
         core_updated=selection["accepted"] and name.startswith("core."),

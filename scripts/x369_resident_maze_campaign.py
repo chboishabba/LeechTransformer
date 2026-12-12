@@ -83,6 +83,13 @@ def main():
             or any(type(i)is not int or not 0<=i<len(ms) or ms[i].split not in ("dev","heldout") for i in evaluation)
             or len(set(evaluation))!=len(evaluation)):raise ValueError("split-bound schedule")
     plan=objective_plan(s);meta=objective_selection(s)
+    rechart=meta.get("assessment_rechart") if meta else None
+    current_assessment=meta["assessment"] if meta else None
+    if rechart and a.action=="train":
+        ledger=audit(a.manifest,a.manifest_sha,a.directory)
+        if not ledger["clean"] or ledger["latest_sha"]!=a.previous_sha:
+            raise ValueError("rechart resume requires clean audited latest chain")
+        current_assessment=ledger["current_assessment"]
     language_eval=a.action=="language-evaluate"
     phased_eval=bool(plan and a.action=="evaluate")
     if language_eval or phased_eval:
@@ -197,7 +204,9 @@ def main():
                 r=meta_forward_episode(net,ms[i],ms[j],candidates=meta["candidates"],
                     assessment=meta["assessment"],max_steps=s["max_steps"],seed=seed,visit=revision,
                     sigma=s["sigma"],carry=s["carry"],deadline=deadline,
-                    trace_mode=s.get("trace_mode","ordered"),collective_proposals=collective)
+                    trace_mode=s.get("trace_mode","ordered"),collective_proposals=collective,
+                    rechart=rechart,prior_assessment=current_assessment)
+                if rechart:current_assessment=r["assessment_rechart"]["chosen"]
                 r["assessment_index"]=j
                 accepted+=int(r["selection"]["accepted"])
             elif opt is None:

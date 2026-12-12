@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from collections import deque
 import hashlib
 import json
+import math
 
 ACTIONS=("left","right","up","down","look","wait")
 # left/right turn; up/down move relative to current heading.
@@ -109,3 +110,52 @@ class Arena:
                     efficiency=optimum/max(self.steps,1) if self.done else 0.,
                     collisions=self.collisions,looks=self.looks,revisits=self.revisits,
                     unique_positions=len(self.visited))
+
+
+def replay_word(maze,records,score,max_steps):
+    """Check actual deterministic environment transitions, not model logits."""
+    if type(max_steps) is not int or not 1<=len(records)<=max_steps:
+        raise ValueError("bounded experienced word")
+    arena=Arena(maze)
+    squares=[]
+    for i,r in enumerate(records):
+        obs=r["obs"];after=r["next_obs"];action=r["action"];pred=r["predicted_next"]
+        if (arena.done or type(r["step"]) is not int or r["step"]!=i or
+                type(action) is not int or not 0<=action<len(ACTIONS) or
+                not all(type(v) is int and v in (0,1) for v in (*obs,*after)) or
+                tuple(obs)!=arena.observe() or
+                len(pred)!=len(FEATURES) or
+                not all(type(v) in (float,int) and math.isfinite(v) and 0<=v<=1 for v in pred)):
+            raise ValueError("experienced source observation")
+        nxt,done=arena.step(ACTIONS[action])
+        if tuple(after)!=nxt or r["terminal"] is not done:
+            raise ValueError("experienced source transition")
+        squares.extend((p-y)**2 for p,y in zip(pred,nxt))
+    if (not arena.done and len(records)!=max_steps) or arena.score()!=score:
+        raise ValueError("complete experienced word and score")
+    return dict(observations=len(records),prediction_components=len(squares),
+                brier=math.fsum(squares)/len(squares))
+
+
+def validate_rechart(policy):
+    if (type(policy) is not dict or set(policy)!={"mode","lower","upper","process_weight"} or
+            policy["mode"] not in ("adaptive","sham") or
+            not all(type(policy[k]) in (float,int) and math.isfinite(policy[k])
+                    for k in ("lower","upper","process_weight")) or
+            not 0<=policy["lower"]<policy["upper"]<=1 or policy["process_weight"]<=0):
+        raise ValueError("registered prediction reliability rechart")
+    return policy
+
+
+def assessment_decision(policy,prior,evidence):
+    """Hysteresis on a retained observation, never on candidate/heldout loss."""
+    validate_rechart(policy)
+    low=dict(arm="baseline",process_weight=0)
+    high=dict(arm="full_ooda",process_weight=policy["process_weight"])
+    brier=evidence["brier"]
+    if prior not in (low,high) or type(brier) not in (int,float) or not math.isfinite(brier) or not 0<=brier<=1:
+        raise ValueError("prior assessment and reliability evidence")
+    recommended=high if brier>=policy["upper"] else low if brier<=policy["lower"] else prior
+    chosen=recommended if policy["mode"]=="adaptive" else low
+    return dict(prior=prior,recommended=recommended,chosen=chosen,changed=chosen!=prior,
+                evidence=evidence,policy=policy,semantic_authority=False)

@@ -51,7 +51,8 @@ def objective_selection(s):
     if "objective_selection" not in s:return None
     q=s["objective_selection"]
     if (s["learning"]!="forward" or "objective_phases" in s or type(q) is not dict or
-            set(q)!={"candidates","assessment","assessment_schedule"}):
+            set(q) not in ({"candidates","assessment","assessment_schedule"},
+                           {"candidates","assessment","assessment_schedule","assessment_rechart"})):
         raise ValueError("explicit forward-only objective selection")
     def valid(p):
         return (type(p) is dict and set(p)=={"arm","process_weight"} and
@@ -64,7 +65,11 @@ def objective_selection(s):
             not any(p["arm"]==s["arm"] for p in cs) or not valid(q["assessment"]) or
             type(schedule) is not list or len(schedule)!=len(s["train_schedule"])):
         raise ValueError("registered candidate and assessment policy")
-    from scripts.x369_egocentric_maze import Maze
+    from scripts.x369_egocentric_maze import Maze,validate_rechart
+    if "assessment_rechart" in q:
+        validate_rechart(q["assessment_rechart"])
+        if q["assessment"]!=dict(arm="baseline",process_weight=0):
+            raise ValueError("initial baseline assessment required")
     ms=[Maze(m["family"],m["split"],tuple(m["grid"]),m.get("heading",0)) for m in s["mazes"]]
     for i,j in zip(s["train_schedule"],schedule):
         if (type(i) is not int or type(j) is not int or not 0<=i<len(ms) or not 0<=j<len(ms) or
@@ -74,10 +79,10 @@ def objective_selection(s):
     return q
 
 
-def meta_cost(episode,policy,collective,index):
+def meta_cost(episode,policy,collective,index,expected_assessment=None):
     selection=episode["selection"];word=episode["trajectory"];other=episode["assessment_trajectory"]
     if (not word or not other or episode["assessment_index"]!=index or
-            episode["assessment_objective"]!=policy["assessment"] or
+            episode["assessment_objective"]!=(policy["assessment"] if expected_assessment is None else expected_assessment) or
             episode["trace_retained_after_revision"] is not False or
             selection["current_semantic_authority"] is not False or
             selection["outer_criterion_revised"] is not False or
@@ -154,6 +159,11 @@ def audit(manifest,manifest_sha,directory):
     if digest(manifest)!=manifest_sha:raise ValueError("manifest identity")
     s=json.loads(manifest.read_bytes());schedule=s["train_schedule"]
     plan=objective_plan(s);meta=objective_selection(s)
+    rechart=meta.get("assessment_rechart") if meta else None
+    current_assessment=meta["assessment"] if meta else None
+    if rechart:
+        from scripts.x369_egocentric_maze import Maze,replay_word,assessment_decision
+        mazes=[Maze(m["family"],m["split"],tuple(m["grid"]),m.get("heading",0)) for m in s["mazes"]]
     files=sorted(directory.glob("episode_*.pt"))
     parent=None;rows=[];accepted=0;initial_backbone_sha=None
     track_language="language_retention" in s
@@ -188,7 +198,18 @@ def audit(manifest,manifest_sha,directory):
         cost=None
         if s["learning"]=="forward":
             if meta:
-                cost=meta_cost(episode,meta,collective,meta["assessment_schedule"][i-1])
+                j=meta["assessment_schedule"][i-1]
+                if rechart:
+                    # Replay both experienced words on the independent deterministic world.
+                    score_keys=("success","steps","optimal_steps","efficiency","collisions","looks","revisits","unique_positions")
+                    replay_word(mazes[schedule[i-1]],episode["trajectory"],
+                        {k:episode[k] for k in score_keys},s["max_steps"])
+                    evidence=replay_word(mazes[j],episode["assessment_trajectory"],episode["assessment_score"],s["max_steps"])
+                    decision=assessment_decision(rechart,current_assessment,evidence)
+                    if episode.get("assessment_rechart")!=decision:raise ValueError("rechart source/history identity")
+                    current_assessment=decision["chosen"]
+                elif "assessment_rechart" in episode:raise ValueError("unregistered rechart")
+                cost=meta_cost(episode,meta,collective,j,current_assessment)
                 accepted_now=episode["selection"]["accepted"]
             else:
                 cost=forward_cost(episode,collective);accepted_now=episode["trial"]["accepted"]
@@ -201,7 +222,8 @@ def audit(manifest,manifest_sha,directory):
             source_cost=cost,resource=resource,success=episode["success"],steps=episode["steps"],
             efficiency=episode["efficiency"],objective_phase=phase,
             objective_selected=episode["selection"]["selected_index"] if meta else None,
-            backbone_sha256=cp.get("backbone_sha256") if track_language else None))
+            backbone_sha256=cp.get("backbone_sha256") if track_language else None,
+            assessment_rechart=episode.get("assessment_rechart") if rechart else None))
         parent=h;del cp
     partials=sorted(p.name for p in directory.glob("*.partial"))
     evaluations=[]
@@ -245,7 +267,7 @@ def audit(manifest,manifest_sha,directory):
             max_peak_reserved=max((row["resource"]["peak_reserved"] for row in rows),default=0)),
         objective_phases=phase_results,evaluations=evaluations,
         evaluation_complete=len(evaluations)==len(milestones)*len(s["evaluation_schedule"]),
-        initial_backbone_sha256=initial_backbone_sha,
+        initial_backbone_sha256=initial_backbone_sha,current_assessment=current_assessment,
         records=rows,latest_sha=parent,complete=len(rows)==len(schedule),
         partial_artifacts=partials,clean=not partials,accepted_updates=accepted)
 
