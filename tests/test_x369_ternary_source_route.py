@@ -90,3 +90,38 @@ def test_two_stage_device_packet():
     p=r.device_packet(h)
     with pytest.raises(ValueError):
         packet_decisions(p,packet_partials(p))
+
+
+def test_static_route_no_token_bank_repack():
+    from models.x369_ternary_source_route import static_bank, static_packet_partials, packet_decisions, rotate_words
+    rng=Random(369)
+    for n in (3,30,33,63,66,96,99,384):
+        alpha=tuple(F(rng.randint(-127,127),2**rng.randrange(20)) for _ in range(n))
+        w=tuple(F(rng.randint(-127,127),2**rng.randrange(20)) for _ in range(n))
+        orient=tuple(F(rng.randint(-127,127),2**rng.randrange(20)) for _ in range(2*n))
+        bias=tuple(F(j*100000)+F(j,2**30) for j in range(4))
+        bank=static_bank(alpha,w,orient,bias,2,"source-revision")
+        for _ in range(16):
+            x=tuple(rng.randrange(-1,2) for _ in range(n))
+            h=tuple(tuple(rng.randrange(-1,2) for _ in range(n)) for _ in range(4))
+            rx=tuple(x[j+i] for j in range(0,n,3) for i in (1,2,0))
+            ix=tuple(x[j+i] for j in range(0,n,3) for i in (2,0,1))
+            assert rotate_words(pack(x),n)==pack(rx)
+            assert rotate_words(pack(x),n,True)==pack(ix)
+            p=bank.device_packet(x,h,"source-revision")
+            assert p["coefficient"] is bank.coefficient
+            parts=static_packet_partials(p)
+            ox=sum(a*b for a,b in zip(orient[:n],x))
+            scale,packed=planes((alpha,pull(x,w),orient[n:]),bias+(ox,))
+            from models.x369_ternary_source_route import Route
+            r=Route(x,scale,packed,bias,ox,2)
+            assert packet_decisions(p,parts)==r.decisions(h)[:2]
+            for e in range(4):
+                for c in (0,1):
+                    v=F(sum((parts[e*bank.bits+b][c]+p["offsets"][e*bank.bits+b][c])<<b
+                            for b in range(bank.bits)),bank.scale)
+                    want=(r.decisions(h)[2][e] if c==0 else ox+sum(a*b for a,b in zip(orient[n:],h[e])))
+                    assert v==want
+        import pytest
+        with pytest.raises(ValueError):
+            bank.device_packet(x,h,"wrong-revision")

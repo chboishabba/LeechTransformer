@@ -118,13 +118,7 @@ class Route:
         return ids,tuple(signs[i] for i in ids),tuple(scores)
 
 
-def compile_source(model,x):
-    """Read the actual model's registered parameters; refuse other routes.
-    Scores omit only expert-common terms. This preserves ideal-real score
-    differences, NOT source FP32 rounding or softmax bytes. Recompile after
-    every source parameter or activation revision; no persistent cache.
-    """
-    x=trits(x); d=len(x)
+def _source_bank(model,d):
     if (model.route_geometry!="c2_c3_residual" or model.hyperfabric_residual is not None
         or getattr(model,"route_probe_action",None) is not None
         or d!=model.d_model or d%3):
@@ -135,6 +129,17 @@ def compile_source(model,x):
     bias=_bank(model.expert_bias)
     if len(alpha)!=d or len(w)!=d or len(orient)!=2*d or len(bias)!=model.num_experts:
         raise ValueError("source coefficient shape mismatch")
+    return alpha,w,orient,bias
+
+
+def compile_source(model,x):
+    """Read the actual model's registered parameters; refuse other routes.
+    Scores omit only expert-common terms. This preserves ideal-real score
+    differences, NOT source FP32 rounding or softmax bytes. Recompile after
+    every source parameter or activation revision; no persistent cache.
+    """
+    x=trits(x); d=len(x)
+    alpha,w,orient,bias=_source_bank(model,d)
     orient_x=sum((v*t for v,t in zip(orient[:d],x)),F(0))
     scale,rows=planes((alpha,pull(x,w),orient[d:]),bias+(orient_x,))
     return Route(x,scale,rows,bias,orient_x,model.top_k)
@@ -185,3 +190,107 @@ def packet_decisions(packet,partials):
         return 0
     return tuple(ids[:k]),tuple(carry_sign(value(j,i,1) for i in range(bits)) or fallback(j)
                                 for j in ids[:k])
+
+
+# Static coefficient receiver. The interleaved source word layout is
+# retained for exact first-nonzero fallback and other existing consumers.
+_MASK32=(1<<32)-1
+_MOD3=(0x49249249,0x92492492,0x24924924)
+
+
+def rotate_words(field,width,inverse=False):
+    """Original rotate3 (a,b,c)->(b,c,a), or its inverse.
+    Two cross-word shifts and phase masks, no per-coordinate unpacking.
+    """
+    n=(width+31)//32
+    if width<3 or width%3 or len(field)!=n:
+        raise ValueError("original whole triads")
+    out=[]
+    for i,c in enumerate(field):
+        prev=field[i-1] if i else (0,0)
+        nxt=field[i+1] if i+1<n else (0,0)
+        valid=(1<<min(32,width-32*i))-1
+        mask=_MOD3[((0 if inverse else 2)-32*i)%3]
+        if inverse:
+            r=lambda k:(((c[k]<<1)|(prev[k]>>31))&~mask |
+                        ((c[k]>>2)|(nxt[k]<<30))&mask)&valid
+        else:
+            r=lambda k:(((c[k]>>1)|(nxt[k]<<31))&~mask |
+                        ((c[k]<<2)|(prev[k]>>30))&mask)&valid
+        out.append((r(0),r(1)))
+    return tuple(out)
+
+
+def product_words(a,b):
+    if len(a)!=len(b):
+        raise ValueError("product word shape")
+    return tuple((s&t,s&t&~(p^q)) for (s,p),(t,q) in zip(a,b))
+
+
+@dataclass(frozen=True)
+class StaticRoute:
+    width: int
+    bits: int
+    scale: int
+    coefficient: tuple
+    bias: tuple
+    offsets: tuple
+    k: int
+    revision: str
+
+    def device_packet(self,x,histories,revision):
+        if revision!=self.revision:
+            raise ValueError("stale static coefficient bank")
+        x=trits(x); histories=tuple(trits(h) for h in histories)
+        if len(x)!=self.width or len(histories)!=len(self.bias) or any(len(h)!=self.width for h in histories):
+            raise ValueError("static route source shape")
+        return dict(width=self.width,words=(self.width+31)//32,
+                    bits=self.bits,experts=len(histories),top_k=self.k,
+                    x=pack(x),history=tuple(p for h in histories for p in pack(h)),
+                    coefficient=self.coefficient,offsets=self.offsets,
+                    revision=self.revision)
+
+
+def static_bank(alpha,w,orient,bias,k,revision):
+    """Freeze the original source coefficient bank; no token-dependent pull.
+    The resident source owner must supply/check its actual revision identity.
+    This function does not authenticate a digest or read mutable state later.
+    """
+    d=len(alpha); e=len(bias)
+    if (d<3 or d%3 or d>1<<20 or len(w)!=d or len(orient)!=2*d
+        or not 1<=k<=e<=16 or not isinstance(revision,str) or not revision):
+        raise ValueError("static route carrier")
+    alpha,w,orient,bias=tuple(alpha),tuple(w),tuple(orient),tuple(F(v) for v in bias)
+    directed=tuple(tuple(w[j+t] for j in range(0,d,3) for _ in range(3)) for t in range(3))
+    scale,rows=planes((alpha,*directed,orient[:d],orient[d:]),bias)
+    bits=len(rows[0])
+    if bits>512:
+        raise ValueError("unsupported static coefficient bit count")
+    def digit(v,b):
+        n=int(v*scale)
+        return ((n>0)-(n<0)) if (abs(n)>>b)&1 else 0
+    offsets=tuple((digit(v,b),0) for v in bias for b in range(bits))
+    coefficient=tuple(p for row in rows for bit in row for p in bit)
+    return StaticRoute(d,bits,scale,coefficient,bias,offsets,k,revision)
+
+
+def compile_static_source(model,revision):
+    alpha,w,orient,bias=_source_bank(model,model.d_model)
+    return static_bank(alpha,w,orient,bias,model.top_k,revision)
+
+
+def static_packet_partials(packet):
+    """Reference to x369_ternary_route_static.comp (same second stage ABI)."""
+    n=packet["words"]; bits=packet["bits"]; e=packet["experts"]; d=packet["width"]
+    X=packet["x"]; Q=rotate_words(X,d)
+    c=packet["coefficient"]; h=packet["history"]
+    out=[]
+    for j in range(e):
+        H=h[j*n:(j+1)*n]
+        products=tuple(product_words(Q,v) for v in (H,rotate_words(H,d),rotate_words(H,d,True)))
+        for b in range(bits):
+            row=lambda k:c[(k*bits+b)*n:(k*bits+b+1)*n]
+            score=reduce(H,(row(0),),True)+sum(reduce(v,(row(k+1),)) for k,v in enumerate(products))
+            orient=reduce(X,(row(4),))+reduce(H,(row(5),))
+            out.append((score,orient))
+    return tuple(out)

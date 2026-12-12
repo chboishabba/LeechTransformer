@@ -272,6 +272,11 @@ class HistoryOrbitMoE(nn.Module):
         from models.x369_ternary_source_route import compile_source
         return compile_source(self, x)
 
+    def compile_static_ternary_route(self, revision):
+        """Freeze the registered router bank for a declared source revision."""
+        from models.x369_ternary_source_route import compile_static_source
+        return compile_static_source(self, revision)
+
     def cap_history(self, h: torch.Tensor) -> torch.Tensor:
         """C2-odd radial projection onto a bounded retained-history ball."""
         if self.history_cap is None:

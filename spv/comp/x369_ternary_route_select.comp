@@ -10,7 +10,7 @@ layout(std430,binding=2) readonly buffer Input { uvec2 x[]; };
 layout(std430,binding=3) readonly buffer Hist { uvec2 h[]; };
 layout(std430,binding=4) writeonly buffer Decision { int decision[]; };
 layout(push_constant) uniform Params { uint words; uint bits; uint experts; uint k; } p;
-// Bound: |term|<=4D+2, |carry|<=4D+2, |carry+term|<=8D+4.
+// Static worst case: |term|<=8D+2, |carry|<=8D+2, |carry+term|<=16D+4.
 // Low-to-high Euclidean carry, with residue in {0,1}, including negative.
 void carryStep(inout int carry,inout bool nonzero,int term){
  int v=carry+term; int r=v&1;
