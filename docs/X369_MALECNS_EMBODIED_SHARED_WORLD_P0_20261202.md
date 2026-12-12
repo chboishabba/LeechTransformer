@@ -299,3 +299,24 @@ and accuracy changes from initialization only when initial coverage is
 complete. Hashing is opt-in and charged to recorded episode time for the
 current digest; initial reconstruction and checkpoint publication still
 belong to external total wall time. No native replay claimed by CPU audit.
+
+
+### Resident sampled-C reciprocal target
+
+The resident campaign accepts explicit core_scope="sampled_C_only" only
+on original source initialization; M and all other core parameters are
+frozen, C values remain active. Other LILA/predictor parameters may learn
+but are outside the writeback target. Existing exporter
+scripts/x369_export_sampled_writeback.py accepts a fresh
+x369.resident-source-writeback-target.v1 manifest with resident_manifest,
+directory, learned (final checkpoint), chart pins. Reopen complete clean
+resident chain, exact original hot/compact source/basis/ports, initial
+core, strict final delta. Refuse any changed core word except C.values
+(including layout and extra state); verify initial/current backbone hashes
+if language retention registered. Reuse the existing reverse export
+wave-conjugated sampled delta and original C + delta, D unchanged.
+Output uses the existing malecns.sampled-writeback-target.v1 contract,
+accepted by the existing independent dashiBRAIN sampled-row solve and
+join. This exports a target only; feasibility, complete sign/support
+row payment, effective source overlay, nonlinear trajectory replay and
+upstream theta remain separate. No native run or production default change.

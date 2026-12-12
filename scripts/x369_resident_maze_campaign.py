@@ -43,8 +43,12 @@ def initialize_control(net,s):
         for layer in (net.core.M,net.core.C):
             v=layer.values;sign=torch.randint(0,2,v.shape,device=v.device,generator=gen)
             v.mul_(sign.mul(2).sub(1))
-    if s.get("core_scope","trainable")=="frozen":net.core.requires_grad_(False)
-    elif s.get("core_scope","trainable")!="trainable":raise ValueError("core scope")
+    scope=s.get("core_scope","trainable")
+    if scope=="frozen":net.core.requires_grad_(False)
+    elif scope=="sampled_C_only":
+        if control!="source":raise ValueError("sampled writeback requires original signed source")
+        net.core.requires_grad_(False);net.core.C.requires_grad_(True)
+    elif scope!="trainable":raise ValueError("core scope")
     if not any(p.requires_grad for p in net.parameters()):raise ValueError("no active learner")
     return control
 
