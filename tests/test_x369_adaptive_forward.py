@@ -70,3 +70,60 @@ class AdaptiveForward(unittest.TestCase):
                 modes=["ordinary"]+(["paired"] if paired else [])+(["stream"] if stream else [])
                 for visit in range(64):
                     self.assertEqual(unified_family_slot(visit,paired,stream),(modes[visit%len(modes)],visit//len(modes)))
+
+
+class CollectiveForward(unittest.TestCase):
+    def test_all_orientations_and_source_cost(self):
+        import itertools
+        from scripts.x369_adaptive_forward import collective_corners
+
+        class Source(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.w=torch.nn.Parameter(torch.zeros(3,dtype=torch.float64))
+
+        rows=torch.eye(3,dtype=torch.float64)[1:]
+        for target in itertools.product((-1,1),repeat=3):
+            model=Source().eval()
+            calls=[]
+            def objective():
+                calls.append(model.w.detach().clone())
+                sign=tuple(int(v.sign()) for v in model.w)
+                loss=10 if not any(sign) else 6 if sign==target else 12
+                q=model.w.new_tensor(loss)
+                return q,q,1,dict(source="controlled collective landscape")
+            old=model.w.detach().clone()
+            base=adaptive_step(model,None,0,1.,objective=objective,proposal_rows=rows)
+            self.assertFalse(base["accepted"])
+            self.assertTrue(torch.equal(model.w,old))
+            self.assertEqual(len(calls),base["full_source_calls"])
+            calls.clear()
+            result=adaptive_step(model,None,0,1.,objective=objective,
+                                 proposal_rows=rows,collective=True)
+            self.assertTrue(result["accepted"])
+            self.assertEqual(result["objective_after"],6.)
+            self.assertEqual(tuple(int(v.sign()) for v in model.w),target)
+            self.assertAlmostEqual(float(model.w.norm()),1.)
+            self.assertEqual(result["collective_probe"]["evaluated"],8)
+            self.assertEqual(len(calls),result["full_source_calls"])
+            self.assertEqual(result["trial_source_calls"],base["trial_source_calls"]+8)
+            self.assertTrue(result["full_source_replay"])
+            self.assertEqual(len(list(collective_corners(old,[rows[0]],1.))),0)
+
+    def test_collective_replay_failure_restores_parameter(self):
+        model=torch.nn.Linear(3,1,bias=False,dtype=torch.float64).eval()
+        with torch.no_grad():model.weight.zero_()
+        rows=torch.eye(3,dtype=torch.float64)[1:]
+        seen=set()
+        def objective():
+            sign=tuple(int(v.sign()) for v in model.weight.flatten())
+            winning=sign==(1,1,1)
+            loss=10 if not any(sign) else 6 if winning and sign not in seen else 12
+            seen.add(sign)
+            q=model.weight.new_tensor(loss)
+            return q,q,1,{}
+        result=adaptive_step(model,None,0,1.,objective=objective,
+                             proposal_rows=rows,collective=True)
+        self.assertFalse(result["accepted"])
+        self.assertTrue(result["full_source_replay"])
+        self.assertEqual(int(torch.count_nonzero(model.weight)),0)

@@ -3,6 +3,7 @@ Original Leech-LILA Kornienko; DASHI hyperfabric, existing Fisher,
 prefix/suffix and coordinate owners. Secants are measured finite
 proposals, not derivatives at routing discontinuities.
 """
+import itertools
 import math
 from types import MethodType
 from contextlib import contextmanager
@@ -154,14 +155,28 @@ def capture_baseline(model,problem,layer,core=None):
     if core is not None and not rows:raise ValueError("no source rows")
     return base,(boundaries[0] if boundaries else None),(torch.cat(rows) if rows else None)
 
+def collective_corners(old, directions, sigma):
+    """Eight signed three-axis corners at the same Euclidean trial radius.
+
+    Caller supplies the existing orthonormal signed basis. This is a finite
+    source probe, not a bound, semantic face inference or global optimum.
+    """
+    if len(directions)!=3:return
+    step=sigma/math.sqrt(3.)
+    for a,b,c in itertools.product((-1,1),repeat=3):
+        signs=''.join('+' if v>0 else '-' for v in (a,b,c))
+        yield old+step*(a*directions[0]+b*directions[1]+c*directions[2]),'collective:'+signs
+
+
 @torch.no_grad()
-def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_local=False,proposal_rows=None,coupled=False):
+def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_local=False,proposal_rows=None,coupled=False,collective=False):
     """Earlier router or general parameter family. Recompute complete
     affected suffix for every trial. Full source verifies baseline and
     winning objective; no route-cell or derivative assumption.
     """
     if model.training or type(visit) is not int or visit<0 or not math.isfinite(sigma) or sigma<=0:
         raise ValueError("adaptive scope")
+    if type(collective) is not bool:raise ValueError("explicit collective proposal policy")
     if objective is not None and layer is not None:raise ValueError("joint objective uses full source trials")
     if proposal_rows is not None and (objective is None or layer is not None):
         raise ValueError("external signed rows require full joint objective replay")
@@ -271,13 +286,25 @@ def adaptive_step(model,problem,visit,sigma,layer=None,objective=None,reuse_loca
                     except (ValueError,RuntimeError,NotImplementedError) as exc:
                         if "out of memory" in str(exc).lower():raise
                         coupling["solve_error"]=str(exc)[:160]
+        # Independent full three-direction probes, not inferred from
+        # marginal or pair secants. Preserve all orientations and charge
+        # each actual trial to the existing source-call counters.
+        if collective:
+            for candidate,label in collective_corners(old,directions,sigma):
+                trial(candidate,label)
         if best_tensor is not None:
             p.copy_(best_tensor);actual=full();replayed=True
             accepted=actual[2:]==best[2:] and all(torch.equal(a,b) for a,b in zip(actual[:2],best[:2])) and float(actual[0])<base_value
     finally:
         if not accepted:p.copy_(old)
     q=actual if accepted else source
-    return dict(local_transport_cache=None if retained is None else retained.receipt(),joint_objective=objective is not None,objective_components_before=source[3] if objective is not None else None,
+    collective_trials=[t for t in trials if t["label"].startswith("collective:")] if collective else []
+    collective_receipt=dict(collective_probe=dict(
+        dimension=len(directions),attempted=len(collective_trials),
+        evaluated=sum(t["changed"] for t in collective_trials),
+        winning_orientation=best_label if accepted and best_label.startswith("collective:") else None,
+        radius=sigma,global_optimum_certified=False)) if collective else {}
+    return dict(**collective_receipt,local_transport_cache=None if retained is None else retained.receipt(),joint_objective=objective is not None,objective_components_before=source[3] if objective is not None else None,
         objective_components_after=q[3] if objective is not None else None,train_ce_before=float(source[1]),train_ce_after=float(q[1]),target_tokens=source[2],
         objective_before=base_value,objective_after=float(q[0]),parameter=name,layer=layer,
         native_coordinate=coordinate,active_parameter_families=families,direction_kinds=kinds,

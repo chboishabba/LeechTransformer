@@ -140,3 +140,42 @@ Canonical ledger: https://github.com/chboishabba/dashi_agda/blob/0ce744a18a26d2a
 
 ## 4 December — controlling language phase / TinyStories shared experimental receiver
 See [current whole-network P0 and runnable corpus/training/CNS contracts](https://github.com/chboishabba/LeechTransformer/blob/99d914051e817f681ed43a12c8921507d0d833a3/docs/X369_P0_READY_TO_USE_20261129.md). Sustained native TinyStories and formal-language learning primary, actual pretrained operator inheritance parallel, compression supporting. Do not require physical body acceptance or TOE completion for ordinary LILA training. Existing admitted corpus + warm geometric preparation 4d271813/e5d9833a/04c61fce/17beb51d, same native tokenizer, fresh optimizer registration for new corpus. SubQ-inspired source radix decode d5780fa4, constant-work logical forest payload cc9e593a (no per-token full historical tensor enumeration); regression 446777f0. Inference only, exact source fallback counted, bounded segmented context, not proprietary SSA or unconditional linear/FP-certified claim. CNS language assay b1b2f533/97d83e70/d24cf022, same token ID mapping and original group split, independent LILA evaluator 48c609c6 and existing reverse recipient/supervisor, CE-only frozen/trainable and matched/shifted teacher keys. No physical fly prerequisite; actual source compact carrier, actual language corpus and native training still required. This is a new source integration and bounded campaign preparation, not actual TinyStories/full CNS competence, full source tests or GPU acceptance. Prior source registrations immutable. No CI.
+
+
+### Opt-in three-direction source trials — 12 December
+
+The existing resident forward learner measures actual signed eligibility rows,
+retains a native axis, and accepts a candidate only after full source replay.
+A three-dimensional signed basis can nevertheless contain a productive
+collective change invisible to all individual and pairwise probes. This is
+the same obstruction as the existing formal selective-revision collective
+loss example, not a new ontology. The independent face is never inferred
+from marginal scores.
+
+For a fresh registered forward-only compact campaign set the manifest field
+`collective_proposals` to true. The existing manifest hash binds this policy.
+When the existing orthogonal basis has exactly three directions, the
+adaptive owner tests all eight signed corners, with total Euclidean trial
+radius sigma (up to native rounding), on the same frozen experienced word.
+All actual evaluations are counted in the original source-call counters;
+the additional probe receipt records attempts, evaluations and the winning
+orientation. Source replay and refusal/rollback are unchanged. Rank below
+three adds no trials. Default false leaves earlier campaigns unchanged;
+never modify an old registered manifest to resume. No ordinary LILA or
+isolated GPU qualification requirement is added.
+
+Compare otherwise identical freshly registered source/ordered forward
+campaigns with and without this option, using the existing independent
+dev/heldout evaluation, shuffled/none trace and AdamW controls. Include
+episode acquisition, trace, forward/replay, elapsed time and memory;
+compare learning, reversal and unrelated retention, not merely accepted
+training loss. This is an optional additional finite acquisition cost,
+not a certified speedup or globally optimal search. Do not promote heldout
+data into candidate selection.
+
+Local standalone CPU Torch helper checks: 2048 orthonormal-basis
+radius/orientation cases, eight pure collective counterexample targets,
+three insufficient-rank controls passed. Full native regression source
+includes measured source calls and rollback after a failed winner replay;
+not executed as the full repository suite here. No real compact source
+trajectory, GPU or kernel acceptance claimed.

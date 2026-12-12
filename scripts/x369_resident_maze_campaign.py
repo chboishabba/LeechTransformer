@@ -63,6 +63,9 @@ def main():
             or s["learning"] not in ("adamw","forward") or type(s["seed"])is not int
             or type(s["max_steps"])is not int or s["max_steps"]<1):
         raise ValueError("registered resident campaign")
+    collective=s.get("collective_proposals",False)
+    if type(collective) is not bool or (collective and s["learning"]!="forward"):
+        raise ValueError("collective probes require explicit forward-only campaign")
     if s.get("backbone_scope","all_active") not in ("all_active","moe_only","frozen"):
         raise ValueError("backbone scope")
     ms=[Maze(m["family"],m["split"],tuple(m["grid"]),m.get("heading",0)) for m in s["mazes"]]
@@ -140,7 +143,7 @@ def main():
         try:
             if opt is None:
                 r=forward_episode(net,ms[i],**kw,visit=revision,sigma=s["sigma"],
-                                  trace_mode=s.get("trace_mode","ordered"))
+                                  trace_mode=s.get("trace_mode","ordered"),collective_proposals=collective)
                 accepted+=int(r["trial"]["accepted"])
             else:
                 r=train_episode(net,opt,ms[i],**kw,truncation=s["truncation"])

@@ -56,7 +56,8 @@ def trace_rows(model,layer,records,returns,*,carry,rho=.9,clip=5.,deadline=None)
         signal="centered discounted experienced return")
 
 def forward_episode(model,maze,*,max_steps,arm,seed,visit,sigma,carry=True,
-                    gamma=.98,process_weight=.25,rho=.9,clip=5.,trace_mode="ordered",deadline=None):
+                    gamma=.98,process_weight=.25,rho=.9,clip=5.,trace_mode="ordered",deadline=None,collective_proposals=False):
+    if type(collective_proposals) is not bool:raise ValueError("explicit collective proposal policy")
     if (maze.split!="train" or not model.compact or trace_mode not in ("ordered","none","shuffled")
             or not math.isfinite(process_weight) or process_weight<0):
         raise ValueError("native compact train-only forward objective")
@@ -76,7 +77,8 @@ def forward_episode(model,maze,*,max_steps,arm,seed,visit,sigma,carry=True,
     if layer is not None and rows is None:
         rows=torch.stack([native_coordinate(p,coordinate+j).flatten() for j in (1,2)])
     objective=lambda:fixed_objective(model,records,returns,targets,arm,carry,process_weight,deadline)
-    trial=adaptive_step(model,None,visit,sigma,objective=objective,proposal_rows=rows)
+    trial=adaptive_step(model,None,visit,sigma,objective=objective,proposal_rows=rows,
+                        collective=collective_proposals)
     # Source owner restores the old parameter on refusal. Always discard
     # local trace after proposal; never attach old certificate to new weights.
     return dict(**score,arm=arm,learning="native_forward_eligibility",trajectory=records,
