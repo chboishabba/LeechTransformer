@@ -12,7 +12,7 @@ import sys
 import time
 from types import SimpleNamespace
 from scripts.x369_queue_transition import require,sha,read,git,GFX,OBSERVER,RADV
-from scripts.x369_persistent_transition import PHASES,phase_scope,phase_order,phase_end,STABILITY_SCHEMAS,STABILITY16_SCHEMA,score_predecessor,validate_live_predecessor,admitted_new_boot,observed_stability_prior
+from scripts.x369_persistent_transition import PHASES,phase_scope,phase_order,phase_end,STABILITY_SCHEMAS,STABILITY16_SCHEMA,STABILITY5M_SCHEMA,score_predecessor,validate_live_predecessor,admitted_new_boot,observed_stability_prior
 from scripts.run_x369_step8_queue_transition import prepare,final_payload,rate,publish
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -210,7 +210,8 @@ def run(a):
                             if cache_seed is not None:
                                 os.environ["X369_PIPELINE_CACHE_SEED"]=str(cache_seed[0])
                                 os.environ["X369_PIPELINE_CACHE_SEED_SHA"]=cache_seed[1]
-                            extended=plan["schema"]==STABILITY16_SCHEMA
+                            extended=plan["schema"] in (STABILITY16_SCHEMA,STABILITY5M_SCHEMA)
+                            wait_limit=420 if plan["schema"]==STABILITY5M_SCHEMA and phase=="uninterrupted" else 90
                             if extended:
                                 def memory_sample():
                                     dev=Path("/sys/bus/pci/devices")/l.device
@@ -221,7 +222,7 @@ def run(a):
                                     return row
                                 before_memory=memory_sample();group_start=time.monotonic_ns()
                             supervised_group_run([sys.executable,"-m","scripts.x369_persistent_owner",
-                                "--root",str(root),"--phase",phase],cwd=ROOT,timeout=90)
+                                "--root",str(root),"--phase",phase],cwd=ROOT,timeout=wait_limit)
                             if extended:
                                 group_elapsed=(time.monotonic_ns()-group_start)/1e9
                                 after_memory=memory_sample()
@@ -290,7 +291,7 @@ def run(a):
                                 publish(root/(phase+".lifetime.json"),dict(schema="x369.stability-group-lifetime.v1",
                                     phase=phase,plan_sha256=sha(root/"plan.json"),
                                     observed_sha256=sha(root/(phase+".observed.json")),
-                                    supervisor_call_seconds=group_elapsed,child_wait_limit_seconds=90,
+                                    supervisor_call_seconds=group_elapsed,child_wait_limit_seconds=wait_limit,
                                     board_memory_before=before_memory,board_memory_after_observed_return=after_memory,
                                     scope="supervisor call wall time includes observation; board-wide read-only memory",
                                     physical_retirement_certified=False))
@@ -318,7 +319,7 @@ def run(a):
                                 charged_tok_s=tokens/seconds,resident_tok_s=tokens/(seconds-setup-close),
                                 checkpoint_sha256=observed["checkpoint_sha256"],production_checkpoint_promoted=False,
                                 physical_recovery_certified=False,release_admitted=False)
-                            if plan["schema"]==STABILITY16_SCHEMA:
+                            if plan["schema"] in (STABILITY16_SCHEMA,STABILITY5M_SCHEMA):
                                 result["lifetime_receipts"]={p:sha(root/(p+".lifetime.json")) for p in phases}
                         else:
                             ar,ap,ah=final_payload(root,"uninterrupted");br,bp,bh=final_payload(root,"split")
@@ -351,7 +352,7 @@ def main():
         a.add_argument("--"+key,type=Path,required=True)
     a.add_argument("--admitted-new-boot",action="store_true",help="bind existing independent fresh-boot admission; never admit or clear a lease")
     a.add_argument("--stability-prior",type=Path,help="fixed 12-update stability profile from exact clean observed prior; no lease override")
-    a.add_argument("--stability-updates",type=int,choices=(12,16),default=12)
+    a.add_argument("--stability-updates",type=int,choices=(12,16,88),default=12)
     b=sub.add_parser("run")
     for key in ("output","gfx803-root","local-output"):b.add_argument("--"+key,type=Path,required=True)
     b.add_argument("--accept-residual-gpu-risk",action="store_true",required=True)
