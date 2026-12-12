@@ -51,6 +51,17 @@ class Transition(unittest.TestCase):
             bad=copy.deepcopy(s);bad[key]=val
             with self.subTest(key=key),self.assertRaises(ValueError):validate_spec(self.old,bad,persistent=True)
 
+    def test_stability_only_exact_sixteen(self):
+        s=construct_spec(self.old,"new",{},Path("/parent"),self.new["continuation"],Path("/oldspec"),"s","/core","uninterrupted",persistent=True,stability=16)
+        self.assertEqual((s["steps"],s["chunk_steps"]),(24,16))
+        validate_spec(self.old,s,persistent=True)
+        with self.assertRaises(ValueError):validate_spec(self.old,s)
+        for key,val in (("steps",20),("steps",64),("chunk_steps",12),("min_training_tok_s",0),("batch",32)):
+            bad=copy.deepcopy(s);bad[key]=val
+            with self.subTest(key=key),self.assertRaises(ValueError):validate_spec(self.old,bad,persistent=True)
+        bad=copy.deepcopy(s);bad["queue_transition"]["schema"]="x369.step8-stability-transition.v1"
+        with self.assertRaises(ValueError):validate_spec(self.old,bad,persistent=True)
+
     def test_both_incident_boots_refused(self):
         self.assertTrue(failed_boot(FAILED_BOOT))
         self.assertTrue(failed_boot("2708a364-abcd"))
