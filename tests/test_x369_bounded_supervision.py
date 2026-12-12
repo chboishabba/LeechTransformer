@@ -384,6 +384,20 @@ class PerformanceReturn(unittest.TestCase):
             publish(dict(rr20,end=64));self.assertFalse(lease.verify_performance_return(old))
             publish(rr20);(out/"step_000020.pt").write_bytes(b"not allowed")
             self.assertFalse(lease.verify_performance_return(old))
+            (out/"step_000020.pt").unlink()
+            spec=write("uninterrupted.json",dict(source_head="source",teacher=dict(path=str(cp)),min_training_tok_s=900,
+                steps=24,chunk_steps=16,queue_transition=dict(schema="x369.step8-stability16-transition.v1")))
+            plan=write("plan.json",dict(schema="x369.step8-stability16-plan.v1",steps=[8,24],source_head="source",
+                specs=dict(uninterrupted=spec)))
+            n=write("uninterrupted.native.json",dict(pid=12,pgid=11,session="session",closed=True,fences_retired=True,
+                hip_initialized=False,settled=dict(step=24),physical_retirement_certified=False))
+            old["spec_sha256"]=spec;ret.update(plan_sha256=plan,native_sha256=n)
+            rows24=[dict(rows[0],step=t) for t in range(9,25)]
+            rr24=dict(rr,plan_sha256=plan,native_sha256=n,trace=rows24,end=24,target_tokens=64512,seconds=96.)
+            publish(rr24);self.assertTrue(lease.verify_performance_return(old))
+            publish(dict(rr24,end=20));self.assertFalse(lease.verify_performance_return(old))
+            publish(rr24);(out/"step_000024.pt").write_bytes(b"not allowed")
+            self.assertFalse(lease.verify_performance_return(old))
     def test_group_receipt_and_fault_controls(self):
         from scripts.x369_device_lease import Lease
         for label,rc,group,fault,proof_ok in (
