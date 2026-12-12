@@ -7,6 +7,46 @@ from pathlib import Path
 import torch
 from scripts.x369_plato_local import digest
 
+def objective_plan(s):
+    """Externally registered objective changes, never selected by heldout scores."""
+    if "objective_phases" not in s:return []
+    phases=s["objective_phases"]
+    if type(phases) is not list or len(phases)<2:
+        raise ValueError("at least two objective phases")
+    end=0;out=[];previous=None
+    for i,p in enumerate(phases):
+        if (type(p) is not dict or set(p)!={"end","arm","process_weight"} or
+                type(p["end"]) is not int or not end<p["end"]<=len(s["train_schedule"]) or
+                p["arm"] not in ("baseline","answer_only","full_ooda","shuffled_feedback") or
+                type(p["process_weight"]) not in (int,float) or
+                not math.isfinite(p["process_weight"]) or p["process_weight"]<0 or
+                (p["arm"] in ("baseline","answer_only") and p["process_weight"]!=0)):
+            raise ValueError("objective phase declaration")
+        objective=(p["arm"],p["process_weight"])
+        if objective==previous or (i==0 and p["arm"]!=s["arm"]):
+            raise ValueError("distinct consecutive objectives and initial arm")
+        out.append(dict(phase=i,start=end+1,**p))
+        end=p["end"];previous=objective
+    if end!=len(s["train_schedule"]):raise ValueError("objective phases must cover schedule")
+    return out
+
+
+def phase_at(plan,revision):
+    for phase in plan:
+        if phase["start"]<=revision<=phase["end"]:return phase
+    raise ValueError("revision outside objective plan")
+
+
+def evaluation_path(directory,revision,index,plan):
+    return directory/(f"eval_r{revision:06d}_{index:06d}.json" if plan
+                      else f"eval_{index:06d}.json")
+
+
+def phase_reset(plan,revision,learning):
+    return bool(plan and learning=="adamw" and revision>1 and
+                revision==phase_at(plan,revision)["start"])
+
+
 def forward_cost(episode,collective):
     trial=episode['trial'];word=len(episode['trajectory'])
     if not word or episode['trace_retained_after_revision'] is not False:
@@ -46,6 +86,7 @@ def forward_cost(episode,collective):
 def audit(manifest,manifest_sha,directory):
     if digest(manifest)!=manifest_sha:raise ValueError("manifest identity")
     s=json.loads(manifest.read_bytes());schedule=s["train_schedule"]
+    plan=objective_plan(s)
     files=sorted(directory.glob("episode_*.pt"))
     parent=None;rows=[];accepted=0
     collective=s.get("collective_proposals",False)
@@ -63,6 +104,10 @@ def audit(manifest,manifest_sha,directory):
                 or not accepted<=cp["accepted_updates"]<=accepted+1):
             raise ValueError("checkpoint ledger mismatch")
         episode=cp["episode"];resource=cp["resource"]
+        phase=phase_at(plan,i) if plan else None
+        if plan and (cp.get("objective_phase")!=phase or episode["arm"]!=phase["arm"] or
+                cp.get("optimizer_reset") is not phase_reset(plan,i,s["learning"])):
+            raise ValueError("objective phase checkpoint identity")
         if (not math.isfinite(resource["episode_seconds"]) or resource["episode_seconds"]<0 or
                 any(type(resource[k]) is not int or resource[k]<0 for k in ("peak_allocated","peak_reserved"))):
             raise ValueError("episode resource accounting")
@@ -76,21 +121,35 @@ def audit(manifest,manifest_sha,directory):
             raise ValueError("optimizer ledger")
         rows.append(dict(revision=i,sha256=h,bytes=p.stat().st_size,
             source_cost=cost,resource=resource,success=episode["success"],steps=episode["steps"],
-            efficiency=episode["efficiency"]))
+            efficiency=episode["efficiency"],objective_phase=phase))
         parent=h;del cp
     partials=sorted(p.name for p in directory.glob("*.partial"))
     evaluations=[]
-    for index in s["evaluation_schedule"]:
-        path=directory/f"eval_{index:06d}.json"
-        if not path.exists():continue
-        q=json.loads(path.read_bytes());split=s["mazes"][index]["split"]
-        if (len(rows)!=len(schedule) or q["checkpoint_sha"]!=parent or q["manifest_sha"]!=manifest_sha or
-                q["index"]!=index or q["split"]!=split or split not in ("dev","heldout") or
-                q["learning"] is not False or q["donor_assisted"] is not False or
-                q["control"]!=s.get("initialization_control","source")):
-            raise ValueError("evaluation identity")
-        evaluations.append(dict(index=index,split=split,success=q["success"],steps=q["steps"],
-                                efficiency=q["efficiency"]))
+    milestones=[p["end"] for p in plan] if plan else [len(schedule)]
+    for revision in milestones:
+        for index in s["evaluation_schedule"]:
+            path=evaluation_path(directory,revision,index,plan)
+            if not path.exists():continue
+            q=json.loads(path.read_bytes());split=s["mazes"][index]["split"]
+            if (len(rows)!=len(schedule) or q["checkpoint_sha"]!=rows[revision-1]["sha256"] or
+                    q["manifest_sha"]!=manifest_sha or q["index"]!=index or q["split"]!=split or
+                    split not in ("dev","heldout") or q["learning"] is not False or
+                    q["donor_assisted"] is not False or
+                    q["control"]!=s.get("initialization_control","source") or
+                    (plan and (q.get("revision")!=revision or q.get("final_checkpoint_sha")!=parent))):
+                raise ValueError("evaluation identity")
+            result=dict(index=index,split=split,success=q["success"],steps=q["steps"],
+                        efficiency=q["efficiency"])
+            if plan:result["revision"]=revision
+            evaluations.append(result)
+    phase_results=[]
+    if plan:
+        for phase in plan:
+            stage=[q for q in evaluations if q["revision"]==phase["end"]]
+            phase_results.append(dict(phase=phase,complete=len(stage)==len(s["evaluation_schedule"]),
+                by_split={split:dict(count=len(group),successes=sum(q["success"] for q in group),
+                    mean_efficiency=sum(q["efficiency"] for q in group)/len(group) if group else None)
+                    for split in ("dev","heldout") for group in [[q for q in stage if q["split"]==split]]}))
     totals=None
     if s["learning"]=="forward":
         totals={k:sum(row["source_cost"][k] for row in rows) for k in
@@ -101,7 +160,8 @@ def audit(manifest,manifest_sha,directory):
         resource_totals=dict(episode_seconds=sum(row["resource"]["episode_seconds"] for row in rows),
             max_peak_allocated=max((row["resource"]["peak_allocated"] for row in rows),default=0),
             max_peak_reserved=max((row["resource"]["peak_reserved"] for row in rows),default=0)),
-        evaluations=evaluations,evaluation_complete=len(evaluations)==len(s["evaluation_schedule"]),
+        objective_phases=phase_results,evaluations=evaluations,
+        evaluation_complete=len(evaluations)==len(milestones)*len(s["evaluation_schedule"]),
         records=rows,latest_sha=parent,complete=len(rows)==len(schedule),
         partial_artifacts=partials,clean=not partials,accepted_updates=accepted)
 

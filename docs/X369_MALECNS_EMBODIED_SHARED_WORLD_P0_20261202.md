@@ -193,3 +193,36 @@ fabricated forward-probe counters. Local extracted accounting helper:
 chain and full campaign remain to be executed. Episode seconds exclude
 campaign setup/checkpoint/evaluation overhead; use external whole-run
 wall time for final end-to-end comparison.
+
+
+### Registered objective revision and retrospective retention assay
+
+The resident owner now supports a fresh manifest's optional
+`objective_phases` list of consecutive phase endpoints (one-based completed
+episode numbers), existing arm names and nonnegative process weights.
+The first arm agrees with the original arm; inactive process objectives
+require zero weight. For example baseline (0), full_ooda (.25), baseline (0)
+on three nonempty consecutive intervals. This is an externally declared
+objective switch and return, not autonomous objective discovery or a
+guaranteed behavioural reversal. Each phase consumes newly acquired
+experience and the existing fixed-word source objective. Forward eligibility
+is discarded after each update as before; AdamW moment state is cleared
+at the first episode of each changed phase, identically on resume.
+Keep checkpoint state and audit history. Old manifests remain unchanged.
+
+After the entire chain is trained, use existing resident evaluate with the
+registered phase-end checkpoint as --previous, its digest as --previous-sha,
+and the completed chain's final digest as --final-sha. All milestone
+evaluations use the same registered development/heldout set, never exposed
+to training or objective selection by this runner. The independent audit
+checks the full durable chain, exact phase identities, optimizer reset
+boundary and milestone/final digest bindings; reports separate per-phase
+dev/heldout outcomes. Compare fixed-objective controls and phase-switch
+arms at matched budgets, without comparing unlike training losses.
+A return to the earlier objective is not erasure of the intervening history.
+Unrelated-task retention must be represented by an independently registered
+evaluation set; maze performance does not establish language retention.
+
+This is source-written; integrated native execution and independently
+governed adaptive choice of the objective remain unpaid. No ordinary
+LILA training or GPU qualification gate is changed.

@@ -152,3 +152,57 @@ class ResidentCost(unittest.TestCase):
             for k,v in [('full_source_calls',0),('target_tokens',word+1),('backward_calls',1)]:
                 bad=dict(e,trial=dict(trial,**{k:v}))
                 with self.assertRaises(ValueError):forward_cost(bad,enabled)
+
+
+class ObjectivePhases(unittest.TestCase):
+    def test_objective_switch_and_reversal(self):
+        from scripts.x369_audit_resident_maze_chain import objective_plan,phase_at,phase_reset
+        s=dict(arm="baseline",train_schedule=[0]*6,objective_phases=[
+            dict(end=2,arm="baseline",process_weight=0),
+            dict(end=4,arm="full_ooda",process_weight=.25),
+            dict(end=6,arm="baseline",process_weight=0)])
+        p=objective_plan(s)
+        self.assertEqual([phase_at(p,i)["arm"] for i in range(1,7)],
+                         ["baseline"]*2+["full_ooda"]*2+["baseline"]*2)
+        self.assertEqual([i for i in range(1,7) if phase_reset(p,i,"adamw")],[3,5])
+        self.assertFalse(any(phase_reset(p,i,"forward") for i in range(1,7)))
+        for phases in (s["objective_phases"][:-1],
+            [dict(s["objective_phases"][0],end=True)]+s["objective_phases"][1:],
+            [dict(s["objective_phases"][0],process_weight=.25)]+s["objective_phases"][1:],
+            [s["objective_phases"][0],dict(s["objective_phases"][0],end=4),s["objective_phases"][2]]):
+            with self.assertRaises(ValueError):objective_plan(dict(s,objective_phases=phases))
+
+    def test_historical_evaluation_bound_to_completed_chain(self):
+        import json,tempfile,hashlib
+        from pathlib import Path
+        from scripts.x369_audit_resident_maze_chain import audit
+        def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp);m=d/"manifest.json"
+            s=dict(arm="baseline",learning="adamw",train_schedule=[0,0,0],
+                evaluation_schedule=[1,2],mazes=[dict(split="train"),dict(split="dev"),dict(split="heldout")],
+                objective_phases=[dict(end=i,arm=arm,process_weight=w) for i,arm,w in
+                    [(1,"baseline",0),(2,"full_ooda",.25),(3,"baseline",0)]])
+            m.write_text(json.dumps(s));ms=sha(m);parent=None;hashes=[]
+            for i,p in enumerate(s["objective_phases"],1):
+                cp=d/f"episode_{i:06d}.pt"
+                torch.save(dict(schema="x369.connectome-resident.v1",manifest_sha=ms,
+                    revision=i,index=0,parent_sha=parent,learning="adamw",control="source",
+                    source_calibration_scope="initialization_only",current_source_fidelity_certified=False,
+                    accepted_updates=i,optimizer={},objective_phase=dict(p,phase=i-1,start=i),
+                    optimizer_reset=i>1,episode=dict(arm=p["arm"],success=True,steps=1,efficiency=1.),
+                    resource=dict(episode_seconds=1.,peak_allocated=8,peak_reserved=16)),cp)
+                parent=sha(cp);hashes.append(parent)
+            for i,h in enumerate(hashes,1):
+                for index in (1,2):
+                    (d/f"eval_r{i:06d}_{index:06d}.json").write_text(json.dumps(dict(
+                        revision=i,checkpoint_sha=h,final_checkpoint_sha=parent,manifest_sha=ms,
+                        index=index,split=s["mazes"][index]["split"],learning=False,donor_assisted=False,
+                        control="source",success=True,steps=1,efficiency=1.)))
+            out=audit(m,ms,d)
+            self.assertTrue(out["complete"] and out["evaluation_complete"])
+            self.assertEqual(len(out["objective_phases"]),3)
+            self.assertEqual(len(out["evaluations"]),6)
+            q=d/"eval_r000001_000002.json";bad=json.loads(q.read_text())
+            bad["final_checkpoint_sha"]=hashes[0];q.write_text(json.dumps(bad))
+            with self.assertRaises(ValueError):audit(m,ms,d)

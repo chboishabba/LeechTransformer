@@ -11,6 +11,8 @@ from scripts.x369_run_connectome_maze import open_maze_model
 from scripts.x369_egocentric_maze import Maze,validate_splits
 from models.x369_embodied_lila import ARMS,train_episode,collect
 from models.x369_embodied_eligibility import forward_episode
+from scripts.x369_audit_resident_maze_chain import (
+    audit,objective_plan,phase_at,phase_reset,evaluation_path)
 
 SCHEMA="x369.connectome-resident.v1"
 
@@ -51,6 +53,7 @@ def main():
     p.add_argument("--manifest",type=Path,required=True);p.add_argument("--manifest-sha",required=True)
     p.add_argument("--directory",type=Path,required=True)
     p.add_argument("--previous",type=Path);p.add_argument("--previous-sha")
+    p.add_argument("--final-sha",help="completed chain identity for phased evaluation")
     p.add_argument("--max-episodes",type=int,default=4);p.add_argument("--soft-seconds",type=float,default=75)
     a=p.parse_args();start=time.monotonic()
     if (digest(a.manifest)!=a.manifest_sha or not 1<=a.max_episodes<=128
@@ -75,6 +78,14 @@ def main():
             or any(type(i)is not int or not 0<=i<len(ms) or ms[i].split!="train" for i in schedule)
             or any(type(i)is not int or not 0<=i<len(ms) or ms[i].split not in ("dev","heldout") for i in evaluation)
             or len(set(evaluation))!=len(evaluation)):raise ValueError("split-bound schedule")
+    plan=objective_plan(s)
+    phased_eval=bool(plan and a.action=="evaluate")
+    if phased_eval:
+        if a.previous is None or not a.final_sha:raise ValueError("phased evaluation requires milestone and final pins")
+        ledger=audit(a.manifest,a.manifest_sha,a.directory)
+        if not ledger["complete"] or not ledger["clean"] or ledger["latest_sha"]!=a.final_sha:
+            raise ValueError("evaluate only after complete clean frozen training")
+    elif a.final_sha is not None:raise ValueError("final pin only for phased evaluation")
     a.directory.mkdir(parents=True,exist_ok=True)
     if s.get("require_port_anchor") is not True:raise ValueError("resident production requires anchored unforced chart")
     net=open_maze_model(s,base);control=initialize_control(net,s)
@@ -101,7 +112,10 @@ def main():
         else:
             pred=a.directory/f"episode_{cp['revision']-1:06d}.pt"
             if not pred.is_file() or digest(pred)!=cp["parent_sha"]:raise ValueError("predecessor bytes")
-        if cp["revision"]<len(schedule) and (a.directory/f"episode_{cp['revision']+1:06d}.pt").exists():
+        if plan and (cp.get("objective_phase")!=phase_at(plan,cp["revision"]) or
+                cp.get("optimizer_reset") is not phase_reset(plan,cp["revision"],s["learning"])):
+            raise ValueError("resume objective phase identity")
+        if not phased_eval and cp["revision"]<len(schedule) and (a.directory/f"episode_{cp['revision']+1:06d}.pt").exists():
             raise ValueError("resume from latest committed boundary")
         restore(net,cp["delta"])
         if opt is not None:opt.load_state_dict(cp["optimizer"])
@@ -109,10 +123,13 @@ def main():
         revision=cp["revision"];accepted=cp["accepted_updates"];parent=a.previous_sha
         del cp
     if a.action=="evaluate":
-        if revision!=len(schedule):raise ValueError("evaluate only frozen complete schedule")
+        if phased_eval:
+            if revision not in {p["end"] for p in plan} or ledger["records"][revision-1]["sha256"]!=parent:
+                raise ValueError("registered frozen objective milestone required")
+        elif revision!=len(schedule):raise ValueError("evaluate only frozen complete schedule")
         for i in evaluation:
             if time.monotonic()-start>=a.soft_seconds:break
-            dest=a.directory/f"eval_{i:06d}.json"
+            dest=evaluation_path(a.directory,revision,i,plan)
             if dest.exists():
                 old=json.loads(dest.read_bytes())
                 if old["checkpoint_sha"]!=parent or old["manifest_sha"]!=a.manifest_sha or old["index"]!=i:
@@ -125,6 +142,7 @@ def main():
                 return
             r.update(index=i,split=ms[i].split,checkpoint_sha=parent,manifest_sha=a.manifest_sha,
                      control=control,learning=False,donor_assisted=False)
+            if phased_eval:r.update(revision=revision,final_checkpoint_sha=a.final_sha)
             tmp=dest.with_name(dest.name+".partial")
             with tmp.open("x") as f:
                 json.dump(r,f,allow_nan=False,indent=2);f.flush();os.fsync(f.fileno())
@@ -139,7 +157,12 @@ def main():
             raise ValueError("existing episode; resume with independently pinned checkpoint")
         torch.cuda.synchronize(dev);torch.cuda.reset_peak_memory_stats(dev)
         t=time.monotonic()
-        kw=dict(max_steps=s["max_steps"],arm=s["arm"],seed=seed,carry=s["carry"],deadline=deadline)
+        phase=phase_at(plan,revision+1) if plan else None
+        reset=phase_reset(plan,revision+1,s["learning"])
+        if reset:opt.state.clear()
+        kw=dict(max_steps=s["max_steps"],arm=phase["arm"] if phase else s["arm"],
+                seed=seed,carry=s["carry"],deadline=deadline)
+        if phase:kw["process_weight"]=phase["process_weight"]
         try:
             if opt is None:
                 r=forward_episode(net,ms[i],**kw,visit=revision,sigma=s["sigma"],
@@ -161,7 +184,8 @@ def main():
         revision+=1
         # Initialization calibration never represents learned-revision
         # fidelity. It remains evidence about the pinned starting carrier.
-        atomic_save(dest,dict(schema=SCHEMA,manifest_sha=a.manifest_sha,
+        phase_fields=dict(objective_phase=phase,optimizer_reset=reset) if plan else {}
+        atomic_save(dest,dict(**phase_fields,schema=SCHEMA,manifest_sha=a.manifest_sha,
             parent_sha=parent,revision=revision,index=i,accepted_updates=accepted,
             control=control,learning=s["learning"],delta=delta(net),
             optimizer=None if opt is None else opt.state_dict(),episode=r,resource=resource,
