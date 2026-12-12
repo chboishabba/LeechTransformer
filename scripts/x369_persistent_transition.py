@@ -198,6 +198,51 @@ def observed_stability_prior(lease, prior, *, updates=12):
             child_wait_limit_seconds=420,projection_only=True,prior_result_sha256=sha(prior/"result.json"))
     return out
 
+FAILED5M_PLAN="0d2770e541458e0bacc1df66eda1234c3fd7490fe2e3c1d4af2794c9d2397e69"
+FAILED5M_HEAD="055565a555f4017b0bb6499cecb813707f3a7d1e"
+FAILED5M_BOOT="84a41ff2-4eab-4a01-8df0-8360affdc1fc"
+FAILED5M_LEASE="133eaceaecfbf6dcd7e31f1d505d0a90d8d513bebe777ce6f42da9a38243e5bd"
+
+def diagnostic_cold_boot(lease,prior):
+    """Read existing independent cold admission and the exact archived incident.
+    Never changes a lease, clears a latch, or certifies physical retirement.
+    """
+    prior=Path(prior).resolve(strict=True)
+    require(sha(prior/"plan.json")==FAILED5M_PLAN,"exact failed five-minute plan")
+    p=read(prior/"plan.json");start=read(prior/"run-start.json")
+    require(p["source_head"]==FAILED5M_HEAD and p["schema"]==STABILITY5M_SCHEMA
+            and p["steps"]==[8,96] and start["plan_sha256"]==FAILED5M_PLAN
+            and start["boot_id"]==FAILED5M_BOOT
+            and not (prior/"result.json").exists()
+            and not (prior/"uninterrupted"/"step_000096.pt").exists(),"exact failed run without terminal promotion")
+    state=lease.check_current_cold_boot()
+    require(lease.boot_id!=FAILED5M_BOOT and lease.device=="0000:01:00.0"
+            and state["stage"]=="cold_boot_operational_candidate" and state["pid"] is None
+            and state["real_recovery_admitted"] is False,"independent new cold-power operational admission")
+    receipt=lease._verify_boot_receipt(state)
+    require(receipt["operator_cold_power_cycle_confirmed"] is True
+            and receipt["physical_retirement_certified"] is False
+            and FAILED5M_LEASE in receipt["fault_sha256"],"cold checker bound the exact blocked state")
+    archive=Path(state["cold_boot_receipt"]["path"]).parent
+    raw=[]
+    for i,digest in enumerate(receipt["fault_sha256"]):
+        path=archive/f"fault-{i}.json"
+        require(sha(path)==digest,"exact archived fault bytes")
+        raw.append((digest,read(path)))
+    old=next(v for h,v in raw if h==FAILED5M_LEASE)
+    require(old["status"]=="blocked" and old["boot_id"]==FAILED5M_BOOT and old["pid"]==519248
+            and old["source_head"]==FAILED5M_HEAD and old["output"]==str(prior/"uninterrupted")
+            and old["error_type"]=="ValueError" and old["exit_returncode"]==1
+            and old["kernel_observation"]["complete"] is True and not old["kernel_observation"]["fault_lines"]
+            and old["kernel_observation"]["process_group_observation"]["group_absent"] is True,
+            "actual prior numerical refusal, not recovery authority")
+    latches=[h for h,v in raw if v.get("schema")=="x369.supervisor-fault.v1"
+        and v.get("boot_id")==FAILED5M_BOOT and v.get("pid")==519248 and v.get("pgid")==519248]
+    require(bool(latches),"original independent supervisor latch archived by existing checker")
+    return dict(boot_id=lease.boot_id,lease_state_sha256=sha(lease.state),state=state,
+        failed_plan_sha256=FAILED5M_PLAN,failed_lease_sha256=FAILED5M_LEASE,
+        archived_latch_sha256=latches,physical_retirement_certified=False)
+
 def execution_boot(plan):
     return plan["predecessor"].get("operational",{}).get("boot_id",BOOT)
 
@@ -208,7 +253,11 @@ def validate_live_predecessor(lease,root,plan,phase):
     state=lease.read()
     phases=phase_order(plan);i=phases.index(phase)
     operational=plan["predecessor"].get("operational") if i==0 else None
-    if i==0 and plan.get("schema") in STABILITY_SCHEMAS:
+    if i==0 and "diagnostic_prior" in plan["predecessor"]:
+        require(plan.get("schema")==STABILITY5M_SCHEMA and "stability_prior" not in plan["predecessor"]
+                and operational==diagnostic_cold_boot(lease,plan["predecessor"]["diagnostic_prior"]),
+                "unchanged independently admitted diagnostic cold boot")
+    elif i==0 and plan.get("schema") in STABILITY_SCHEMAS:
         require(operational==observed_stability_prior(lease,plan["predecessor"]["stability_prior"],
                     updates=88 if plan["schema"]==STABILITY5M_SCHEMA else (16 if plan["schema"]==STABILITY16_SCHEMA else 12)),
                 "unchanged exact prior clean group")

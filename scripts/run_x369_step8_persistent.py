@@ -12,7 +12,7 @@ import sys
 import time
 from types import SimpleNamespace
 from scripts.x369_queue_transition import require,sha,read,git,GFX,OBSERVER,RADV
-from scripts.x369_persistent_transition import PHASES,phase_scope,phase_order,phase_end,STABILITY_SCHEMAS,STABILITY16_SCHEMA,STABILITY5M_SCHEMA,score_predecessor,validate_live_predecessor,admitted_new_boot,observed_stability_prior
+from scripts.x369_persistent_transition import PHASES,phase_scope,phase_order,phase_end,STABILITY_SCHEMAS,STABILITY16_SCHEMA,STABILITY5M_SCHEMA,score_predecessor,validate_live_predecessor,admitted_new_boot,observed_stability_prior,diagnostic_cold_boot
 from scripts.run_x369_step8_queue_transition import prepare,final_payload,rate,publish
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -39,9 +39,17 @@ def prepare_persistent(a):
     from scripts.x369_shader_admission import validate
     from scripts.x369_source_acceptance import source_identity
     predecessor=score_predecessor(a.prior_fenced,a.score_cross,a.evidence_root)
-    stability=getattr(a,"stability_updates",12) if getattr(a,"stability_prior",None) is not None else False
-    require(stability or getattr(a,"stability_updates",12)==12,"16-update profile requires exact prior")
-    if stability:
+    diagnostic=getattr(a,"diagnostic_prior",None)
+    stability=getattr(a,"stability_updates",12) if getattr(a,"stability_prior",None) is not None or diagnostic is not None else False
+    require(stability or getattr(a,"stability_updates",12)==12,"extended profile requires exact prior")
+    if diagnostic is not None:
+        require(a.admitted_new_boot and stability==88 and a.stability_prior is None,
+                "explicit fixed five-minute diagnostic from independently admitted cold boot")
+        from scripts.x369_device_lease import local_lease
+        l=local_lease()
+        with l.lock():predecessor["operational"]=diagnostic_cold_boot(l,diagnostic)
+        predecessor["diagnostic_prior"]=str(diagnostic.resolve(strict=True))
+    elif stability:
         require(not a.admitted_new_boot,"distinct exact prior complete lease, not a new boot claim")
         from scripts.x369_device_lease import local_lease
         l=local_lease()
@@ -153,7 +161,7 @@ def run(a):
     src=source_identity(ROOT,plan["source_head"])
     check_readiness(root,plan)
     pred=plan["predecessor"]
-    require(score_predecessor(pred["fenced"],pred["cross"],pred["evidence"])=={k:v for k,v in pred.items() if k not in ("operational","stability_prior")},"reopened exact local score certificate")
+    require(score_predecessor(pred["fenced"],pred["cross"],pred["evidence"])=={k:v for k,v in pred.items() if k not in ("operational","stability_prior","diagnostic_prior")},"reopened exact local score certificate")
     # Check the complete registered environment before any supervised child.
     s=read(root/"uninterrupted.json");link=s["continuation"]
     parent=Path(link["run"])/"registration.json"
@@ -353,6 +361,7 @@ def main():
     a.add_argument("--admitted-new-boot",action="store_true",help="bind existing independent fresh-boot admission; never admit or clear a lease")
     a.add_argument("--stability-prior",type=Path,help="fixed 12-update stability profile from exact clean observed prior; no lease override")
     a.add_argument("--stability-updates",type=int,choices=(12,16,88),default=12)
+    a.add_argument("--diagnostic-prior",type=Path,help="exact failed five-minute run; requires independent cold boot and archived latch")
     b=sub.add_parser("run")
     for key in ("output","gfx803-root","local-output"):b.add_argument("--"+key,type=Path,required=True)
     b.add_argument("--accept-residual-gpu-risk",action="store_true",required=True)
