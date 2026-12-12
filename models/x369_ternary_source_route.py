@@ -23,16 +23,17 @@ def pack(xs):
                  for j in range(0, len(xs), 32))
 
 
-def planes(rows):
+def planes(rows, extra=()):
     # Exact finite source dyadics, including subnormal operands.
     rows = tuple(tuple(F(v) for v in row) for row in rows)
     if not rows or not rows[0] or any(len(r) != len(rows[0]) for r in rows):
         raise ValueError("rectangular nonempty coefficient bank")
-    if any(v.denominator & (v.denominator-1) for r in rows for v in r):
+    values = tuple(v for r in rows for v in r) + tuple(F(v) for v in extra)
+    if any(v.denominator & (v.denominator-1) for v in values):
         raise ValueError("source coefficients must be dyadic")
-    scale = max(v.denominator for r in rows for v in r)
+    scale = max(v.denominator for v in values)
     ints = [[int(v*scale) for v in r] for r in rows]
-    bits = max(1, max(abs(v).bit_length() for r in ints for v in r))
+    bits = max(1, max(abs(int(v*scale)).bit_length() for v in values))
     return scale, tuple(tuple(pack([((v > 0)-(v < 0)) if (abs(v)>>b)&1 else 0
                                   for v in r]) for b in range(bits)) for r in ints)
 
@@ -74,6 +75,31 @@ class Route:
         # std430 uvec2 order: channel, bit, word. Same donor support/positive ABI.
         return tuple(pair for channel in self.rows for bit in channel for pair in bit)
 
+    def device_packet(self, histories):
+        """Literal shared ABI for the two integer shader stages.
+
+        One input revision, all expert histories. No host float reduction.
+        Source offset digits use the same denominator/bit count as weights.
+        The checked native receiver must validate the packet before dispatch.
+        """
+        histories=tuple(trits(h) for h in histories)
+        d=len(self.x); e=len(self.bias); bits=len(self.rows[0])
+        if (len(histories)!=e or any(len(h)!=d for h in histories)
+            or not 1<=self.k<=e<=16 or d>1<<20 or not 1<=bits<=512):
+            raise ValueError("unsupported packed route dispatch")
+        def digit(v,b):
+            v=F(v)*self.scale
+            if v.denominator!=1 or abs(v.numerator).bit_length()>bits:
+                raise ValueError("source offset outside declared bank")
+            n=v.numerator
+            return ((n>0)-(n<0)) if (abs(n)>>b)&1 else 0
+        return dict(width=d, words=(d+31)//32, bits=bits, experts=e,
+                    top_k=self.k, x=pack(self.x),
+                    history=tuple(p for h in histories for p in pack(h)),
+                    coefficient=self.coefficient_words(),
+                    offsets=tuple((digit(bias,b),digit(self.orient_x,b))
+                                  for bias in self.bias for b in range(bits)))
+
     def decisions(self, histories):
         histories=tuple(trits(h) for h in histories)
         if len(histories)!=len(self.bias) or any(len(h)!=len(self.x) for h in histories):
@@ -109,5 +135,53 @@ def compile_source(model,x):
     bias=_bank(model.expert_bias)
     if len(alpha)!=d or len(w)!=d or len(orient)!=2*d or len(bias)!=model.num_experts:
         raise ValueError("source coefficient shape mismatch")
-    scale,rows=planes((alpha,pull(x,w),orient[d:]))
-    return Route(x,scale,rows,bias,sum((v*t for v,t in zip(orient[:d],x)),F(0)),model.top_k)
+    orient_x=sum((v*t for v,t in zip(orient[:d],x)),F(0))
+    scale,rows=planes((alpha,pull(x,w),orient[d:]),bias+(orient_x,))
+    return Route(x,scale,rows,bias,orient_x,model.top_k)
+
+def carry_sign(terms):
+    """N = remainder + 2**bits * carry.  No wide integer required."""
+    carry=0; nonzero=False
+    for term in terms:
+        carry,r=divmod(carry+term,2)
+        nonzero=nonzero or bool(r)
+    return -1 if carry<0 else int(carry>0 or nonzero)
+
+
+def packet_partials(packet):
+    """Reference to x369_ternary_route_bits.comp, without shifts/carry."""
+    n=packet["words"]; bits=packet["bits"]; e=packet["experts"]
+    c=packet["coefficient"]; h=packet["history"]
+    out=[]
+    for j in range(e):
+        H=h[j*n:(j+1)*n]
+        for b in range(bits):
+            row=lambda k:c[(k*bits+b)*n:(k*bits+b+1)*n]
+            out.append((reduce(H,(row(0),),True)+reduce(H,(row(1),)),
+                        reduce(H,(row(2),))))
+    return tuple(out)
+
+
+def packet_decisions(packet,partials):
+    """Reference to x369_ternary_route_select.comp; compare exact signs."""
+    from functools import cmp_to_key
+    e=packet["experts"]; k=packet["top_k"]; bits=packet["bits"]
+    n=packet["words"]; off=packet["offsets"]
+    if len(partials)!=e*bits:
+        raise ValueError("partial buffer length")
+    def value(j,b,c):
+        i=j*bits+b
+        return partials[i][c]+off[i][c]
+    def compare(a,b):
+        return carry_sign(value(a,i,0)-value(b,i,0) for i in range(bits))
+    ids=sorted(range(e),key=cmp_to_key(lambda a,b:-compare(a,b)))
+    if any(compare(ids[i],ids[i+1])==0 for i in range(min(k,e-1))):
+        raise ValueError("unresolved source top-k tie")
+    def fallback(j):
+        for s,p in packet["x"]+packet["history"][j*n:(j+1)*n]:
+            if s:
+                low=s&-s
+                return 1 if p&low else -1
+        return 0
+    return tuple(ids[:k]),tuple(carry_sign(value(j,i,1) for i in range(bits)) or fallback(j)
+                                for j in ids[:k])

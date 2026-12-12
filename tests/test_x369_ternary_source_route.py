@@ -44,3 +44,49 @@ def test_actual_source_adapter():
         for e,s in zip(ids,signs):
             _,_,sign=model.local_transport(e,X,H[:,e])
             assert sign.item()==s
+
+def test_carry_exact():
+    from models.x369_ternary_source_route import carry_sign
+    for n in range(1,7):
+        for xs in product(range(-3,4),repeat=n):
+            v=sum(x<<i for i,x in enumerate(xs))
+            assert carry_sign(xs)==(v>0)-(v<0)
+    rng=Random(369)
+    for n in (1,32,128,277,512):
+        for _ in range(1000):
+            xs=[rng.randint(-1538,1538) for _ in range(n)]
+            v=sum(x<<i for i,x in enumerate(xs))
+            assert carry_sign(xs)==(v>0)-(v<0)
+
+def test_two_stage_device_packet():
+    from models.x369_ternary_source_route import Route, packet_partials, packet_decisions
+    rng=Random(369)
+    for n in (3,33,96,384):
+        for _ in range(40):
+            x=tuple(rng.randrange(-1,2) for _ in range(n))
+            h=tuple(tuple(rng.randrange(-1,2) for _ in range(n)) for _ in range(4))
+            rows=tuple(tuple(F(rng.randint(-100,100),2**rng.randrange(25)) for _ in range(n)) for _ in range(3))
+            bias=tuple(F(j*100000)+F(j,2**30) for j in range(4))
+            ox=F(1,2**35)
+            scale,packed=planes((rows[0],pull(x,rows[1]),rows[2]),bias+(ox,))
+            r=Route(x,scale,packed,bias,ox,2)
+            packet=r.device_packet(h)
+            assert packet_decisions(packet,packet_partials(packet))==r.decisions(h)[:2]
+    # Equal scores and zero orientation must fail/return correctly.
+    x=(0,0,0); h=((0,0,0),(1,0,0),(-1,0,0))
+    zero=(F(0),)*3
+    scale,packed=planes((zero,zero,zero))
+    r=Route(x,scale,packed,(F(3),F(2),F(1)),F(0),3)
+    # Offsets are wider than this intentionally malformed packet.
+    import pytest
+    with pytest.raises(ValueError):
+        r.device_packet(h)
+    bias=(F(3),F(2),F(1))
+    scale,packed=planes((zero,zero,zero),bias)
+    r=Route(x,scale,packed,bias,F(0),3)
+    p=r.device_packet(h)
+    assert packet_decisions(p,packet_partials(p))==((0,1,2),(0,1,-1))
+    r=Route(x,scale,packed,(F(1),F(1),F(0)),F(0),2)
+    p=r.device_packet(h)
+    with pytest.raises(ValueError):
+        packet_decisions(p,packet_partials(p))

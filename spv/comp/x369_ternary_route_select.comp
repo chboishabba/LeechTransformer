@@ -1,0 +1,64 @@
+#version 450
+// Second stage: exact order/sign of weighted bitplane sums. No float,
+// wide integer, or CPU coefficient readback. Device output is a decision
+// candidate; original source FP guard/mixture and dispatch authority remain.
+// Host validates all dimensions/indices, offsets and zero-padded masks.
+layout(local_size_x=1) in;
+layout(std430,binding=0) readonly buffer Partial { ivec2 partial[]; };
+layout(std430,binding=1) readonly buffer Offset { ivec2 offset_bits[]; };
+layout(std430,binding=2) readonly buffer Input { uvec2 x[]; };
+layout(std430,binding=3) readonly buffer Hist { uvec2 h[]; };
+layout(std430,binding=4) writeonly buffer Decision { int decision[]; };
+layout(push_constant) uniform Params { uint words; uint bits; uint experts; uint k; } p;
+// Bound: |term|<=4D+2, |carry|<=4D+2, |carry+term|<=8D+4.
+// Low-to-high Euclidean carry, with residue in {0,1}, including negative.
+void carryStep(inout int carry,inout bool nonzero,int term){
+ int v=carry+term; int r=v&1;
+ nonzero=nonzero||(r!=0); carry=(v-r)/2;
+}
+int carryResult(int carry,bool nonzero){
+ return carry<0?-1:((carry>0||nonzero)?1:0);
+}
+ivec2 at(uint e,uint b){uint i=e*p.bits+b;return partial[i]+offset_bits[i];}
+int cmp(uint e,uint f){
+ int carry=0;bool nz=false;
+ for(uint b=0u;b<p.bits;b++)carryStep(carry,nz,at(e,b).x-at(f,b).x);
+ return carryResult(carry,nz);
+}
+int firstSign(uvec2 v){
+ if(v.x==0u)return 0;
+ uint low=v.x&(~v.x+1u);
+ return (v.y&low)!=0u?1:-1;
+}
+int orientation(uint e){
+ int carry=0;bool nz=false;
+ for(uint b=0u;b<p.bits;b++)carryStep(carry,nz,at(e,b).y);
+ int s=carryResult(carry,nz);
+ if(s!=0)return s;
+ for(uint w=0u;w<p.words;w++){s=firstSign(x[w]);if(s!=0)return s;}
+ for(uint w=0u;w<p.words;w++){s=firstSign(h[e*p.words+w]);if(s!=0)return s;}
+ return 0;
+}
+void main(){
+ // Single group; guard here does not replace host length checks.
+ if(gl_WorkGroupID.x!=0u||gl_WorkGroupID.y!=0u||gl_WorkGroupID.z!=0u)return;
+ if(p.experts==0u||p.experts>16u||p.k==0u||p.k>p.experts||
+    p.bits==0u||p.bits>512u||p.words==0u||p.words>32768u)return;
+ uint ids[16];
+ for(uint e=0u;e<p.experts;e++){
+  uint j=e;
+  while(j>0u&&cmp(e,ids[j-1u])>0){ids[j]=ids[j-1u];j--;}
+  ids[j]=e;
+ }
+ for(uint i=0u;i<min(p.k,p.experts-1u);i++){
+  if(cmp(ids[i],ids[i+1u])==0){
+   decision[0]=1;
+   for(uint j=0u;j<p.k;j++){decision[1u+j]=-1;decision[1u+p.k+j]=0;}
+   return;
+  }
+ }
+ decision[0]=0;
+ for(uint j=0u;j<p.k;j++){
+  decision[1u+j]=int(ids[j]);decision[1u+p.k+j]=orientation(ids[j]);
+ }
+}
