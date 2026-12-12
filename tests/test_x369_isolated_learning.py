@@ -143,3 +143,37 @@ class IsolatedLearning(unittest.TestCase):
         self.assertTrue(o.poisoned);self.assertEqual(b.calls,1)
         with self.assertRaises(ValueError):call("run",tokens=tokens(),route=None,full=False,force=False)
         self.assertEqual(b.calls,1)
+
+    def test_baseline_witness_cpu_mirror_and_literal_banks(self):
+        from scripts.x369_isolated_learning import baseline_witness
+        from scripts.x369_resume_parity import exact_tree
+        import tempfile
+        from pathlib import Path
+        b=Backend();seen=[];o=NativeOwner(b,"a"*64,9,evidence_sink=seen.append)
+        def call(op,**args):
+            return o.exchange(dict(session="a"*64,seq=o.seq+1,hip_reserved=1,op=op,args=args))["value"]
+        call("hello",seal=b.initial_banks.receipt,topology=named(b.model,"cpu")[2])
+        call("begin",step=9,source=(3.,2.,2),routes=routes())
+        with self.assertRaisesRegex(ValueError,"exact registered baseline and committed banks"):
+            call("run",tokens=tokens(),route=None,full=False,force=False)
+        self.assertEqual(len(seen),1);w=seen[0]
+        self.assertFalse(w["training_checkpoint"]);self.assertFalse(w["release_admitted"])
+        self.assertEqual(w["model_sha256"],model_digest(b.model))
+        self.assertEqual(w["literal_cpu_bank_hashes"],b.hashes())
+        self.assertEqual(w["reported_bank_hashes"],w["committed_bank_hashes"])
+        self.assertTrue(torch.equal(w["tokens"][0],torch.from_numpy(tokens()[0])))
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/"witness.pt";torch.save(w,path)
+            self.assertTrue(exact_tree(w,torch.load(path,map_location="cpu",weights_only=True)))
+        self.assertEqual(b.calls,1);self.assertTrue(o.poisoned)
+
+    def test_failed_witness_sink_cannot_reopen_transaction(self):
+        def bad(_):raise OSError("fixture disk failure")
+        b=Backend();o=NativeOwner(b,"a"*64,9,evidence_sink=bad)
+        def call(op,**args):
+            return o.exchange(dict(session="a"*64,seq=o.seq+1,hip_reserved=1,op=op,args=args))["value"]
+        call("hello",seal=b.initial_banks.receipt,topology=named(b.model,"cpu")[2])
+        call("begin",step=9,source=(3.,2.,2),routes=routes())
+        with self.assertRaisesRegex(ValueError,"exact registered baseline and committed banks"):
+            call("run",tokens=tokens(),route=None,full=False,force=False)
+        self.assertTrue(o.poisoned);self.assertEqual(b.calls,1)
