@@ -267,6 +267,11 @@ class HistoryOrbitMoE(nn.Module):
         weights = torch.softmax(values,dim=-1)
         return ids,weights
 
+    def compile_ternary_route(self, x):
+        """Explicit exact router oracle for already-ternary source states."""
+        from models.x369_ternary_source_route import compile_source
+        return compile_source(self, x)
+
     def cap_history(self, h: torch.Tensor) -> torch.Tensor:
         """C2-odd radial projection onto a bounded retained-history ball."""
         if self.history_cap is None:

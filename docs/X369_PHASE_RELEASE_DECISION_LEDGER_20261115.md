@@ -1054,3 +1054,8 @@ not training speed. Source-written exact-match mask benchmark does not
 yet execute or verify generated proofs. Actual binary checkpoint and
 local corpus bytes unavailable to author; complete source, proof-policy,
 native learning and independent evaluation gates before promotion.
+
+
+## 13 December — native ternary path/source attachment
+
+See [P0 source attachment and exact remaining lemmas](X369_TERNARY_SOURCE_ATTACHMENT_P0_20261213.md). Existing float stability admission is unchanged; the new oracle is opt-in and not a fitted checkpoint replacement.
