@@ -151,6 +151,14 @@ class PersistentTransition(unittest.TestCase):
                 publish(base);write(root/"result.json",dict(read(root/"result.json"),memory_samples_complete=False))
                 with self.assertRaises(ValueError):observed_stability_prior(lease,root,updates=16)
 
+    def test_fixed_five_minute_scope(self):
+        from scripts.x369_persistent_transition import phase_order,phase_end,STABILITY5M_SCHEMA
+        plan=dict(schema=STABILITY5M_SCHEMA,steps=[8,96],specs={"uninterrupted":"digest"})
+        self.assertEqual(phase_order(plan),PHASES[:3]);self.assertEqual(phase_end(plan,"uninterrupted"),96)
+        with self.assertRaises(ValueError):phase_end(plan,"split12")
+        with self.assertRaises(ValueError):phase_order(dict(plan,steps=[8,24]))
+        with self.assertRaises(ValueError):phase_order(dict(plan,steps=[8,64]))
+
     def test_session_binding(self):
         with tempfile.TemporaryDirectory() as td:
             p=Path(td);(p/"plan.json").write_text("{}");base=session_id(p,"spv_model","attempt","model")
