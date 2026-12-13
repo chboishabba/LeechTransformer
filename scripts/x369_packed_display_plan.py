@@ -1,0 +1,112 @@
+"""Host-only registration of the first packed display-active qualification.
+
+Reuse the pinned graphics_compute_required policy from the original
+x369_queue_transition owner. This candidate is NOT admission. The old
+headless execution path is deliberately untouched. No Vulkan calls,
+lease mutations, driver loads or display service changes.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+
+QUEUE_POLICY={"policy":"graphics_compute_required","fence_timeout_ns":1_000_000_000}
+OBSERVER_HEAD="0d320de39ff19073bfd14c0de2fe3bf878b74c3d"
+WINDOWS=256
+ENV_KEYS=("VK_DRIVER_FILES","VK_ICD_FILENAMES","VK_ADD_DRIVER_FILES",
+          "VK_LOADER_DRIVERS_SELECT","VK_LOADER_DRIVERS_DISABLE","RADV_QUEUE_DISABLE",
+          "LD_LIBRARY_PATH","LD_PRELOAD")
+
+def require(ok,message):
+    if not ok:raise ValueError(message)
+
+def sha(path):
+    with Path(path).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+
+def git(root,*args):
+    return subprocess.check_output(["git","-C",str(root),*args],timeout=10,text=True).strip()
+
+def exact_tree(root,head):
+    require(git(root,"rev-parse","HEAD")==head,"exact source head required")
+    require(not git(root,"status","--porcelain","--untracked-files=no"),"tracked source modified")
+    return head
+
+def runtime_identity(icd,driver,driver_sha,env):
+    """Bind explicit on-disk runtime, not a claim about loaded libraries."""
+    icd=Path(icd).resolve(strict=True);driver=Path(driver).resolve(strict=True)
+    require(not env.get("RADV_QUEUE_DISABLE"),"queue override is not the donor policy")
+    require(not any(env.get(k) for k in ("VK_ADD_DRIVER_FILES","VK_LOADER_DRIVERS_SELECT",
+          "VK_LOADER_DRIVERS_DISABLE","LD_PRELOAD")),"unexpected runtime override")
+    declared=[env.get(k) for k in ("VK_DRIVER_FILES","VK_ICD_FILENAMES") if env.get(k)]
+    require(declared and all(v==str(icd) for v in declared),"explicit single ICD required")
+    manifest=json.loads(icd.read_text())
+    library=Path(manifest["ICD"]["library_path"])
+    require(library.is_absolute() and library.resolve(strict=True)==driver,"ICD driver identity")
+    require(sha(driver)==driver_sha,"RADV bytes differ from requested runtime")
+    return dict(icd=str(icd),icd_sha256=sha(icd),driver=str(driver),driver_sha256=driver_sha,
+                env={k:env.get(k) for k in ENV_KEYS},kernel=os.uname().release,
+                loaded_library_verified=False)
+
+def validate_packet_extent(packet):
+    require(packet.get("schema")=="x369.credit-batch.v2" and
+        packet.get("vocab")==2048 and packet.get("width")==384 and
+        packet.get("digits")==7 and packet.get("windows")==WINDOWS and
+        type(packet.get("transitions")) is int and WINDOWS<=packet["transitions"]<=2*WINDOWS,
+        "first packed qualification is exactly the 256-window ablated quotient")
+    counts=packet.get("counts")
+    require(isinstance(counts,list) and len(counts)==252 and
+        all(type(v) is int and 0<=v<=WINDOWS for v in counts),"packed histogram extent")
+    for i in range(7):
+        require(sum(counts[i*36:i*36+9])==WINDOWS and
+            sum(counts[i*36+9:(i+1)*36])==packet["transitions"]-WINDOWS,"histogram mass")
+
+def prepare(a):
+    # Import existing receipt/source admission owners. They do not load
+    # Vulkan. The runner stays headless-only for actual child execution.
+    from scripts.x369_resident_supervised_acceptance import preflight,credit_source,ROOT
+    from scripts.x369_gfx803_observer import pinned_source
+    from scripts import x369_device_lease as lease
+    core,d,r=preflight(a)
+    source_head=git(ROOT,"rev-parse","HEAD")
+    exact_tree(ROOT,source_head);exact_tree(core,a.core_head)
+    require(a.gfx803_observer_head==OBSERVER_HEAD,"existing exact observer owner")
+    require(a.credit_windows==WINDOWS and a.generation_prepared is None,"first credit only")
+    manifest,stream=credit_source(a)
+    runtime=runtime_identity(a.display_icd,a.display_driver,a.display_driver_sha256,os.environ)
+    binary=d/"rust"/"release"/"x369_corpus"
+    raw=subprocess.check_output([str(binary),"parallel-credit-plan",str(stream),str(WINDOWS)],timeout=30)
+    packet=json.loads(raw);validate_packet_extent(packet)
+    # Read-only snapshot; do not lock, recover or mutate the lease.
+    local=lease.local_lease();before=local.read()
+    require(isinstance(before,dict) and local.state.is_file(),"existing lease receipt required")
+    lease_sha=sha(local.state)
+    require(local.read()==before and sha(local.state)==lease_sha,"lease changed during capture")
+    desktop=subprocess.check_output(["systemctl","show","display-manager.service",
+        "--property=ActiveState","--value"],timeout=5,text=True).strip()
+    require(desktop=="active","display continuity required for this candidate")
+    observer=pinned_source(a.gfx803_observer_root,a.gfx803_observer_head)
+    # Reopen source and all runtime bytes before publishing. This is not
+    # independently witnessed desktop progress or operational authority.
+    require(runtime_identity(a.display_icd,a.display_driver,a.display_driver_sha256,os.environ)==runtime,
+        "runtime changed during capture")
+    exact_tree(ROOT,source_head);exact_tree(core,a.core_head)
+    preflight(a);credit_source(a)
+    a.output.mkdir(parents=True,exist_ok=False)
+    packet_path=a.output/"dispatch.json"
+    with packet_path.open("xb") as f:f.write(raw)
+    plan=dict(schema="x369.packed-display-candidate.v1",source_head=source_head,core_head=a.core_head,
+        preflight_sha256=a.preflight_sha256,prepared_sha256=a.credit_prepared_sha256,
+        training_identity=manifest["training_identity"],packet_sha256=sha(packet_path),
+        shader_sha256=r["credit_spv_sha256"],binary_sha256=sha(binary),
+        queue_policy=QUEUE_POLICY,device=local.device,boot_id=local.boot_id,
+        lease_sha256=lease_sha,lease_status=before.get("status"),runtime=runtime,
+        observer_head=OBSERVER_HEAD,observer_sha256=hashlib.sha256(observer).hexdigest(),
+        display_manager=desktop,captured_monotonic_ns=time.monotonic_ns(),
+        windows=WINDOWS,transitions=packet["transitions"],input_bytes=1008,output_bytes=2268,
+        gpu_executed=False,device_created=False,gpu_run_admitted=False,
+        physical_retirement_certified=False,desktop_progress_verified=False,
+        scope="registration only; needs independent current operational review")
+    lease.write_atomic(a.output/"candidate.json",plan)
+    return plan
