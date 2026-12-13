@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 from types import SimpleNamespace
-from scripts.x369_queue_transition import require,sha,read,git,GFX,OBSERVER,RADV
+from scripts.x369_queue_transition import require,sha,read,git,GFX,OBSERVER,RADV,STABILITY_BY_PLAN
 from scripts.x369_persistent_transition import PHASES,phase_scope,phase_order,phase_end,STABILITY_SCHEMAS,STABILITY16_SCHEMA,STABILITY5M_SCHEMA,score_predecessor,validate_live_predecessor,admitted_new_boot,observed_stability_prior,diagnostic_cold_boot
 from scripts.run_x369_step8_queue_transition import prepare,final_payload,rate,publish
 ROOT=Path(__file__).resolve().parents[1]
@@ -192,9 +192,11 @@ def run(a):
         publish(root/"run-start.json",dict(schema="x369.persistent-run-start.v1",plan_sha256=sha(root/"plan.json"),
             boot_id=l.boot_id,initial_lease_state_sha256=pred.get("operational",pred)["lease_state_sha256"],local_capture=str(session),
             physical_recovery_certified=False,release_admitted=False))
-        obs=SimpleNamespace(output=session,gfx803_observer_root=gfx,gfx803_observer_head=OBSERVER,gfx803_observer_seconds=900)
+        profile=STABILITY_BY_PLAN.get(plan["schema"])
+        observer_seconds=profile["observer"] if profile else 900
+        obs=SimpleNamespace(output=session,gfx803_observer_root=gfx,gfx803_observer_head=OBSERVER,gfx803_observer_seconds=observer_seconds)
         with (session/"watcher.log").open("xb") as log:
-            w=subprocess.Popen([sys.executable,str(watcher),"--bdf",l.device,"--output",str(session),"--seconds","900"],
+            w=subprocess.Popen([sys.executable,str(watcher),"--bdf",l.device,"--output",str(session),"--seconds",str(observer_seconds)],
                 stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
             try:
                 deadline=time.monotonic()+5
@@ -218,8 +220,8 @@ def run(a):
                             if cache_seed is not None:
                                 os.environ["X369_PIPELINE_CACHE_SEED"]=str(cache_seed[0])
                                 os.environ["X369_PIPELINE_CACHE_SEED_SHA"]=cache_seed[1]
-                            extended=plan["schema"] in (STABILITY16_SCHEMA,STABILITY5M_SCHEMA)
-                            wait_limit=420 if plan["schema"]==STABILITY5M_SCHEMA and phase=="uninterrupted" else 90
+                            extended=profile is not None and profile["updates"]>=16
+                            wait_limit=profile["wait"] if profile and phase=="uninterrupted" else 90
                             if extended:
                                 def memory_sample():
                                     dev=Path("/sys/bus/pci/devices")/l.device
@@ -327,7 +329,7 @@ def run(a):
                                 charged_tok_s=tokens/seconds,resident_tok_s=tokens/(seconds-setup-close),
                                 checkpoint_sha256=observed["checkpoint_sha256"],production_checkpoint_promoted=False,
                                 physical_recovery_certified=False,release_admitted=False)
-                            if plan["schema"] in (STABILITY16_SCHEMA,STABILITY5M_SCHEMA):
+                            if profile is not None and profile["updates"]>=16:
                                 result["lifetime_receipts"]={p:sha(root/(p+".lifetime.json")) for p in phases}
                         else:
                             ar,ap,ah=final_payload(root,"uninterrupted");br,bp,bh=final_payload(root,"split")
@@ -360,7 +362,7 @@ def main():
         a.add_argument("--"+key,type=Path,required=True)
     a.add_argument("--admitted-new-boot",action="store_true",help="bind existing independent fresh-boot admission; never admit or clear a lease")
     a.add_argument("--stability-prior",type=Path,help="fixed 12-update stability profile from exact clean observed prior; no lease override")
-    a.add_argument("--stability-updates",type=int,choices=(12,16,88),default=12)
+    a.add_argument("--stability-updates",type=int,choices=(12,16,88,176,528),default=12)
     a.add_argument("--diagnostic-prior",type=Path,help="exact failed five-minute run; requires independent cold boot and archived latch")
     b=sub.add_parser("run")
     for key in ("output","gfx803-root","local-output"):b.add_argument("--"+key,type=Path,required=True)

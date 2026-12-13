@@ -71,16 +71,17 @@ def group_wait_limit(cmd,*,cwd,timeout):
     # The only longer wait is the separately sealed, explicitly selected
     # five-minute qualification. All fence and observer guards remain.
     from pathlib import Path
-    from scripts.x369_persistent_transition import STABILITY5M_SCHEMA,phase_order
-    from scripts.x369_queue_transition import read,sha
-    require(timeout==420 and len(cmd)==7 and cmd[:3]==[sys.executable,"-m","scripts.x369_persistent_owner"]
+    from scripts.x369_persistent_transition import phase_order
+    from scripts.x369_queue_transition import read,sha,STABILITY_BY_PLAN
+    require(timeout in (420,780,2100) and len(cmd)==7 and cmd[:3]==[sys.executable,"-m","scripts.x369_persistent_owner"]
             and cmd[3]=="--root" and cmd[5:]==["--phase","uninterrupted"],
             "only fixed five-minute resident group may use extended wait")
     root=Path(cmd[4]).resolve(strict=True)
     plan=read(root/"plan.json");spec=read(root/"uninterrupted.json")
-    require(plan["schema"]==STABILITY5M_SCHEMA and phase_order(plan)==("spv_model","spv_local","uninterrupted")
-            and plan["steps"]==[8,96] and spec["steps"]==96 and spec["chunk_steps"]==88
-            and spec["queue_transition"]["schema"]=="x369.step8-stability5m-transition.v1"
+    profile=STABILITY_BY_PLAN.get(plan["schema"])
+    require(profile is not None and profile["wait"]==timeout and phase_order(plan)==("spv_model","spv_local","uninterrupted")
+            and plan["steps"]==[8,profile["end"]] and spec["steps"]==profile["end"] and spec["chunk_steps"]==profile["updates"]
+            and spec["queue_transition"]["schema"]==profile["transition"]
             and plan["specs"]["uninterrupted"]==sha(root/"uninterrupted.json")
             and os.environ.get("X369_TRANSITION_PLAN_SHA")==sha(root/"plan.json"),
             "exact registered extended profile")

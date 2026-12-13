@@ -5,7 +5,7 @@ Never changes the old serial diagnostic source seal or lease recovery policy.
 import json
 from pathlib import Path
 from scripts.x369_queue_transition import (ORIGINAL,CHANGED,ADDED,require,git,sha,read,
-    CORE,CHECKPOINT,MODEL)
+    CORE,CHECKPOINT,MODEL,STABILITY_BY_PLAN,stability_profile)
 
 ANCHOR="b9fefdbceead1d196c178702ca2a37aeea24bce2"
 SEAL="docs/receipts/x369_step8_persistent_source.json"
@@ -18,7 +18,7 @@ STABILITY_PRIOR_PLAN="9702e66ffb81ff385029dd69da242c9aa8f470fec984440783ac12170e
 STABILITY_PRIOR_HEAD="be88b5dd18be7a3be36ec7520c31d1d52d12621d"
 STABILITY16_SCHEMA="x369.step8-stability16-plan.v1"
 STABILITY5M_SCHEMA="x369.step8-stability5m-plan.v1"
-STABILITY_SCHEMAS=(STABILITY_SCHEMA,STABILITY16_SCHEMA,STABILITY5M_SCHEMA)
+STABILITY_SCHEMAS=tuple(STABILITY_BY_PLAN)
 STABILITY5M_PRIOR_PLAN="05f8f5e52688ea73d2c7c6cb32aff50004b074b0212e2c14d89c0cf45fc6f779"
 STABILITY5M_PRIOR_HEAD="3cfcecf9d58d4203523847a4f3bd3fdbceb699de"
 STABILITY16_PRIOR_PLAN="bfff56d18240f9ace388fa88af0ad7a4d2faa0e1b8738caabda77152118a5daa"
@@ -26,19 +26,20 @@ STABILITY16_PRIOR_HEAD="294a2d8cc12c0d70277c97b678b5751a1ba6f6c3"
 
 def phase_order(plan):
     if plan.get("schema") in STABILITY_SCHEMAS:
-        end=96 if plan["schema"]==STABILITY5M_SCHEMA else (24 if plan["schema"]==STABILITY16_SCHEMA else 20)
+        end=STABILITY_BY_PLAN[plan["schema"]]["end"]
         require(plan["steps"]==[8,end] and set(plan["specs"])=={"uninterrupted"},"fixed stability scope")
         return PHASES[:3]
     return PHASES
 
 def phase_end(plan,phase):
     require(phase in phase_order(plan),"registered phase")
-    return (96 if plan["schema"]==STABILITY5M_SCHEMA else (24 if plan["schema"]==STABILITY16_SCHEMA else 20)) if plan.get("schema") in STABILITY_SCHEMAS else (12 if phase=="split12" else 16)
+    return STABILITY_BY_PLAN[plan["schema"]]["end"] if plan.get("schema") in STABILITY_SCHEMAS else (12 if phase=="split12" else 16)
 
 EXTRA_CHANGED={"scripts/x369_spv_learning.py","scripts/x369_device_lease.py","scripts/x369_shader_admission.py"}
 EXTRA_ADDED={"models/x369_signed_port_observation.py","scripts/x369_isolated_learning.py",
     "scripts/x369_group_supervision.py","scripts/x369_persistent_transition.py",
-    "scripts/x369_persistent_owner.py","scripts/run_x369_step8_persistent.py"}
+    "scripts/x369_persistent_owner.py","scripts/run_x369_step8_persistent.py",
+    "scripts/x369_orientation_precision_cut.py"}
 
 def persistent_source_seal(old,src,root):
     require(old["head"]==ORIGINAL,"original accepted source")
@@ -126,8 +127,64 @@ def admitted_new_boot():
                 "fresh independent operational admission; not historical score lease")
         return dict(boot_id=lease.boot_id,lease_state_sha256=sha(lease.state),state=state)
 
+def observed_long_stability_prior(lease,prior,updates):
+    """Only a successful immediately preceding duration on the same sealed
+    source and current observed lease may authorize a longer independent
+    step8-start qualification. No restart of a failed attempt."""
+    previous={176:88,528:176}[updates]
+    profile=stability_profile(previous);successor=stability_profile(updates)
+    prior=Path(prior).resolve(strict=True);pin=sha(prior/"plan.json")
+    p=read(prior/"plan.json");r=read(prior/"result.json")
+    head=git(Path(__file__).resolve().parents[1],"rev-parse","HEAD").decode().strip()
+    state=lease.check_current_cold_boot();copy=prior/"uninterrupted.lease.json"
+    q=read(prior/"uninterrupted.observed.json");returned=read(prior/"uninterrupted.returned.json")
+    life=read(prior/"uninterrupted.lifetime.json")
+    end=profile["end"];cp=prior/"uninterrupted"/f"step_{end:06d}.pt"
+    artifact=prior/"uninterrupted"/f"receipt_{end:06d}.json"
+    j=state["kernel_observation"];group=j["process_group_observation"]
+    require(p["schema"]==profile["plan"] and p["steps"]==[8,end] and
+        p["source_head"]==r["source_head"]==head and
+        p["predecessor"]["operational"]["boot_id"]==lease.boot_id==r["boot_id"] and
+        phase_order(p)==PHASES[:3] and
+        p["specs"]["uninterrupted"]==sha(prior/"uninterrupted.json") and
+        r["schema"]=="x369.step8-stability-result.v1" and r["plan_sha256"]==pin and
+        all(r.get(k) is True for k in ("passed","stability_execution_passed","performance_passed","memory_samples_complete")) and
+        r["updates"]==previous and r["charged_tok_s"]>=900 and
+        r["groups"]["uninterrupted"]==sha(prior/"uninterrupted.observed.json") and
+        r["lifetime_receipts"]["uninterrupted"]==sha(prior/"uninterrupted.lifetime.json") and
+        life["plan_sha256"]==pin and life["phase"]=="uninterrupted" and
+        life["observed_sha256"]==sha(prior/"uninterrupted.observed.json") and
+        life["child_wait_limit_seconds"]==profile["wait"],
+        "complete preceding duration and original performance gate")
+    require(state==read(copy) and state["status"]=="complete" and state["exit_returncode"]==0 and
+        state["source_head"]==head and state["output"]==str(prior/"uninterrupted") and
+        state["device"]==lease.device=="0000:01:00.0" and state["boot_id"]==lease.boot_id and
+        state["requires_passive_observer"] is True and state["physical_retirement_certified"] is False and
+        j["complete"] is True and not j["fault_lines"] and bool(j.get("observer_session_id")) and
+        group["pgid"]==state["pid"] and group["leader_reaped"] is True and
+        group["group_absent"] is True and group["abnormal"] is False and
+        q["schema"]=="x369.persistent-group-observed.v1" and q["phase"]=="uninterrupted" and
+        q["passed"] is True and q["plan_sha256"]==pin and
+        q["lease_copy_sha256"]==sha(copy) and q["lease_state_sha256"]==sha(lease.state) and
+        q["returned_sha256"]==sha(prior/"uninterrupted.returned.json") and
+        returned["schema"]=="x369.persistent-group-returned.v1" and
+        returned["passed"] is True and returned["pid"]==state["pid"] and
+        returned["plan_sha256"]==pin and returned["phase"]=="uninterrupted" and
+        q["checkpoint_sha256"]==returned["checkpoint_sha256"]==r["checkpoint_sha256"]==sha(cp) and
+        q["artifact_sha256"]==returned["artifact_sha256"]==sha(artifact),
+        "current independently observed complete predecessor, exact checkpoint")
+    active=r["charged_seconds"]-r["setup_seconds"]-r["close_seconds"]
+    whole=life["supervisor_call_seconds"]
+    estimate=whole+(updates-previous)*active/previous
+    require(0<active<=r["charged_seconds"]<=whole<=profile["wait"]+15 and
+        estimate<=successor["wait"]-60,"longer profile needs measured timing margin")
+    return dict(boot_id=lease.boot_id,lease_state_sha256=sha(lease.state),state=state,
+        timing_projection=dict(prior_result_sha256=sha(prior/"result.json"),projection_only=True,
+            modeled_supervisor_call_seconds=estimate,child_wait_limit_seconds=successor["wait"]))
+
 def observed_stability_prior(lease, prior, *, updates=12):
     """Reopen only the exact clean, already-complete performance refusal."""
+    if updates in (176,528):return observed_long_stability_prior(lease,prior,updates)
     prior=Path(prior).resolve(strict=True)
     require(updates in (12,16,88),"fixed successor profile")
     pin,head,schema={
@@ -259,7 +316,7 @@ def validate_live_predecessor(lease,root,plan,phase):
                 "unchanged independently admitted diagnostic cold boot")
     elif i==0 and plan.get("schema") in STABILITY_SCHEMAS:
         require(operational==observed_stability_prior(lease,plan["predecessor"]["stability_prior"],
-                    updates=88 if plan["schema"]==STABILITY5M_SCHEMA else (16 if plan["schema"]==STABILITY16_SCHEMA else 12)),
+                    updates=STABILITY_BY_PLAN[plan["schema"]]["updates"]),
                 "unchanged exact prior clean group")
     elif operational is not None:
         require(state==operational["state"] and lease.boot_id!=BOOT

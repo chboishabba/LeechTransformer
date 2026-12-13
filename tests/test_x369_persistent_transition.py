@@ -266,3 +266,19 @@ class PersistentTransition(unittest.TestCase):
                     self.assertEqual(r["pgid"],os.getpgrp());self.assertEqual(r["inode"],os.fstat(fd).st_ino)
                 self.assertEqual(child.wait(timeout=5),0)
             finally:a.close();b.close();os.close(fd)
+
+
+class DurationProfilePolicy(unittest.TestCase):
+    def test_registered_duration_scopes(self):
+        from scripts.x369_queue_transition import stability_profile
+        from scripts.x369_persistent_transition import phase_order,phase_end
+        for n,end,wait in ((88,96,420),(176,184,780),(528,536,2100)):
+            p=stability_profile(n)
+            self.assertEqual((p["end"],p["wait"]),(end,wait))
+            self.assertGreater(p["observer"],wait+180)
+            plan=dict(schema=p["plan"],steps=[8,end],specs={"uninterrupted":"sha"})
+            self.assertEqual(phase_order(plan),PHASES[:3])
+            self.assertEqual(phase_end(plan,"uninterrupted"),end)
+            with self.assertRaises(ValueError):phase_order(dict(plan,steps=[8,end+1]))
+        for n in (0,89,175,529,176.0,"176"):
+            with self.assertRaises(ValueError):stability_profile(n)

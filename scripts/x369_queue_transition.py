@@ -26,8 +26,31 @@ ADDED={"scripts/x369_isolated_forward.py","scripts/x369_runtime_phase_worker.py"
        "scripts/x369_queue_transition.py","scripts/run_x369_step8_queue_transition.py"}
 POLICY=dict(policy="graphics_compute_required",fence_timeout_ns=1_000_000_000)
 
+# Fixed-work approximations to duration, not measured wall-time promises.
+# Five-minute scope is unchanged; extensions are separate qualified groups.
+STABILITY_PROFILES={
+    12:("stability",90,900),
+    16:("stability16",90,900),
+    88:("stability5m",420,900),
+    176:("stability10m",780,1200),
+    528:("stability30m",2100,2700),
+}
+
+def stability_profile(updates):
+    if updates is True:updates=12
+    require(type(updates) is int and updates in STABILITY_PROFILES,"registered stability update count")
+    stem,wait,observer=STABILITY_PROFILES[updates]
+    return dict(updates=updates,end=8+updates,wait=wait,observer=observer,
+        plan="x369.step8-"+stem+"-plan.v1",
+        transition="x369.step8-"+stem+"-transition.v1")
+
+
+
 def require(ok,msg):
     if not ok:raise ValueError(msg)
+
+STABILITY_BY_PLAN={stability_profile(n)["plan"]:stability_profile(n) for n in STABILITY_PROFILES}
+STABILITY_BY_TRANSITION={v["transition"]:v for v in STABILITY_BY_PLAN.values()}
 
 def sha(path):
     with Path(path).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
@@ -73,14 +96,15 @@ def changed_policy(old,new_core_root,*,persistent=False):
     return p
 
 def construct_spec(old,src_head,assets,parent,link,original_spec,original_sha,core_root,variant,*,persistent=False,stability=False):
-    require(stability in (False,True,12,16,88) and variant in ("uninterrupted","split") and (not stability or (persistent and variant=="uninterrupted")),"bounded variant")
-    horizon=96 if stability==88 else (24 if stability==16 else (20 if stability else 16))
+    require((stability is False or stability is True or (type(stability) is int and stability in STABILITY_PROFILES)) and variant in ("uninterrupted","split") and (not stability or (persistent and variant=="uninterrupted")),"bounded variant")
+    profile=stability_profile(stability) if stability else None
+    horizon=profile["end"] if profile else 16
     new=copy.deepcopy(old)
     for k in ("checkpoint_retention","campaign_milestones"):new.pop(k,None)
     new.update(source_head=src_head,steps=horizon,chunk_steps=horizon-8 if stability else (8 if variant=="uninterrupted" else 4),
         teacher=dict(path=str(parent/"step_000008.pt"),sha256=CHECKPOINT),config=None,
         continuation=copy.deepcopy(link),spv_forward=changed_policy(old["spv_forward"],core_root,persistent=persistent),
-        queue_transition=dict(schema=("x369.step8-stability5m-transition.v1" if stability==88 else ("x369.step8-stability16-transition.v1" if stability==16 else "x369.step8-stability-transition.v1")) if stability else "x369.step8-queue-transition.v1",variant=variant,
+        queue_transition=dict(schema=profile["transition"] if profile else "x369.step8-queue-transition.v1",variant=variant,
             original_spec=str(original_spec),original_spec_sha256=original_sha))
     for k,v in assets.items():
         if k not in ("teacher","config"):new[k]["path"]=str(v)
@@ -88,8 +112,9 @@ def construct_spec(old,src_head,assets,parent,link,original_spec,original_sha,co
 
 def validate_spec(old,s,*,persistent=False):
     q=s["queue_transition"]
-    stability=q["schema"] in ("x369.step8-stability-transition.v1","x369.step8-stability16-transition.v1","x369.step8-stability5m-transition.v1")
-    horizon=96 if q["schema"]=="x369.step8-stability5m-transition.v1" else (24 if q["schema"]=="x369.step8-stability16-transition.v1" else (20 if stability else 16))
+    profile=STABILITY_BY_TRANSITION.get(q["schema"])
+    stability=profile is not None
+    horizon=profile["end"] if profile else 16
     require(set(q)=={"schema","variant","original_spec","original_spec_sha256"}
             and (q["schema"]=="x369.step8-queue-transition.v1" or (stability and persistent and q["variant"]=="uninterrupted"))
             and q["variant"] in ("uninterrupted","split"),"transition schema")
