@@ -1,0 +1,183 @@
+"""Native LILA corpus workflow: existing admitted token windows -> Rust.
+No model arithmetic, new tokenizer, GPU device, private corpus traversal,
+or train/heldout reshuffling. Original Leech-LILA: Anatolii Kornienko,
+DOI 10.5281/zenodo.18784424. DASHI extension.
+"""
+import argparse
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from scripts.x369_corpus_admission import require,strict_json
+ARCH="radix-local-v1"
+SPLITS=("train","development","heldout")
+
+def digest(path):
+    with Path(path).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+def canonical(obj):
+    return (json.dumps(obj,sort_keys=True,indent=2,allow_nan=False)+"\n").encode()
+def publish(path,obj):
+    with path.open("xb") as f:f.write(canonical(obj))
+def verified(path,expected):
+    require(digest(path)==expected,"byte identity: "+path.name)
+    return strict_json(path.read_bytes())
+
+def prepare(a):
+    import numpy as np
+    source=a.windows.resolve(strict=True)
+    p=verified(source/"provenance.json",a.provenance_sha256)
+    require(p["schema"]=="x369.local-token-windows.v1" and p["objective"]=="ordinary next-token prediction",
+            "existing native corpus window contract")
+    require(type(p["vocab"]) is int and 2<=p["vocab"]<=65536 and 1<=a.episode_steps<=64,"episode/vocabulary scope")
+    require(set(p["counts"])==set(SPLITS) and set(p["array_sha256"])==set(SPLITS),"split identities")
+    require(p["known_lineage_isolation"] is True,"missing original split admission")
+    out=a.output.resolve();out.mkdir(mode=0o700,parents=True,exist_ok=False)
+    manifest=dict(schema="x369.native-corpus.v1",architecture=ARCH,source_provenance_sha256=a.provenance_sha256,
+        manifest_sha256=p["manifest_sha256"],tokenizer_sha256=p["tokenizer_sha256"],vocab=p["vocab"],
+        episode_steps=a.episode_steps,reset_policy="each contiguous micro-window resets history",
+        objective="per-trit Hamming loss; exact token accuracy separate",splits={},
+        original_splits_unchanged=True,unknown_near_duplicates_excluded=False)
+    train_windows=set();train_targets=Counter()
+    for split in SPLITS:
+        path=source/(split+"_ids.npy")
+        require(digest(path)==p["array_sha256"][split],"original array identity")
+        rows=np.load(path,allow_pickle=False)
+        require(rows.ndim==2 and rows.shape==(p["counts"][split],p["length"]) and rows.dtype.kind in "iu",
+                "original token array shape")
+        require(len(rows)>0 and int(rows.min())>=0 and int(rows.max())<p["vocab"],"nonempty original token split")
+        windows=[]
+        for row in rows:
+            # Stride in transitions, not tokens: adjacent segments share
+            # one boundary token and cover each original transition once.
+            for start in range(0,len(row)-1,a.episode_steps):
+                w=tuple(map(int,row[start:start+a.episode_steps+1]))
+                windows.append(w)
+        require(sum(len(w)-1 for w in windows)==len(rows)*(p["length"]-1),"transition coverage")
+        if split=="train":
+            train_windows=set(windows)
+            for w in windows:train_targets.update(w[1:])
+        overlap=0 if split=="train" else sum(w in train_windows for w in windows)
+        target=out/(split+".tokens")
+        with target.open("x",encoding="ascii") as f:
+            f.write(f"X369TOKENS1 {p['vocab']} {len(windows)}\n")
+            for w in windows:f.write(f"{len(w)} "+" ".join(map(str,w))+"\n")
+        require(digest(path)==p["array_sha256"][split],"source changed during export")
+        manifest["splits"][split]=dict(sha256=digest(target),source_array_sha256=p["array_sha256"][split],
+            windows=len(windows),transitions=sum(len(w)-1 for w in windows),exact_train_micro_window_overlap=overlap)
+    manifest["majority_train_token"]=min(train_targets,key=lambda t:(-train_targets[t],t))
+    # Training identity uses training only. Heldout labels never select a
+    # chart, coefficient, checkpoint, or stopping rule.
+    manifest["training_identity"]=hashlib.sha256(canonical(dict(
+        architecture=ARCH,vocab=manifest["vocab"],tokenizer_sha256=manifest["tokenizer_sha256"],
+        episode_steps=a.episode_steps,train=manifest["splits"]["train"]))).hexdigest()
+    publish(out/"manifest.json",manifest)
+    print(json.dumps({"prepared_sha256":digest(out/"manifest.json"),"training_identity":manifest["training_identity"],
+        "splits":manifest["splits"]}))
+
+def admitted(a):
+    core=a.core.resolve(strict=True);prepared=a.prepared.resolve(strict=True);gate=a.preflight.resolve(strict=True)
+    p=verified(prepared/"manifest.json",a.prepared_sha256)
+    require(p["schema"]=="x369.native-corpus.v1" and p["architecture"]==ARCH,"native corpus manifest")
+    g=verified(gate/"receipt.json",a.preflight_sha256)
+    require(g.get("status") in ("PASS_NATIVE_CPU_ONLY","PASS_HOST_PREFLIGHT_ONLY") and
+        g.get("gpu_executed") is False and g.get("device_created") is False,"host-only acceptance required")
+    head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=core,text=True,timeout=5).strip()
+    require(head==a.core_head,"native source head")
+    for rel,h in g["owners"].items():
+        f=(core/rel).resolve()
+        require(f.is_relative_to(core) and digest(f)==h,"native source changed")
+    b=(gate/"rust"/"release"/"x369_corpus").resolve(strict=True)
+    require(digest(b)==g["corpus_binary_sha256"],"native corpus binary identity")
+    return p,b,prepared,g
+
+def invoke(a):
+    p,b,prepared,g=admitted(a)
+    identity=p["training_identity"];limits=[str(a.cells),str(a.work),str(a.scope)]
+    out=a.output.resolve();out.mkdir(mode=0o700,parents=True,exist_ok=False)
+    checkpoint=None
+    if a.checkpoint:
+        checkpoint=a.checkpoint.resolve(strict=True)
+        require(a.checkpoint_sha256 and digest(checkpoint)==a.checkpoint_sha256,"explicit checkpoint identity")
+    if a.command=="train":
+        path=prepared/"train.tokens"
+        require(digest(path)==p["splits"]["train"]["sha256"],"train stream changed")
+        cmd=[b,"train",path,identity,out,str(a.max_new),*limits,checkpoint or "-"]
+    elif a.command=="evaluate":
+        require(checkpoint is not None,"evaluation checkpoint required")
+        path=prepared/(a.split+".tokens")
+        require(digest(path)==p["splits"][a.split]["sha256"],"evaluation stream changed")
+        cmd=[b,"eval",path,identity,checkpoint,str(p["majority_train_token"]),*limits]
+    else:
+        require(checkpoint is not None and a.prompt,"generation requires checkpoint and prompt token IDs")
+        cmd=[b,"generate",identity,str(p["vocab"]),checkpoint,str(a.steps),*limits,*map(str,a.prompt)]
+    registration=dict(schema="x369.native-corpus-run.v1",command=a.command,core_head=a.core_head,
+        preflight_sha256=a.preflight_sha256,prepared_sha256=a.prepared_sha256,training_identity=identity,
+        binary_sha256=g["corpus_binary_sha256"],checkpoint_sha256=a.checkpoint_sha256,
+        budget=dict(cells=a.cells,work=a.work,scope=a.scope),gpu_executed=False,
+        heldout_used_for_training=False,architecture=ARCH)
+    if a.command=="evaluate":registration["split"]=a.split
+    if a.command=="generate":registration.update(prompt=a.prompt,steps=a.steps)
+    if a.command=="train":registration["max_new"]=a.max_new
+    publish(out/"registration.json",registration)
+    # The existing native owner checkpoints after each complete window.
+    # No automatic retry, no hidden training, and no GPU fallback.
+    status="FAILED";rc=None
+    with (out/"stdout.jsonl").open("xb") as stdout,(out/"stderr.log").open("xb") as stderr:
+        try:
+            p0=subprocess.run(list(map(str,cmd)),stdout=stdout,stderr=stderr,timeout=90)
+            rc=p0.returncode;status="PASS" if rc==0 else "FAILED"
+        except subprocess.TimeoutExpired:status="TIMEOUT"
+    p2,b2,_,_=admitted(a)
+    require(p2==p and b2==b,"source changed during invocation")
+    if checkpoint:require(digest(checkpoint)==a.checkpoint_sha256,"input checkpoint changed")
+    if a.command in ("train","evaluate"):
+        key="train" if a.command=="train" else a.split
+        require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"token stream changed")
+    reports=[]
+    for line in (out/"stdout.jsonl").read_bytes().splitlines():
+        try:reports.append(strict_json(line))
+        except (ValueError,UnicodeError):
+            # A process killed during a log write cannot certify that row.
+            if status=="PASS":raise
+            break
+    receipt=dict(registration,status=status,returncode=rc,reported_rows=len(reports),
+        stdout_sha256=digest(out/"stdout.jsonl"),stderr_sha256=digest(out/"stderr.log"))
+    if a.command=="train":
+        completed=[]
+        for row in reports:
+            name=row["checkpoint"]
+            require(name==f"credit_{row['windows']:08d}.x369","native checkpoint report")
+            f=out/name;require(f.is_file(),"reported checkpoint missing")
+            completed.append(dict(windows=row["windows"],path=name,sha256=digest(f)))
+        receipt["reported_checkpoints"]=completed
+        receipt["unreported_checkpoints"]=sorted(f.name for f in out.glob("credit_*.x369")
+            if f.name not in {x["path"] for x in completed})
+    publish(out/"receipt.json",receipt);print(json.dumps(receipt))
+    if status!="PASS":raise SystemExit(2)
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    sub=p.add_subparsers(dest="command",required=True)
+    q=sub.add_parser("prepare")
+    for name in ("windows","output"):q.add_argument("--"+name,type=Path,required=True)
+    q.add_argument("--provenance-sha256",required=True)
+    q.add_argument("--episode-steps",type=int,default=2)
+    for name in ("train","evaluate","generate"):
+        q=sub.add_parser(name)
+        for k in ("core","preflight","prepared","output"):q.add_argument("--"+k,type=Path,required=True)
+        for k in ("core-head","preflight-sha256","prepared-sha256"):q.add_argument("--"+k,required=True)
+        q.add_argument("--checkpoint",type=Path);q.add_argument("--checkpoint-sha256")
+        for k,v in (("cells",2000000),("work",100000000),("scope",16)):q.add_argument("--"+k,type=int,default=v)
+        if name=="train":q.add_argument("--max-new",type=int,default=8)
+        elif name=="evaluate":q.add_argument("--split",choices=SPLITS,required=True)
+        else:
+            q.add_argument("--prompt",nargs="+",type=int,required=True);q.add_argument("--steps",type=int,default=32)
+    a=p.parse_args()
+    if a.command=="prepare":prepare(a)
+    else:invoke(a)
+if __name__=="__main__":main()
