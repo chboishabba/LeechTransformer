@@ -101,10 +101,13 @@ class DisplayProgress:
             if self.take("before"):return
         raise ValueError("no positive pre-run KWin graphics activity")
     def poll(self):
+        previous=self.last["monotonic_ns"]
         self.take("during")
-        require(self.last_movement is not None and
-            self.last["monotonic_ns"]-self.last_movement<=5_000_000_000,
-            "KWin graphics activity observation gap")
+        # An idle desktop is not a driver fault. Require continuous sample
+        # coverage and positive observed activity across the actual run;
+        # do not invent a required animation rate.
+        require(self.last["monotonic_ns"]-previous<=5_000_000_000,
+            "KWin graphics observation gap")
     def finish(self):
         from scripts.x369_device_lease import write_atomic
         after=False
@@ -138,6 +141,43 @@ def loaded_runtime(handles,runtime):
     return dict(driver=str(driver),driver_sha256=sha(driver),queue_family=handles.queue_family_index,
         graphics_compute_verified=True)
 
+def campaign_scope(a,local,source_head):
+    """Successive measured scopes, with an immutable prior cumulative prefix.
+    No automatic retry, epoch replay or promotion of incomplete diagnostics."""
+    minutes=getattr(a,"credit_campaign_minutes",None)
+    prior=getattr(a,"credit_campaign_prior",None)
+    digest=getattr(a,"credit_campaign_prior_sha256",None)
+    if minutes is None:
+        require(prior is None and digest is None and a.credit_windows==WINDOWS,
+            "first qualification is exactly credit256")
+        return dict(minutes=0,start=0,max_windows=WINDOWS,first_end=WINDOWS,prior=None)
+    require(minutes in (5,10,30) and prior is not None and digest is not None,
+        "explicit fixed campaign and accepted predecessor")
+    prior=prior.resolve(strict=True);receipt=prior/"display-accepted.json"
+    require(sha(receipt)==digest,"exact previous accepted display receipt")
+    p=json.loads(receipt.read_bytes())
+    q=json.loads((prior/"credit-diagnostic.json").read_bytes())
+    display=json.loads((prior/"display-progress.json").read_bytes())
+    expected={5:0,10:5,30:10}[minutes]
+    cp=(prior/"checkpoint"/q["checkpoint"]).resolve(strict=True)
+    table=prior/"gpu-credit.u32"
+    require(p["schema"]=="x369.packed-display-accepted.v1" and p["campaign_minutes"]==expected and
+        p["source_head"]==source_head and p["core_head"]==a.core_head and
+        p["prepared_sha256"]==a.credit_prepared_sha256 and p["boot_id"]==local.boot_id and
+        p["lease_sha256"]==sha(local.state) and
+        p["diagnostic_sha256"]==sha(prior/"credit-diagnostic.json") and
+        p["display_sha256"]==sha(prior/"display-progress.json") and
+        p["checkpoint_sha256"]==q["checkpoint_sha256"]==sha(cp) and cp.is_relative_to(prior/"checkpoint") and
+        p["table_sha256"]==q["table_sha256"]==sha(table) and table.stat().st_size==2268 and
+        q["native_device_execution"] is True and q["full_table_parity"] is True and
+        display["positive_during"] is True and display["positive_after"] is True and
+        type(p["windows"]) is int and p["windows"]==q["windows"] and WINDOWS<=p["windows"]<a.credit_windows,
+        "previous duration, original cumulative prefix and current observed lease required")
+    start=p["windows"]
+    return dict(minutes=minutes,start=start,max_windows=a.credit_windows,
+        first_end=min(start+WINDOWS,a.credit_windows),prior=str(prior),
+        prior_acceptance_sha256=digest,prior_table_sha256=p["table_sha256"])
+
 def validate_execution(a,core,d,r,root):
     from scripts import x369_device_lease as lease
     from scripts.x369_gfx803_observer import pinned_source
@@ -150,10 +190,11 @@ def validate_execution(a,core,d,r,root):
     current=git(root,"rev-parse","HEAD");exact_tree(root,current);exact_tree(core,a.core_head)
     manifest,stream=credit_source(a)
     runtime=p["runtime"];local=lease.local_lease();state=local.check_current_cold_boot()
-    require(p["schema"]=="x369.packed-display-candidate.v1" and p["source_head"]==current
+    require(p["schema"]=="x369.packed-display-candidate.v2" and p["source_head"]==current
         and p["core_head"]==a.core_head and p["preflight_sha256"]==a.preflight_sha256
         and p["prepared_sha256"]==a.credit_prepared_sha256 and p["training_identity"]==manifest["training_identity"]
-        and p["windows"]==a.credit_windows==WINDOWS and p["queue_policy"]==QUEUE_POLICY
+        and p["workload"]==campaign_scope(a,local,current)
+        and p["windows"]==p["workload"]["first_end"]-p["workload"]["start"] and p["queue_policy"]==QUEUE_POLICY
         and p["device"]==local.device and p["boot_id"]==local.boot_id and p["lease_sha256"]==sha(local.state)
         and p["lease_status"]==state["status"]=="complete"
         and p["observer_head"]==a.gfx803_observer_head==OBSERVER_HEAD
@@ -166,7 +207,7 @@ def validate_execution(a,core,d,r,root):
             "current exact isolated ICD/RADV identity")
     packet=path.parent/"dispatch.json"
     require(sha(packet)==p["packet_sha256"],"registered dispatch bytes")
-    validate_packet_extent(json.loads(packet.read_bytes()))
+    validate_packet_extent(json.loads(packet.read_bytes()),p["windows"])
     require(os.environ.get("X369_REQUIRE_HEADLESS")!="1","explicit headless policy cannot be overridden")
     return p
 
@@ -189,7 +230,10 @@ def publish_acceptance(a,p,pid,observer_id):
     cp=(a.output/"checkpoint"/q["checkpoint"]).resolve(strict=True)
     require(cp.is_relative_to(a.output/"checkpoint") and sha(cp)==q["checkpoint_sha256"] and
         sha(a.output/"gpu-credit.u32")==q["table_sha256"] and q["native_device_execution"] is True and
-        q["full_table_parity"] is True and q["windows"]==WINDOWS and
+        q["full_table_parity"] is True and
+        p["workload"]["start"]<q["windows"]<=p["workload"]["max_windows"] and
+        q.get("campaign_minutes",0)==p["workload"]["minutes"] and
+        q.get("prior_windows",0)==p["workload"]["start"] and
         display["positive_during"] is True and display["positive_after"] is True,
         "actual original checkpoint/table and independent display evidence")
     with local.lock():
@@ -202,4 +246,5 @@ def publish_acceptance(a,p,pid,observer_id):
             prepared_sha256=p["prepared_sha256"],lease_sha256=sha(local.state),boot_id=local.boot_id,
             diagnostic_sha256=sha(a.output/"credit-diagnostic.json"),
             display_sha256=sha(a.output/"display-progress.json"),checkpoint_sha256=q["checkpoint_sha256"],
-            table_sha256=q["table_sha256"],windows=q["windows"],physical_retirement_certified=False))
+            table_sha256=q["table_sha256"],windows=q["windows"],campaign_minutes=p["workload"]["minutes"],
+            physical_retirement_certified=False))

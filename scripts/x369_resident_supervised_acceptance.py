@@ -121,6 +121,10 @@ def child(a):
         from scripts.x369_packed_display_execution import validate_execution
         display=validate_execution(a,core,d,r,ROOT)
     sys.path.insert(0,str(core))
+    if display is not None and display["workload"]["minutes"]:
+        from scripts.x369_packed_credit_campaign import execute
+        execute(a,core,d,r,display)
+        return
     from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet
     from gpu_dashi_shader_build import build
     credit=a.credit_prepared is not None
@@ -331,12 +335,15 @@ def parent(a):
     else:
         monitor=DisplayProgress(display["device"],a.output)
         monitor.before()
+    minutes=display["workload"]["minutes"] if display is not None else 0
+    wait_limit=90 if not minutes else minutes*60+180
     obs=SimpleNamespace(output=a.output,gfx803_observer_root=a.gfx803_observer_root,
-        gfx803_observer_head=a.gfx803_observer_head,gfx803_observer_seconds=180)
+        gfx803_observer_head=a.gfx803_observer_head,gfx803_observer_seconds=wait_limit+90)
     with passive_observation(obs,a.preflight_sha256):
         lease.GATE_OBSERVER=obs._gfx803_observer
         observer_id=obs._gfx803_observer.id
         try:
+            if display is not None:obs._gfx803_observer.admit(wait_limit)
             with lease.begin_supervision() as token:
                 if display is not None and validate_execution(a,core,d,r,ROOT)!=display:
                     raise ValueError("candidate changed under supervision")
@@ -344,7 +351,7 @@ def parent(a):
                      "--child","--guard-fd",str(token.guard.fileno())]
                 p=token.spawn(cmd,cwd=ROOT)
                 try:
-                    rc=p.wait(timeout=90) if monitor is None else wait_observed(p,monitor,obs._gfx803_observer,90)
+                    rc=p.wait(timeout=90) if monitor is None else wait_observed(p,monitor,obs._gfx803_observer,wait_limit)
                     if rc:raise subprocess.CalledProcessError(rc,cmd)
                 finally:
                     primary=sys.exc_info()[1]
@@ -363,6 +370,9 @@ def main():
     p.add_argument("--credit-prepared",type=Path)
     p.add_argument("--credit-prepared-sha256")
     p.add_argument("--credit-windows",type=int)
+    p.add_argument("--credit-campaign-minutes",type=int,choices=(5,10,30))
+    p.add_argument("--credit-campaign-prior",type=Path)
+    p.add_argument("--credit-campaign-prior-sha256")
     p.add_argument("--generation-prepared",type=Path)
     p.add_argument("--generation-prepared-sha256")
     p.add_argument("--generation-checkpoint",type=Path)
@@ -406,12 +416,15 @@ def main():
         setattr(a,name,getattr(a,name).resolve())
     display=[a.display_icd is not None,a.display_driver is not None,a.display_driver_sha256 is not None]
     execution=[a.display_candidate is not None,a.display_candidate_sha256 is not None,a.accept_residual_gpu_risk]
+    campaign=[a.credit_campaign_minutes is not None,a.credit_campaign_prior is not None,a.credit_campaign_prior_sha256 is not None]
+    if any(campaign) and (not all(campaign) or not (a.prepare_display_plan or all(execution)) or not all(supplied)):
+        p.error("campaign requires exact preceding accepted output and display plan")
     if any(execution) and (not all(execution) or a.prepare_display_plan or any(display)
-            or not all(supplied) or a.credit_windows!=256 or any(common+gen+block+repair)):
-        p.error("reviewed display credit256 candidate, hash and explicit residual-risk consent required")
+            or not all(supplied) or (not all(campaign) and a.credit_windows!=256) or any(common+gen+block+repair)):
+        p.error("reviewed display credit candidate, hash and explicit residual-risk consent required")
     if a.prepare_display_plan:
-        if not all(display) or a.child or a.guard_fd is not None or not all(supplied) or a.credit_windows!=256:
-            p.error("display registration requires credit256, explicit ICD/driver/hash, no child or guard")
+        if not all(display) or a.child or a.guard_fd is not None or not all(supplied) or (not all(campaign) and a.credit_windows!=256):
+            p.error("display registration requires bounded credit, explicit ICD/driver/hash, no child or guard")
         from scripts.x369_packed_display_plan import prepare
         print(json.dumps(prepare(a),sort_keys=True))
         return
