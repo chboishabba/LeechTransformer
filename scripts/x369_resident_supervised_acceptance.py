@@ -49,6 +49,14 @@ def preflight(a):
             if sha(d/filename)!=r[key]:raise ValueError("credit shader identity")
         if sha(d/"rust"/"release"/"x369_corpus")!=r["corpus_binary_sha256"]:
             raise ValueError("credit native binary identity")
+    if a.generation_prepared is not None:
+        if not {"generation-packet-functional","generation-shader-build","generation-shader-validation"}<={s["name"] for s in r["steps"] if s["status"]=="PASS"}:
+            raise ValueError("generation acceptance incomplete")
+        for filename,key in [("x369_generation.spv","generation_spv_sha256"),
+                             ("generation-shader-receipt.json","generation_shader_receipt_sha256")]:
+            if sha(d/filename)!=r[key]:raise ValueError("generation shader identity")
+        if sha(d/"rust"/"release"/"x369_corpus")!=r["corpus_binary_sha256"]:
+            raise ValueError("generation native binary identity")
     return core,d,r
 
 def credit_source(a):
@@ -66,6 +74,18 @@ def credit_source(a):
     if sha(stream)!=m["splits"]["train"]["sha256"]:raise ValueError("credit source stream changed")
     return m,stream
 
+def generation_source(a):
+    src=SimpleNamespace(credit_prepared=a.generation_prepared,
+        credit_prepared_sha256=a.generation_prepared_sha256,credit_windows=1)
+    m,stream=credit_source(src)
+    cp=a.generation_checkpoint.resolve(strict=True)
+    if sha(cp)!=a.generation_checkpoint_sha256:raise ValueError("generation checkpoint identity")
+    if not 1<=a.generation_steps<=64 or not a.generation_prompt or len(a.generation_prompt)+a.generation_steps-1>64:
+        raise ValueError("bounded resident generation length")
+    if any(not 0<=x<m["vocab"] for x in a.generation_prompt):
+        raise ValueError("prompt outside original vocabulary")
+    return m,stream,cp
+
 def child(a):
     # The existing supervisor passes its locked open file description.
     # Reject accidental direct child invocation without the inherited guard.
@@ -77,9 +97,10 @@ def child(a):
         raise ValueError("inherited existing supervisor guard required")
     fcntl.flock(a.guard_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
     sys.path.insert(0,str(core))
-    from gpu_dashi_x369_packet import validate_packet,validate_credit_packet
+    from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet
     from gpu_dashi_shader_build import build
     credit=a.credit_prepared is not None
+    generation=a.generation_prepared is not None
     began=time.perf_counter()
     if credit:
         manifest,stream=credit_source(a)
@@ -90,6 +111,18 @@ def child(a):
         lease.write_atomic(a.output/"credit-dispatch.json",packet)
         packet_sha=sha(a.output/"credit-dispatch.json")
         kind="x369_ternary_credit_batch";shader_sha=r["credit_spv_sha256"]
+    elif generation:
+        manifest,stream,cp=generation_source(a)
+        binary=d/"rust"/"release"/"x369_corpus"
+        plan=a.output/"generation-plan"
+        subprocess.run([str(binary),"parallel-generation-plan",str(stream),manifest["training_identity"],
+            str(cp),str(a.generation_steps),str(plan),"10000000","1000000000","24",
+            *map(str,a.generation_prompt)],check=True,timeout=45)
+        packet=json.loads((plan/"dispatch.json").read_text())
+        validate_generation_packet(packet)
+        packet_sha=sha(plan/"dispatch.json")
+        oracle_sha=sha(plan/"oracle.json")
+        kind="x369_ternary_generation";shader_sha=r["generation_spv_sha256"]
     else:
         packet=json.loads((d/"dispatch.json").read_text())
         validate_packet(packet)
@@ -142,6 +175,30 @@ def child(a):
                 acceptance_includes_cpu_reference=True,**accepted,
                 **{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
             return
+        if generation:
+            if sha(plan/"oracle.json")!=oracle_sha or sha(plan/"dispatch.json")!=packet_sha:
+                raise RuntimeError("generation plan changed")
+            m2,s2,cp2=generation_source(a)
+            if m2!=manifest or s2!=stream or cp2!=cp:raise RuntimeError("generation source changed")
+            expected=json.loads((plan/"oracle.json").read_text())
+            y=[v.tolist() for v in result.pop("outputs")]
+            h=[v.tolist() for v in result.pop("histories")]
+            if y!=expected["outputs"] or h!=expected["histories"]:
+                raise RuntimeError("resident generation token/history parity mismatch")
+            generated=[id for id,status in y[0] if status==1]
+            gpu_seconds=result["submit_to_fence_ms"]/1000
+            wall_seconds=result["wall_ms"]/1000
+            lease.write_atomic(a.output/"generation-diagnostic.json",dict(schema="x369.resident.generation.v1",
+                preflight_sha256=a.preflight_sha256,prepared_sha256=a.generation_prepared_sha256,
+                checkpoint_sha256=a.generation_checkpoint_sha256,packet_sha256=packet_sha,oracle_sha256=oracle_sha,
+                source_head=a.core_head,output_parity=True,history_parity=True,native_device_execution=True,
+                prompt=a.generation_prompt,generated=generated,invalid_readout_stop=any(status==2 for _,status in y[0]),
+                requested_steps=a.generation_steps,generated_tokens=len(generated),
+                actual_generated_tokens_per_second=len(generated)/gpu_seconds if gpu_seconds>0 else None,
+                resident_wall_tokens_per_second=len(generated)/wall_seconds if wall_seconds>0 else None,
+                end_to_end_seconds=time.perf_counter()-began,physical_retirement_certified=False,
+                **{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
+            return
         expected=json.loads((d/"oracle.json").read_text())
         y=[v.tolist() for v in result.pop("outputs")]
         h=[v.tolist() for v in result.pop("histories")]
@@ -155,6 +212,7 @@ def child(a):
 def parent(a):
     preflight(a)
     if a.credit_prepared is not None:credit_source(a)
+    if a.generation_prepared is not None:generation_source(a)
     if a.guard_fd is not None:raise ValueError("guard is supervisor-owned")
     a.output.mkdir(parents=True,exist_ok=False)
     # Preserve existing headless and observer gates; no recovery override.
@@ -187,12 +245,23 @@ def main():
     p.add_argument("--credit-prepared",type=Path)
     p.add_argument("--credit-prepared-sha256")
     p.add_argument("--credit-windows",type=int)
+    p.add_argument("--generation-prepared",type=Path)
+    p.add_argument("--generation-prepared-sha256")
+    p.add_argument("--generation-checkpoint",type=Path)
+    p.add_argument("--generation-checkpoint-sha256")
+    p.add_argument("--generation-prompt",type=int,nargs="+")
+    p.add_argument("--generation-steps",type=int)
     p.add_argument("--child",action="store_true",help=argparse.SUPPRESS)
     p.add_argument("--guard-fd",type=int,help=argparse.SUPPRESS)
     a=p.parse_args()
     supplied=[a.credit_prepared is not None,a.credit_prepared_sha256 is not None,a.credit_windows is not None]
     if any(supplied) and not all(supplied):p.error('credit mode requires all three credit arguments')
     if a.credit_prepared is not None:a.credit_prepared=a.credit_prepared.resolve()
+    gen=[getattr(a,k) is not None for k in ('generation_prepared','generation_prepared_sha256',
+        'generation_checkpoint','generation_checkpoint_sha256','generation_prompt','generation_steps')]
+    if any(gen) and (not all(gen) or any(supplied)):p.error('generation requires all generation arguments, exclusive of credit mode')
+    if a.generation_prepared is not None:
+        a.generation_prepared=a.generation_prepared.resolve();a.generation_checkpoint=a.generation_checkpoint.resolve()
     for name in ("core","preflight","output","gfx803_observer_root"):
         setattr(a,name,getattr(a,name).resolve())
     if a.child:child(a)
