@@ -298,6 +298,10 @@ def main():
     p.add_argument("--generation-steps",type=int)
     p.add_argument("--block-input",type=Path)
     p.add_argument("--block-input-sha256")
+    p.add_argument("--prepare-display-plan",action="store_true",help="register credit256 candidate only; no GPU or lease mutation")
+    p.add_argument("--display-icd",type=Path)
+    p.add_argument("--display-driver",type=Path)
+    p.add_argument("--display-driver-sha256")
     p.add_argument("--child",action="store_true",help=argparse.SUPPRESS)
     p.add_argument("--guard-fd",type=int,help=argparse.SUPPRESS)
     a=p.parse_args()
@@ -315,6 +319,14 @@ def main():
         if a.block_input is not None:a.block_input=a.block_input.resolve()
     for name in ("core","preflight","output","gfx803_observer_root"):
         setattr(a,name,getattr(a,name).resolve())
+    display=[a.display_icd is not None,a.display_driver is not None,a.display_driver_sha256 is not None]
+    if a.prepare_display_plan:
+        if not all(display) or a.child or a.guard_fd is not None or not all(supplied) or a.credit_windows!=256:
+            p.error("display registration requires credit256, explicit ICD/driver/hash, no child or guard")
+        from scripts.x369_packed_display_plan import prepare
+        print(json.dumps(prepare(a),sort_keys=True))
+        return
+    if any(display):p.error("display runtime arguments are registration-only")
     if a.child:child(a)
     else:parent(a)
 if __name__=="__main__":main()
