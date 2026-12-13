@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 ROOT=Path(__file__).resolve().parents[2]
-PRIOR="0d2770e541458e0bacc1df66eda1234c3fd7490fe2e3c1d4af2794c9d2397e69"
+PRIOR="59602816c66cd7ec4234e54638a248bc42d058439b5213d70cb41117393090d6"
 ORIGINAL="ca603439528ed5137b2506f9df64f6e3e27b5080"
 
 def sha(p):

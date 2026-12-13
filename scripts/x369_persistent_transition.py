@@ -260,11 +260,60 @@ FAILED5M_HEAD="055565a555f4017b0bb6499cecb813707f3a7d1e"
 FAILED5M_BOOT="84a41ff2-4eab-4a01-8df0-8360affdc1fc"
 FAILED5M_LEASE="133eaceaecfbf6dcd7e31f1d505d0a90d8d513bebe777ce6f42da9a38243e5bd"
 
+REPLAY63_PLAN="59602816c66cd7ec4234e54638a248bc42d058439b5213d70cb41117393090d6"
+REPLAY63_HEAD="99713001596a4b3826e7b618781f910a2946fa21"
+REPLAY63_BOOT="cd8b3386-aedc-4f8b-bbf8-044cf7f61428"
+REPLAY63_PID=9760
+REPLAY63_WITNESS="19ca45161e1d34982f1913ffb10bb224e2c9e34c1f38f79d1be840e8d52eddf0"
+
+def replay63_cold_boot(lease,prior):
+    """Bind the latest exact failed replay to the existing cold checker.
+    No new admission mechanism, latch removal, or fabricated fault hash."""
+    require(sha(prior/"plan.json")==REPLAY63_PLAN,"exact step63 replay plan")
+    p=read(prior/"plan.json");start=read(prior/"run-start.json")
+    require(p["source_head"]==REPLAY63_HEAD and p["schema"]==STABILITY5M_SCHEMA
+        and p["steps"]==[8,96] and start["plan_sha256"]==REPLAY63_PLAN
+        and start["boot_id"]==REPLAY63_BOOT and not (prior/"result.json").exists()
+        and not (prior/"uninterrupted"/"step_000096.pt").exists(),
+        "exact failed step63 replay with no terminal promotion")
+    witness=Path(start["local_capture"])/"uninterrupted.failed-baseline-host.pt"
+    require(sha(witness)==REPLAY63_WITNESS,"actual retained step63 witness bytes")
+    state=lease.check_current_cold_boot()
+    require(lease.boot_id!=REPLAY63_BOOT and lease.device=="0000:01:00.0"
+        and state["stage"]=="cold_boot_operational_candidate" and state["pid"] is None
+        and state["real_recovery_admitted"] is False,"existing independent cold admission")
+    receipt=lease._verify_boot_receipt(state)
+    require(receipt["operator_cold_power_cycle_confirmed"] is True
+        and receipt["physical_retirement_certified"] is False,"actual cold-power checker")
+    archive=Path(state["cold_boot_receipt"]["path"]).parent;raw=[]
+    for i,digest in enumerate(receipt["fault_sha256"]):
+        path=archive/f"fault-{i}.json"
+        require(sha(path)==digest,"exact archived incident bytes")
+        raw.append((digest,read(path)))
+    old=[(h,v) for h,v in raw if v.get("schema")=="x369.device-lease.v1"
+        and v.get("boot_id")==REPLAY63_BOOT and v.get("pid")==REPLAY63_PID]
+    require(len(old)==1,"latest blocked lease present in independent archive")
+    digest,v=old[0];j=v["kernel_observation"];group=j["process_group_observation"]
+    require(v["status"]=="blocked" and v["device"]==lease.device and v["source_head"]==REPLAY63_HEAD
+        and v["output"]==str(prior/"uninterrupted") and v["error_type"]=="ValueError"
+        and v["exit_returncode"]==1 and j["complete"] is True and not j["fault_lines"]
+        and group["pgid"]==REPLAY63_PID and group["leader_reaped"] is True
+        and group["group_absent"] is True,"actual independently archived numerical refusal")
+    latches=[h for h,v in raw if v.get("schema")=="x369.supervisor-fault.v1"
+        and v.get("boot_id")==REPLAY63_BOOT and v.get("pid")==REPLAY63_PID
+        and v.get("pgid")==REPLAY63_PID]
+    require(bool(latches),"latest independent supervisor latch in archive")
+    return dict(boot_id=lease.boot_id,lease_state_sha256=sha(lease.state),state=state,
+        failed_plan_sha256=REPLAY63_PLAN,failed_lease_sha256=digest,
+        archived_latch_sha256=latches,witness_sha256=REPLAY63_WITNESS,
+        physical_retirement_certified=False)
+
 def diagnostic_cold_boot(lease,prior):
     """Read existing independent cold admission and the exact archived incident.
     Never changes a lease, clears a latch, or certifies physical retirement.
     """
     prior=Path(prior).resolve(strict=True)
+    if sha(prior/"plan.json")==REPLAY63_PLAN:return replay63_cold_boot(lease,prior)
     require(sha(prior/"plan.json")==FAILED5M_PLAN,"exact failed five-minute plan")
     p=read(prior/"plan.json");start=read(prior/"run-start.json")
     require(p["source_head"]==FAILED5M_HEAD and p["schema"]==STABILITY5M_SCHEMA

@@ -282,3 +282,43 @@ class DurationProfilePolicy(unittest.TestCase):
             with self.assertRaises(ValueError):phase_order(dict(plan,steps=[8,end+1]))
         for n in (0,89,175,529,176.0,"176"):
             with self.assertRaises(ValueError):stability_profile(n)
+
+
+class LatestReplay63Binding(unittest.TestCase):
+    def test_exact_latest_archive_and_witness(self):
+        from scripts.x369_persistent_transition import (diagnostic_cold_boot,REPLAY63_HEAD,
+            REPLAY63_BOOT,REPLAY63_PID,STABILITY5M_SCHEMA)
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);prior=root/"failed";prior.mkdir();archive=root/"archive";archive.mkdir()
+            def write(path,row):path.write_text(json.dumps(row))
+            write(prior/"plan.json",dict(source_head=REPLAY63_HEAD,schema=STABILITY5M_SCHEMA,steps=[8,96]))
+            pin=sha(prior/"plan.json")
+            write(prior/"run-start.json",dict(plan_sha256=pin,boot_id=REPLAY63_BOOT,local_capture=str(root)))
+            witness=root/"uninterrupted.failed-baseline-host.pt";witness.write_bytes(b"fixture")
+            old=dict(schema="x369.device-lease.v1",status="blocked",boot_id=REPLAY63_BOOT,
+                pid=REPLAY63_PID,source_head=REPLAY63_HEAD,device="0000:01:00.0",
+                output=str(prior/"uninterrupted"),error_type="ValueError",exit_returncode=1,
+                kernel_observation=dict(complete=True,fault_lines=[],process_group_observation=
+                    dict(pgid=REPLAY63_PID,leader_reaped=True,group_absent=True)))
+            write(archive/"fault-0.json",old)
+            write(archive/"fault-1.json",dict(schema="x369.supervisor-fault.v1",boot_id=REPLAY63_BOOT,
+                pid=REPLAY63_PID,pgid=REPLAY63_PID))
+            rec=dict(operator_cold_power_cycle_confirmed=True,physical_retirement_certified=False,
+                fault_sha256=[sha(archive/"fault-0.json"),sha(archive/"fault-1.json")])
+            state=dict(stage="cold_boot_operational_candidate",pid=None,real_recovery_admitted=False,
+                cold_boot_receipt=dict(path=str(archive/"receipt.json")))
+            write(root/"state.json",state)
+            lease=SimpleNamespace(boot_id="fresh",device="0000:01:00.0",state=root/"state.json",
+                check_current_cold_boot=lambda:read(root/"state.json"),_verify_boot_receipt=lambda s:rec)
+            with patch("scripts.x369_persistent_transition.REPLAY63_PLAN",pin),patch(
+                    "scripts.x369_persistent_transition.REPLAY63_WITNESS",sha(witness)):
+                self.assertEqual(diagnostic_cold_boot(lease,prior)["failed_lease_sha256"],rec["fault_sha256"][0])
+                lease.boot_id=REPLAY63_BOOT
+                with self.assertRaises(ValueError):diagnostic_cold_boot(lease,prior)
+                lease.boot_id="fresh"
+                witness.write_bytes(b"changed")
+                with self.assertRaises(ValueError):diagnostic_cold_boot(lease,prior)
+                witness.write_bytes(b"fixture")
+                rec["fault_sha256"].pop()
+                with self.assertRaises(ValueError):diagnostic_cold_boot(lease,prior)

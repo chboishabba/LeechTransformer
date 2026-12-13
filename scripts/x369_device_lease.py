@@ -330,9 +330,11 @@ class Lease:
             returned=json.loads((root/(phase+".returned.json")).read_bytes())
             s=json.loads(spec.read_bytes());plan_sha=sha(root/"plan.json")
             plan=json.loads((root/"plan.json").read_bytes())
-            stability=plan.get("schema") in ("x369.step8-stability-plan.v1","x369.step8-stability16-plan.v1","x369.step8-stability5m-plan.v1")
-            horizon=96 if plan.get("schema")=="x369.step8-stability5m-plan.v1" else (24 if plan.get("schema")=="x369.step8-stability16-plan.v1" else 20)
-            transition="x369.step8-stability5m-transition.v1" if horizon==96 else ("x369.step8-stability16-transition.v1" if horizon==24 else "x369.step8-stability-transition.v1")
+            from scripts.x369_queue_transition import STABILITY_BY_PLAN
+            profile=STABILITY_BY_PLAN.get(plan.get("schema"))
+            stability=profile is not None
+            horizon=profile["end"] if profile else None
+            transition=profile["transition"] if profile else None
             if stability and (phase!="uninterrupted" or plan.get("steps")!=[8,horizon]
                     or s.get("steps")!=horizon or s.get("chunk_steps")!=horizon-8
                     or s.get("queue_transition",{}).get("schema")!=transition):return False
