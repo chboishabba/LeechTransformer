@@ -602,3 +602,7 @@ See controlling M0–M8 roadmap and constructive geometry §44. Existing native 
 ## 26 November — original evidence inventory and bounded source admission
 
 See controlling M0–M8 roadmap and constructive geometry §45. Complete tracked-tree/release inventory did not locate authentic new-source fitted checkpoint; independent bounded audit stages and partial receipt integrity hardened, local helper tests only. Original native checkpoint/empirical evidence remains required; no replacement training or migration.
+
+## 14 December — current native deliverables handoff
+
+ [Current delivery cut](X369_TERNARY_SOURCE_ATTACHMENT_P0_20261213.md#current-delivery-cut--14-december-2026-controlling) controls the next packed ternary run (T0–T6), not original LILA claim replication. Current exact host acceptance 26/26; display-active integration open, no physical new chart run. Original claim, historic float checkpoints, matched original >=900 tok/s floor, scientific quality and release remain independent. Reuse collective original-factor transport as proposed incremental block acquisition; no new proof of general complexity or model quality.
