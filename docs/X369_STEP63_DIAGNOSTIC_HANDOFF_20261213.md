@@ -21,3 +21,10 @@ Only use that confirmation if full power-off actually occurred. The pinned check
     python docs/tools/prepare_x369_baseline_diagnostic.py --prior "$PRIOR" --old-checkout "$ORIGINAL_CHECKOUT" --output "$NEW"
 
 Prepare is CPU-only; report full readiness and plan SHA. Reopen all original source, shader/core/test and predecessor evidence. After readiness and explicit operator residual-risk consent, use existing run command once with NEW/GFX/var/tmp and --accept-residual-gpu-risk. No native driver deployment or physical recovery claim. Retain full logs and local capture path; if new baseline failure, give the emitted witness SHA/path and run the CPU-only historical classifier helper. Do not upload model tensors to GitHub. Crossed-score producer remains actual original executor replay and must not be replaced by CPU math pretending to be HIP.
+
+
+## 14 December — 5/10/30-minute profile implementation
+
+The original persistent queue transition now registers 88, 176 and 528 updates, ending at steps 96, 184 and 536 from the original step-8 checkpoint. Whole-group limits are 420, 780 and 2100 seconds; independent observer budgets are 900, 1200 and 2700 seconds. These are fixed-work approximations, not measured five/ten/thirty-minute guarantees. The existing one-second individual fence limit is unchanged. Longer scopes require the preceding successfully observed stability profile, the current exact lease and an adequate measured throughput projection. Each is an independent replay from the same step-8 source, not a continuation of the previous profile. A refusal does not authorize escalation.
+
+This implements duration scope only. The step-63 native orientation mismatch and actual operand capture remain open; the source precision reference does not prove physical parity. The changed source is deliberately not newly sealed or admitted for GPU execution here. Current archived evidence must be reconciled with the actual operator lease before another run; no cold-start or recovery command follows solely from this duration change. Full local integrated readiness remains outstanding.
