@@ -23,7 +23,7 @@ MODULES=("tests.test_x369_queue_transition","tests.test_x369_runtime_phase_isola
     "tests.test_x369_startup","tests.test_x369_parallel2_contract",
     "tests.test_x369_bounded_supervision","tests.test_x369_gfx803_observer",
     "tests.test_x369_resident_decision_parity","tests.test_x369_gate_f_readiness",
-    "tests.test_x369_setup_inventory")
+    "tests.test_x369_setup_inventory","tests.test_x369_native_orientation_exact")
 
 def test_inventory():
     # Tests are not part of source_identity's executable root set, so

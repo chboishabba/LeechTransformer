@@ -35,7 +35,7 @@ def phase_end(plan,phase):
     require(phase in phase_order(plan),"registered phase")
     return STABILITY_BY_PLAN[plan["schema"]]["end"] if plan.get("schema") in STABILITY_SCHEMAS else (12 if phase=="split12" else 16)
 
-EXTRA_CHANGED={"scripts/x369_spv_learning.py","scripts/x369_device_lease.py","scripts/x369_shader_admission.py"}
+EXTRA_CHANGED={"scripts/x369_spv_learning.py","scripts/x369_device_lease.py","scripts/x369_shader_admission.py","spv/comp/x369_live_c3_parallel2.comp"}
 EXTRA_ADDED={"models/x369_signed_port_observation.py","scripts/x369_isolated_learning.py",
     "scripts/x369_group_supervision.py","scripts/x369_persistent_transition.py",
     "scripts/x369_persistent_owner.py","scripts/run_x369_step8_persistent.py",
