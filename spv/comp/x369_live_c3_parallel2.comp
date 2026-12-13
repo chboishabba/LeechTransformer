@@ -41,21 +41,27 @@ void sync_state(){memoryBarrierBuffer();barrier();}
 // the largest finite product (bit 553) plus ceil(log2(768)) carry bits.
 // Only opened on a small legacy orientation score; no source parity waiver.
 const uint ORIENT_WORDS=18u;
-void orient_add(inout uint a[18],uint i,uint v){
+// Each selected port's lane zero exclusively owns its own two arrays.
+// Keep the fixed scratch in LDS, not per-invocation private memory.
+shared uint orientation_accumulator[2][2][18];
+void orient_add(uint slot,uint sign_index,uint i,uint v){
     while(v!=0u && i<ORIENT_WORDS){
-        uint before=a[i];a[i]+=v;v=uint(a[i]<before);i++;
+        uint before=orientation_accumulator[slot][sign_index][i];
+        uint after=before+v;
+        orientation_accumulator[slot][sign_index][i]=after;
+        v=uint(after<before);i++;
     }
 }
-void orient_product(inout uint a[18],uint lo,uint hi,uint shift){
+void orient_product(uint slot,uint sign_index,uint lo,uint hi,uint shift){
     uint i=shift/32u,k=shift%32u;
-    if(k==0u){orient_add(a,i,lo);orient_add(a,i+1u,hi);}
+    if(k==0u){orient_add(slot,sign_index,i,lo);orient_add(slot,sign_index,i+1u,hi);}
     else{
-        orient_add(a,i,lo<<k);
-        orient_add(a,i+1u,(hi<<k)|(lo>>(32u-k)));
-        orient_add(a,i+2u,hi>>(32u-k));
+        orient_add(slot,sign_index,i,lo<<k);
+        orient_add(slot,sign_index,i+1u,(hi<<k)|(lo>>(32u-k)));
+        orient_add(slot,sign_index,i+2u,hi>>(32u-k));
     }
 }
-bool orient_term(inout uint pos[18],inout uint neg[18],float a,float b){
+bool orient_term(uint slot,float a,float b){
     uint u=floatBitsToUint(a),v=floatBitsToUint(b);
     uint ea=(u>>23u)&255u,eb=(v>>23u)&255u;
     if(ea==255u||eb==255u)return false;
@@ -64,22 +70,24 @@ bool orient_term(inout uint pos[18],inout uint neg[18],float a,float b){
     if(ma==0u||mb==0u)return true;
     uint hi,lo;umulExtended(ma,mb,hi,lo);
     uint shift=max(ea,1u)+max(eb,1u)-2u;
-    if(((u^v)&0x80000000u)==0u)orient_product(pos,lo,hi,shift);
-    else orient_product(neg,lo,hi,shift);
+    orient_product(slot,(u^v)>>31u,lo,hi,shift);
     return true;
 }
-float exact_native_orientation(uint xi,uint hi,uint ob,float fallback,out bool valid){
-    uint pos[18],neg[18];
-    for(uint i=0u;i<ORIENT_WORDS;i++){pos[i]=0u;neg[i]=0u;}
+float exact_native_orientation(uint slot,uint xi,uint hi,uint ob,float fallback,out bool valid){
+    for(uint i=0u;i<ORIENT_WORDS;i++){
+        orientation_accumulator[slot][0][i]=0u;
+        orientation_accumulator[slot][1][i]=0u;
+    }
     valid=true;
     for(uint j=0u;j<p.D;j++){
-        bool a=orient_term(pos,neg,weights[ob+j],x[xi+j]);
-        bool b=orient_term(pos,neg,weights[ob+p.D+j],h[hi+j]);
+        bool a=orient_term(slot,weights[ob+j],x[xi+j]);
+        bool b=orient_term(slot,weights[ob+p.D+j],h[hi+j]);
         valid=valid&&a&&b;
     }
     for(int i=17;i>=0;i--){
-        if(pos[i]>neg[i])return 1.0;
-        if(pos[i]<neg[i])return -1.0;
+        uint a=orientation_accumulator[slot][0][i],b=orientation_accumulator[slot][1][i];
+        if(a>b)return 1.0;
+        if(a<b)return -1.0;
     }
     return fallback;
 }
@@ -137,7 +145,7 @@ void main(){
             // acceptance, including propagated recurrent state differences.
             if(!bad(z)&&abs(z)<=0.001){
                 bool valid;
-                orient[slot]=exact_native_orientation(xi,hi,ob,fallback,valid);
+                orient[slot]=exact_native_orientation(slot,xi,hi,ob,fallback,valid);
                 if(!valid)atomicOr(fault,4u);
             }
             if(bad(z))atomicOr(fault,4u);

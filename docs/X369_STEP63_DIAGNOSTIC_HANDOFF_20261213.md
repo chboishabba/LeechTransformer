@@ -37,3 +37,5 @@ The operator-reported replay has a first orientation mismatch at layer 8, row 30
 Preparation now binds the latest operator-reported failed plan 59602816, exact retained witness 19ca4516, latest boot cd8b3386 and actual archived blocked lease and supervisor latch through the existing independent cold-power checker. It does not assert the unknown latest lease hash or issue admission. Earlier incident evidence remains preserved. New long-profile performance-only return validation uses the same registered profile table as the supervisor.
 
 No GPU retry is authorized by this source change. The last recorded physical lease is blocked. Source sealing does not confer operational admission; integrated local CPU/shader readiness and actual independent admission remain required.
+
+The exact native sign scratch is now explicitly shared between two disjoint port owners (288 additional LDS bytes); the host parallel2 resource contract charges 22,400 bytes. No additional buffer, descriptor, GPU submission or host readback was introduced. The correction is still uncompiled/unqualified on hardware.
