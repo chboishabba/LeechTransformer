@@ -84,7 +84,7 @@ def admitted(a):
     core=a.core.resolve(strict=True);prepared=a.prepared.resolve(strict=True);gate=a.preflight.resolve(strict=True)
     p=verified(prepared/"manifest.json",a.prepared_sha256)
     require(p["schema"]=="x369.native-corpus.v1" and (p["architecture"]==ARCH or
-        re.fullmatch(r"parallel-panel-v1-w[1-9][0-9]{0,3}",p["architecture"]) is not None),
+        re.fullmatch(r"parallel-panel-v[12]-w[1-9][0-9]{0,3}",p["architecture"]) is not None),
         "native corpus manifest")
     g=verified(gate/"receipt.json",a.preflight_sha256)
     require(g.get("status") in ("PASS_NATIVE_CPU_ONLY","PASS_HOST_PREFLIGHT_ONLY") and
