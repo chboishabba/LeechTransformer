@@ -63,6 +63,12 @@ def preflight(a):
         for filename,key in [("x369_block_section.spv","block_spv_sha256"),
                              ("block-shader-receipt.json","block_shader_receipt_sha256")]:
             if sha(d/filename)!=r[key]:raise ValueError("block shader identity")
+    if a.repair_requests is not None:
+        if not {"device-repair-reference","block-section-functional","repair-shader-build","repair-shader-validation"}<={s["name"] for s in r["steps"] if s["status"]=="PASS"}:
+            raise ValueError("fused repair acceptance incomplete")
+        for filename,key in [("x369_block_repair.spv","repair_spv_sha256"),
+                             ("repair-shader-receipt.json","repair_shader_receipt_sha256")]:
+            if sha(d/filename)!=r[key]:raise ValueError("repair shader identity")
     return core,d,r
 
 def credit_source(a):
@@ -94,6 +100,10 @@ def generation_source(a):
             raise ValueError("bounded resident generation length")
         if any(not 0<=x<m["vocab"] for x in a.generation_prompt):
             raise ValueError("prompt outside original vocabulary")
+    if a.repair_requests is not None:
+        for path,digest in [(a.repair_witness,a.repair_witness_sha256),(a.repair_requests,a.repair_requests_sha256)]:
+            if not path.is_file() or path.stat().st_size>1<<20 or sha(path)!=digest:
+                raise ValueError("repair source identity")
     return m,stream,cp
 
 def child(a):
@@ -111,6 +121,7 @@ def child(a):
     from gpu_dashi_shader_build import build
     credit=a.credit_prepared is not None
     block=a.block_input is not None
+    repair=a.repair_requests is not None
     generation=a.generation_prepared is not None and not block
     began=time.perf_counter()
     if credit:
@@ -122,6 +133,17 @@ def child(a):
         lease.write_atomic(a.output/"credit-dispatch.json",packet)
         packet_sha=sha(a.output/"credit-dispatch.json")
         kind="x369_ternary_credit_batch";shader_sha=r["credit_spv_sha256"]
+    elif repair:
+        from gpu_dashi_x369_packet import validate_repair_packet
+        manifest,stream,cp=generation_source(a)
+        binary=d/"rust"/"release"/"x369_corpus"
+        plan=a.output/"repair-plan"
+        subprocess.run([str(binary),"parallel-block-repair-plan",str(stream),manifest["training_identity"],
+            str(cp),str(a.block_input),str(a.repair_witness),str(a.repair_requests),str(plan),
+            "10000000","1000000000","24"],check=True,timeout=45)
+        packet=json.loads((plan/"dispatch.json").read_text());validate_repair_packet(packet)
+        packet_sha=sha(plan/"dispatch.json");oracle_sha=sha(plan/"oracle.json")
+        kind="x369_ternary_block_repair";shader_sha=r["repair_spv_sha256"]
     elif block:
         from gpu_dashi_x369_packet import validate_block_packet
         manifest,stream,cp=generation_source(a)
@@ -196,6 +218,31 @@ def child(a):
                 end_to_end_seconds=elapsed,actual_training_transitions_per_second=accepted["tokens"]/elapsed,
                 acceptance_includes_cpu_reference=True,**accepted,
                 **{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
+            return
+        if repair:
+            if sha(plan/"dispatch.json")!=packet_sha or sha(plan/"oracle.json")!=oracle_sha:
+                raise RuntimeError("repair plan changed")
+            m2,s2,cp2=generation_source(a)
+            if m2!=manifest or s2!=stream or cp2!=cp:raise RuntimeError("repair source changed")
+            expected=json.loads((plan/"oracle.json").read_text())
+            y=[v.tolist() for v in result.pop("outputs")];h=[v.tolist() for v in result.pop("histories")]
+            if y!=expected["outputs"] or h!=expected["histories"]:
+                raise RuntimeError("resident repair original frontier parity mismatch")
+            rows=[row[i:i+4] for row in y[0] for i in range(0,len(row),4)]
+            elapsed=time.perf_counter()-began
+            accepted=sum(row[0]==1 for row in rows)
+            lease.write_atomic(a.output/"repair-diagnostic.json",dict(schema="x369.resident.repair.v1",
+                source_head=a.core_head,preflight_sha256=a.preflight_sha256,prepared_sha256=a.generation_prepared_sha256,
+                checkpoint_sha256=a.generation_checkpoint_sha256,anchors_sha256=a.block_input_sha256,
+                witness_sha256=a.repair_witness_sha256,requests_sha256=a.repair_requests_sha256,
+                packet_sha256=packet_sha,oracle_sha256=oracle_sha,output_parity=True,
+                native_device_execution=True,native_triples_checked=expected["native_triples_checked"],
+                blocks=packet["blocks"],rounds=packet["rounds"],accepted_requests=accepted,
+                empty_requests=sum(row[0]==2 for row in rows),frontier_refusals=sum(row[0]==3 for row in rows),
+                not_attempted=sum(row[0]==0 for row in rows),changed_original_factors=sum(row[1] for row in rows if row[0]==1),
+                zero_change_requests=sum(row[0]==1 and row[1]==0 for row in rows),
+                end_to_end_seconds=elapsed,accepted_requests_per_second=accepted/elapsed,
+                physical_retirement_certified=False,**{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
             return
         if block:
             if sha(dispatch)!=packet_sha:raise RuntimeError("block dispatch changed")
@@ -298,6 +345,10 @@ def main():
     p.add_argument("--generation-steps",type=int)
     p.add_argument("--block-input",type=Path)
     p.add_argument("--block-input-sha256")
+    p.add_argument("--repair-witness",type=Path)
+    p.add_argument("--repair-witness-sha256")
+    p.add_argument("--repair-requests",type=Path)
+    p.add_argument("--repair-requests-sha256")
     p.add_argument("--prepare-display-plan",action="store_true",help="register credit256 candidate only; no GPU or lease mutation")
     p.add_argument("--display-icd",type=Path)
     p.add_argument("--display-driver",type=Path)
@@ -317,6 +368,11 @@ def main():
             p.error('provide generation checkpoint/source plus either prompt/steps or block-input/hash, exclusive of credit mode')
         a.generation_prepared=a.generation_prepared.resolve();a.generation_checkpoint=a.generation_checkpoint.resolve()
         if a.block_input is not None:a.block_input=a.block_input.resolve()
+    repair=[getattr(a,k) is not None for k in ("repair_witness","repair_witness_sha256","repair_requests","repair_requests_sha256")]
+    if any(repair):
+        if not all(repair) or not all(block) or not all(common) or any(gen+supplied):
+            p.error("repair requires actual checkpoint, initial block anchors, complete witness and sparse request source")
+        a.repair_witness=a.repair_witness.resolve();a.repair_requests=a.repair_requests.resolve()
     for name in ("core","preflight","output","gfx803_observer_root"):
         setattr(a,name,getattr(a,name).resolve())
     display=[a.display_icd is not None,a.display_driver is not None,a.display_driver_sha256 is not None]
