@@ -116,6 +116,10 @@ def child(a):
     if a.guard_fd is None or not os.path.samestat(os.fstat(a.guard_fd),p.stat()):
         raise ValueError("inherited existing supervisor guard required")
     fcntl.flock(a.guard_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    display=None
+    if a.display_candidate is not None:
+        from scripts.x369_packed_display_execution import validate_execution
+        display=validate_execution(a,core,d,r,ROOT)
     sys.path.insert(0,str(core))
     from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet
     from gpu_dashi_shader_build import build
@@ -128,6 +132,8 @@ def child(a):
         manifest,stream=credit_source(a)
         binary=d/"rust"/"release"/"x369_corpus"
         raw=subprocess.check_output([str(binary),"parallel-credit-plan",str(stream),str(a.credit_windows)],timeout=30)
+        if display is not None and hashlib.sha256(raw).hexdigest()!=display["packet_sha256"]:
+            raise ValueError("actual credit dispatch differs from registered bytes")
         packet=json.loads(raw)
         validate_credit_packet(packet)
         lease.write_atomic(a.output/"credit-dispatch.json",packet)
@@ -181,10 +187,18 @@ def child(a):
         owner.arm(stage="resident_x369_device_create",packet_sha256=packet_sha,
                   shader_sha256=shader_sha,source_head=a.core_head)
         handles=create_vulkan_handles(VulkanDispatchConfig(device_index=a.device_index,
-            memory_mode="device_local",expected_pci_bdf=owner.device))
+            memory_mode="device_local",expected_pci_bdf=owner.device,
+            **({"queue_policy":display["queue_policy"]["policy"]} if display is not None else {})))
+        if display is not None:
+            from scripts.x369_packed_display_execution import loaded_runtime
+            try:identity=loaded_runtime(handles,display["runtime"])
+            except BaseException:
+                handles.close();raise
+            lease.write_atomic(a.output/"display-runtime.json",identity)
         owner.stage("resident_x369_build")
         resident=ResidentX369(handles,packet,diagnostic=not (credit or block),
-            expected_shader_sha256=shader_sha)
+            expected_shader_sha256=shader_sha,
+            **({"fence_timeout_ns":display["queue_policy"]["fence_timeout_ns"]} if display is not None else {}))
         owner.stage("resident_x369_submit_retire")
         result=resident.run()
         owner.stage("resident_x369_close")
@@ -302,30 +316,42 @@ def child(a):
             matched_language_quality=False,**{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
 
 def parent(a):
-    preflight(a)
+    core,d,r=preflight(a)
     if a.credit_prepared is not None:credit_source(a)
     if a.generation_prepared is not None:generation_source(a)
     if a.guard_fd is not None:raise ValueError("guard is supervisor-owned")
+    display=None;monitor=None
+    if a.display_candidate is not None:
+        from scripts.x369_packed_display_execution import validate_execution,DisplayProgress,wait_observed,publish_acceptance
+        display=validate_execution(a,core,d,r,ROOT)
     a.output.mkdir(parents=True,exist_ok=False)
-    # Preserve existing headless and observer gates; no recovery override.
-    os.environ["X369_REQUIRE_HEADLESS"]="1"
+    # Old headless path is unchanged. The display path has independent
+    # candidate/runtime/desktop evidence, not a caller-controlled env bypass.
+    if display is None:os.environ["X369_REQUIRE_HEADLESS"]="1"
+    else:
+        monitor=DisplayProgress(display["device"],a.output)
+        monitor.before()
     obs=SimpleNamespace(output=a.output,gfx803_observer_root=a.gfx803_observer_root,
         gfx803_observer_head=a.gfx803_observer_head,gfx803_observer_seconds=180)
     with passive_observation(obs,a.preflight_sha256):
         lease.GATE_OBSERVER=obs._gfx803_observer
+        observer_id=obs._gfx803_observer.id
         try:
             with lease.begin_supervision() as token:
+                if display is not None and validate_execution(a,core,d,r,ROOT)!=display:
+                    raise ValueError("candidate changed under supervision")
                 cmd=[sys.executable,str(Path(__file__).resolve()),*sys.argv[1:],
                      "--child","--guard-fd",str(token.guard.fileno())]
                 p=token.spawn(cmd,cwd=ROOT)
                 try:
-                    rc=p.wait(timeout=90)
+                    rc=p.wait(timeout=90) if monitor is None else wait_observed(p,monitor,obs._gfx803_observer,90)
                     if rc:raise subprocess.CalledProcessError(rc,cmd)
                 finally:
                     primary=sys.exc_info()[1]
-                    _,errors=lease.cleanup_supervised(p,token,primary=primary)
+                    _,errors=lease.cleanup_supervised(p,token,monitor=monitor,primary=primary)
                     lease.require_cleanup(errors,primary)
         finally:lease.GATE_OBSERVER=None
+    if display is not None:publish_acceptance(a,display,p.pid,observer_id)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -350,6 +376,9 @@ def main():
     p.add_argument("--repair-requests",type=Path)
     p.add_argument("--repair-requests-sha256")
     p.add_argument("--prepare-display-plan",action="store_true",help="register credit256 candidate only; no GPU or lease mutation")
+    p.add_argument("--display-candidate",type=Path)
+    p.add_argument("--display-candidate-sha256")
+    p.add_argument("--accept-residual-gpu-risk",action="store_true")
     p.add_argument("--display-icd",type=Path)
     p.add_argument("--display-driver",type=Path)
     p.add_argument("--display-driver-sha256")
@@ -376,6 +405,10 @@ def main():
     for name in ("core","preflight","output","gfx803_observer_root"):
         setattr(a,name,getattr(a,name).resolve())
     display=[a.display_icd is not None,a.display_driver is not None,a.display_driver_sha256 is not None]
+    execution=[a.display_candidate is not None,a.display_candidate_sha256 is not None,a.accept_residual_gpu_risk]
+    if any(execution) and (not all(execution) or a.prepare_display_plan or any(display)
+            or not all(supplied) or a.credit_windows!=256 or any(common+gen+block+repair)):
+        p.error("reviewed display credit256 candidate, hash and explicit residual-risk consent required")
     if a.prepare_display_plan:
         if not all(display) or a.child or a.guard_fd is not None or not all(supplied) or a.credit_windows!=256:
             p.error("display registration requires credit256, explicit ICD/driver/hash, no child or guard")
