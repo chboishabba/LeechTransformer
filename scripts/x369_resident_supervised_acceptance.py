@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -40,7 +41,30 @@ def preflight(a):
     for filename,key in [("dispatch.json","dispatch_sha256"),("oracle.json","oracle_sha256"),
                          ("x369_selected_ports.spv","spv_sha256"),("shader-receipt.json","shader_receipt_sha256")]:
         if sha(d/filename)!=r[key]:raise ValueError("preflight artifact mismatch: "+filename)
+    if a.credit_prepared is not None:
+        if not {"credit-batch-functional","credit-shader-build","credit-shader-validation"}<={s["name"] for s in r["steps"] if s["status"]=="PASS"}:
+            raise ValueError("credit kernel acceptance incomplete")
+        for filename,key in [("x369_credit_batch.spv","credit_spv_sha256"),
+                             ("credit-shader-receipt.json","credit_shader_receipt_sha256")]:
+            if sha(d/filename)!=r[key]:raise ValueError("credit shader identity")
+        if sha(d/"rust"/"release"/"x369_corpus")!=r["corpus_binary_sha256"]:
+            raise ValueError("credit native binary identity")
     return core,d,r
+
+def credit_source(a):
+    path=a.credit_prepared.resolve(strict=True)
+    if sha(path/"manifest.json")!=a.credit_prepared_sha256:
+        raise ValueError("credit prepared manifest identity")
+    m=json.loads((path/"manifest.json").read_text())
+    if (m.get("schema")!="x369.native-corpus.v1" or
+        m.get("architecture")!="parallel-panel-v2-w384" or m.get("evidence_ablation") is not True or
+        m.get("episode_steps")!=2 or not 1<=a.credit_windows<=m["splits"]["train"]["windows"] or
+        m["splits"]["train"]["present_support_axes"]!=0 or
+        m["splits"]["train"]["authenticated_support_axes"]!=0):
+        raise ValueError("credit batch requires admitted 384-wide all-missing transported source")
+    stream=path/"train.tokens"
+    if sha(stream)!=m["splits"]["train"]["sha256"]:raise ValueError("credit source stream changed")
+    return m,stream
 
 def child(a):
     # The existing supervisor passes its locked open file description.
@@ -53,24 +77,37 @@ def child(a):
         raise ValueError("inherited existing supervisor guard required")
     fcntl.flock(a.guard_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
     sys.path.insert(0,str(core))
-    from gpu_dashi_x369_packet import validate_packet
+    from gpu_dashi_x369_packet import validate_packet,validate_credit_packet
     from gpu_dashi_shader_build import build
-    packet=json.loads((d/"dispatch.json").read_text())
-    validate_packet(packet)
-    code,s=build("x369_ternary_selected_ports","u32")
-    if hashlib.sha256(code).hexdigest()!=r["spv_sha256"]:
+    credit=a.credit_prepared is not None
+    began=time.perf_counter()
+    if credit:
+        manifest,stream=credit_source(a)
+        binary=d/"rust"/"release"/"x369_corpus"
+        raw=subprocess.check_output([str(binary),"parallel-credit-plan",str(stream),str(a.credit_windows)],timeout=30)
+        packet=json.loads(raw)
+        validate_credit_packet(packet)
+        lease.write_atomic(a.output/"credit-dispatch.json",packet)
+        packet_sha=sha(a.output/"credit-dispatch.json")
+        kind="x369_ternary_credit_batch";shader_sha=r["credit_spv_sha256"]
+    else:
+        packet=json.loads((d/"dispatch.json").read_text())
+        validate_packet(packet)
+        packet_sha=r["dispatch_sha256"];kind="x369_ternary_selected_ports";shader_sha=r["spv_sha256"]
+    code,s=build(kind,"u32")
+    if hashlib.sha256(code).hexdigest()!=shader_sha:
         raise ValueError("runtime shader identity differs from host preflight")
     # No oracle values enter the production dispatch object or shader.
     from gpu_vulkan_dispatcher import create_vulkan_handles,VulkanDispatchConfig
     from gpu_dashi_x369_resident import ResidentX369
     with lease.device_session() as owner:
-        owner.arm(stage="resident_x369_device_create",packet_sha256=r["dispatch_sha256"],
-                  shader_sha256=r["spv_sha256"],source_head=a.core_head)
+        owner.arm(stage="resident_x369_device_create",packet_sha256=packet_sha,
+                  shader_sha256=shader_sha,source_head=a.core_head)
         handles=create_vulkan_handles(VulkanDispatchConfig(device_index=a.device_index,
             memory_mode="device_local",expected_pci_bdf=owner.device))
         owner.stage("resident_x369_build")
-        resident=ResidentX369(handles,packet,diagnostic=True,
-            expected_shader_sha256=r["spv_sha256"])
+        resident=ResidentX369(handles,packet,diagnostic=not credit,
+            expected_shader_sha256=shader_sha)
         owner.stage("resident_x369_submit_retire")
         result=resident.run()
         owner.stage("resident_x369_close")
@@ -78,6 +115,33 @@ def child(a):
         resident.close()
         handles.close()
         owner.stage("resident_x369_independent_oracle")
+        if credit:
+            # No CPU-computed values enter the shader. After physical
+            # readback verify every GPU row with the original native
+            # consumer reference before publishing a normal checkpoint.
+            values=result.pop("outputs");histories=result.pop("histories")
+            if len(values)!=1 or histories or values[0].shape!=(packet["digits"],39366):
+                raise RuntimeError("resident credit table extent")
+            table=a.output/"gpu-credit.u32"
+            with table.open("xb") as f:
+                f.write(values[0].astype("<u4",copy=False).tobytes());f.flush();os.fsync(f.fileno())
+            manifest2,stream2=credit_source(a)
+            if manifest2!=manifest or stream2!=stream:raise RuntimeError("credit source changed")
+            raw=subprocess.check_output([str(binary),"parallel-credit-commit",str(stream),
+                manifest["training_identity"],str(a.credit_windows),str(table),str(a.output/"checkpoint"),
+                "10000000","1000000000","24"],timeout=60)
+            accepted=json.loads(raw)
+            cp=a.output/"checkpoint"/accepted["checkpoint"]
+            elapsed=time.perf_counter()-began
+            lease.write_atomic(a.output/"credit-diagnostic.json",dict(schema="x369.resident.credit.v1",
+                preflight_sha256=a.preflight_sha256,prepared_sha256=a.credit_prepared_sha256,
+                source_head=a.core_head,packet_sha256=packet_sha,table_sha256=sha(table),
+                checkpoint_sha256=sha(cp),native_device_execution=True,
+                full_table_parity=True,physical_retirement_certified=False,
+                end_to_end_seconds=elapsed,actual_training_transitions_per_second=accepted["tokens"]/elapsed,
+                acceptance_includes_cpu_reference=True,**accepted,
+                **{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
+            return
         expected=json.loads((d/"oracle.json").read_text())
         y=[v.tolist() for v in result.pop("outputs")]
         h=[v.tolist() for v in result.pop("histories")]
@@ -90,6 +154,7 @@ def child(a):
 
 def parent(a):
     preflight(a)
+    if a.credit_prepared is not None:credit_source(a)
     if a.guard_fd is not None:raise ValueError("guard is supervisor-owned")
     a.output.mkdir(parents=True,exist_ok=False)
     # Preserve existing headless and observer gates; no recovery override.
@@ -119,9 +184,15 @@ def main():
     for n in ("core-head","preflight-sha256","gfx803-observer-head"):
         p.add_argument("--"+n,required=True)
     p.add_argument("--device-index",type=int,default=0)
+    p.add_argument("--credit-prepared",type=Path)
+    p.add_argument("--credit-prepared-sha256")
+    p.add_argument("--credit-windows",type=int)
     p.add_argument("--child",action="store_true",help=argparse.SUPPRESS)
     p.add_argument("--guard-fd",type=int,help=argparse.SUPPRESS)
     a=p.parse_args()
+    supplied=[a.credit_prepared is not None,a.credit_prepared_sha256 is not None,a.credit_windows is not None]
+    if any(supplied) and not all(supplied):p.error('credit mode requires all three credit arguments')
+    if a.credit_prepared is not None:a.credit_prepared=a.credit_prepared.resolve()
     for name in ("core","preflight","output","gfx803_observer_root"):
         setattr(a,name,getattr(a,name).resolve())
     if a.child:child(a)
