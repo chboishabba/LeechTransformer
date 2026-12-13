@@ -137,13 +137,16 @@ def invoke(a):
     if a.command=="audit":registration["split"]="development"
     if a.command=="generate":registration.update(prompt=a.prompt,steps=a.steps)
     if a.command=="train":registration["max_new"]=a.max_new
-    publish(out/"registration.json",registration)
     # The existing native owner checkpoints after each complete window.
     # No automatic retry, no hidden training, and no GPU fallback.
+    timeout=getattr(a,"timeout_seconds",90.0)
+    require(type(timeout) in (int,float) and 0<timeout<=90,"native invocation timeout budget")
+    registration["timeout_seconds"]=timeout
+    publish(out/"registration.json",registration)
     status="FAILED";rc=None
     with (out/"stdout.jsonl").open("xb") as stdout,(out/"stderr.log").open("xb") as stderr:
         try:
-            p0=subprocess.run(list(map(str,cmd)),stdout=stdout,stderr=stderr,timeout=90)
+            p0=subprocess.run(list(map(str,cmd)),stdout=stdout,stderr=stderr,timeout=timeout)
             rc=p0.returncode;status="PASS" if rc==0 else "FAILED"
         except subprocess.TimeoutExpired:status="TIMEOUT"
     p2,b2,_,_=admitted(a)
@@ -189,6 +192,7 @@ def main():
         for k in ("core","preflight","prepared","output"):q.add_argument("--"+k,type=Path,required=True)
         for k in ("core-head","preflight-sha256","prepared-sha256"):q.add_argument("--"+k,required=True)
         q.add_argument("--checkpoint",type=Path);q.add_argument("--checkpoint-sha256")
+        q.add_argument("--timeout-seconds",type=float,default=90.0)
         for k,v in (("cells",2000000),("work",100000000),("scope",16)):q.add_argument("--"+k,type=int,default=v)
         if name=="train":q.add_argument("--max-new",type=int,default=8)
         elif name=="evaluate":q.add_argument("--split",choices=SPLITS,required=True)
