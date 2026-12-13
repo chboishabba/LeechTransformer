@@ -1,0 +1,185 @@
+           PID: 6415 (python)
+           TID: 6415 (python)
+           UID: 1000 (c)
+           GID: 1000 (c)
+        Signal: 11 (SEGV) si_code: SEGV_MAPERR
+     Timestamp: Tue 2026-12-08 13:51:21 AEST (4min 24s ago)
+  Command Line: /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/bin/python /home/c/.gemini/antigravity/brain/66cbfe43-490c-46a8-aadf-0f4b0444b5ae/scratch/run_p9_supervised.py --child
+    Executable: /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/uv-python/cpython-3.12.15-linux-x86_64-gnu/bin/python3.12
+ Control Group: /user.slice/user-1000.slice/user@1000.service/app.slice/app-antigravity-3375.scope
+          Unit: user@1000.service
+     User Unit: app-antigravity-3375.scope
+         Slice: user-1000.slice
+     Owner UID: 1000 (c)
+       Boot ID: c788885e448f49f083bca2349c3a6581
+    Machine ID: 8bbb5ebe3dbb4874a07b58475b6a4abe
+      Hostname: cachy-lambo
+       Storage: /var/lib/systemd/coredump/core.python.1000.c788885e448f49f083bca2349c3a6581.6415.1796701881000000.zst (present)
+  Size on Disk: 16.4M
+       Message: Process 6415 (python) of user 1000 dumped core.
+                
+                Module libLLVM.so.23.1 without build-id.
+                Module libscipy_openblas-5f890258.so without build-id.
+                Stack trace of thread 6415:
+                #0  0x00007f446a460966 n/a (libvulkan_radeon.so + 0x192966)
+                #1  0x00007f446a442b2f n/a (libvulkan_radeon.so + 0x174b2f)
+                #2  0x00007f446a442ffb n/a (libvulkan_radeon.so + 0x174ffb)
+                #3  0x00007f446a4432d9 n/a (libvulkan_radeon.so + 0x1752d9)
+                #4  0x00007f446a443563 n/a (libvulkan_radeon.so + 0x175563)
+                #5  0x00007f449c0e1052 ffi_call_unix64 (_cffi_backend.cpython-312-x86_64-linux-gnu.so + 0x2d052)
+                #6  0x00007f449c0df9a8 ffi_call_int (_cffi_backend.cpython-312-x86_64-linux-gnu.so + 0x2b9a8)
+                #7  0x00007f449c0dfb23 cffistatic_ffi_call (_cffi_backend.cpython-312-x86_64-linux-gnu.so + 0x2bb23)
+                #8  0x00007f449c0c760f cdata_call (_cffi_backend.cpython-312-x86_64-linux-gnu.so + 0x1360f)
+                #9  0x0000000001825931 _PyEval_EvalFrameDefault (python3.12 + 0x1426931)
+                #10 0x000000000184452a slot_tp_init (python3.12 + 0x144552a)
+                #11 0x000000000180276d type_call (python3.12 + 0x140376d)
+                #12 0x0000000001819d82 _PyEval_EvalFrameDefault (python3.12 + 0x141ad82)
+                #13 0x000000000184452a slot_tp_init (python3.12 + 0x144552a)
+                #14 0x000000000180276d type_call (python3.12 + 0x140376d)
+                #15 0x0000000001819d82 _PyEval_EvalFrameDefault (python3.12 + 0x141ad82)
+                #16 0x00000000018a1bde PyEval_EvalCode (python3.12 + 0x14a2bde)
+                #17 0x00000000018a9c57 run_mod (python3.12 + 0x14aac57)
+                #18 0x0000000001a32085 pyrun_file (python3.12 + 0x1633085)
+                #19 0x0000000001a318ce _PyRun_SimpleFileObject (python3.12 + 0x16328ce)
+                #20 0x0000000001a316ca _PyRun_AnyFileObject (python3.12 + 0x16326ca)
+                #21 0x0000000001a31655 pymain_run_file_obj (python3.12 + 0x1632655)
+                #22 0x0000000001a3155d pymain_run_file (python3.12 + 0x163255d)
+                #23 0x0000000001adee1f Py_RunMain.warm (python3.12 + 0x16dfe1f)
+                #24 0x000000000198f08f pymain_main (python3.12 + 0x159008f)
+                #25 0x000000000198eeec main (python3.12 + 0x158feec)
+                #26 0x00007f449f54cd0e n/a (libc.so.6 + 0x27d0e)
+                #27 0x00007f449f54ce4b __libc_start_main (libc.so.6 + 0x27e4b)
+                #28 0x00000000019b8029 _start (python3.12 + 0x15b9029)
+                
+                Stack trace of thread 6429:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6431:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6430:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6432:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6499:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6504:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6505:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6433:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6552:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f446a78867e n/a (libvulkan_radeon.so + 0x4ba67e)
+                #4  0x00007f446a72a7dd n/a (libvulkan_radeon.so + 0x45c7dd)
+                #5  0x00007f446a7885ec n/a (libvulkan_radeon.so + 0x4ba5ec)
+                #6  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #7  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6502:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6553:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f446a78867e n/a (libvulkan_radeon.so + 0x4ba67e)
+                #4  0x00007f446a72a7dd n/a (libvulkan_radeon.so + 0x45c7dd)
+                #5  0x00007f446a7885ec n/a (libvulkan_radeon.so + 0x4ba5ec)
+                #6  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #7  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6435:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6500:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6501:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6503:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6434:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                ELF object binary architecture: AMD x86-64

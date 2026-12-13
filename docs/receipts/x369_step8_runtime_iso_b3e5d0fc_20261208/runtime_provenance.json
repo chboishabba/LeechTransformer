@@ -1,0 +1,45 @@
+{
+  "boot_id": "c1543976-2823-47b7-ba16-588a969aeeda",
+  "device": "0000:01:00.0",
+  "files_sha256": {
+    "final_complete_lease_state.json": "aae7b9e28e1b68c4577d92627cd907a3b2bd945874c36c27a8cb653193971ca5",
+    "hip_after.exit.json": "ee21e85bd5eca9395a86360179d7d9fa618337be2c4254b34d18da7213bf0b9c",
+    "hip_after.lease.json": "13a97f1c548e368dda3037a4efca1215b44b07a0ca786165bb53e6b481d63ec9",
+    "hip_before.exit.json": "6d70e15cf7777dc6072fea6e70f3c2a89ca6c4ece0a04deb648bbc4ba1f69414",
+    "hip_before.lease.json": "c0bab4b578d48d775d81bfb2ed0c85e2a7b24dd02657f2b8a3ea447d5e208052",
+    "kernel-child-6331-4d88e4dce7674a30ab2bdc74981aa98d.json": "5d490fc91046a533bc3f2469913f6ca093cc285dc29eebfdf139f6b5abad9138",
+    "kernel-child-6593-0650c1f1dbff441f9f155cadc378124a.json": "e2dad1f0c51c89da826002923de4faa9bf14e87d3aadd1dce41496a0979daba3",
+    "kernel-child-6836-04ea9ae05c3f44bcb679a3de956844b7.json": "1d343a528c534da50d924c9660d867b6e2371b7cf6bbbcd93c21514b387a7642",
+    "new_boot_admission_receipt.json": "864cbc0ef63574ec074378d256d8d3d89c2b573e9c1571c2f6c1ce7cf565a250",
+    "observer_finish.json": "3dd0b43de79f9813e37f90ef24944ce5d150d08f620c722dfda385f6211fa3db",
+    "observer_start.json": "003d8fdba9b72929220f431798c7f5c7903a3cefa651822a390aef780bf0c281",
+    "plan.json": "3bc44a74f68fcb14597526b283db71898d863e8c795c15f19f015fefbe0a3d3e",
+    "result.json": "06beaebdbdfad162b73b88d0c2ea799570d691f504877c1402db32cf00edb784",
+    "run-start.json": "6a633785668b7fa9714eabb56aaf5e399c6a08c6c0e9dfa87f87aae15767a1a4",
+    "runtime-isolation.log": "cbf71aae10fb217a1465c68ac4d15b3241d6eb745a4da9c353d31ebd3f93204f",
+    "vulkan_record.exit.json": "14ae1034d734c4e8bc7866fd3f1eab1384c580871d33f1d31d2b610faeec83c3",
+    "vulkan_record.json": "7ee9b11d97ad4bd9a9f0409e70fd97142928c39b4c024f8ae94c440430def03a",
+    "vulkan_record.lease.json": "a96f4d43a948183ab9e1fb61eb6362d20014c1b3ec358189de98d751c6848e53"
+  },
+  "gpu_children_started": 3,
+  "host_jsonl_sha256": "2bee1d3918b3527c864deee7cb1b58838eaaa3e42a667f3b3ceca1ae32eaffa9",
+  "kernel": "7.3.7-2-cachyos-bore",
+  "local_phase_json_sha256": {
+    "hip_after.json": "9910f81aec6631d1f71bd8dd423ce64fd908228b7867e63cdbb021c3890a02e8",
+    "hip_before.json": "58f6920c657389e9c1fda8506a8ba99e2f79795a4f5517178ea03020c59d6b66"
+  },
+  "passed": true,
+  "physical_recovery_certified": false,
+  "pinned_commits": {
+    "dashicore": "bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda",
+    "gfx803": "739e3d78a906cb2c0eddc05d56522e31cb3d0a29",
+    "lila_pr8_impl": "f52b63c88f5f15530a289d14f3e89d441d1148e4",
+    "lila_pr8_sealed": "b3e5d0fcb06fcc8a38b610007c9f7cf4674e7785",
+    "original_lila": "ca603439528ed5137b2506f9df64f6e3e27b5080"
+  },
+  "production_checkpoint_promoted": false,
+  "release_admitted": false,
+  "schema": "x369.step8-runtime-isolation-evidence.v1",
+  "vulkan_dispatches": 0,
+  "vulkan_submissions": 0
+}

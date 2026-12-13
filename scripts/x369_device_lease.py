@@ -44,6 +44,18 @@ class Lease:
         if any(self.root.glob("supervisor-fault-*.json")):
             raise ValueError("LILA device blocked: unresolved supervisor fault; independent recovery required")
         old=self.read()
+        if old is not None and (old.get("setup_only_requalified") is True
+                or old.get("same_boot_timeout_requal_receipt") is not None):
+            raise ValueError("withdrawn setup-only timeout authority cannot authorize a general lease")
+        # The historical arm path dropped scope fields. Preserve the boot
+        # refusal even if a subsequent row lost those fields.
+        for path in self.root.glob("same-boot-timeout-requal-*/receipt.json"):
+            q=json.loads(path.read_bytes())
+            if (q.get("schema")!="x369.same-boot-presubmission-timeout-requal.v1"
+                    or q.get("device")!=self.device or not q.get("boot_id")):
+                raise ValueError("unrecognized archived timeout authority")
+            if q["boot_id"]==self.boot_id:
+                raise ValueError("historical timeout requalification blocks this OS lifetime")
         if old is not None and (old.get("status")!="complete" or old.get("device")!=self.device
                 or old.get("boot_id")!=self.boot_id or old.get("physical_retirement_certified") is not False):
             raise ValueError(f"LILA device blocked: {self.state}; independent recovery admission required")
@@ -212,6 +224,10 @@ class Lease:
             kernel_observation=gap,realtime_ns=time.time_ns())
         self.persist()
         return self.row
+
+    def requalify_presubmission_timeout(self,**kwargs):
+        """Withdrawn: a scoped receipt must never publish general completion."""
+        raise ValueError("same-boot timeout requalification withdrawn; independent distinct-boot admission required")
 
     def admit_cold_boot(self,gfx_root,evidence,incident_boot_id,*,new_boot=False):
         """New OS lifetime only; never clear same-boot recovery or invent proof.
@@ -561,14 +577,25 @@ def device_session():
 if __name__=="__main__":
     import argparse
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("status","adopt-fault","recover","admit-cold-boot","admit-new-boot","check-cold-boot","requalify-software-refusal"))
+    p.add_argument("action",choices=("status","adopt-fault","recover","admit-cold-boot","admit-new-boot","check-cold-boot","requalify-software-refusal","requalify-presubmission-timeout"))
     p.add_argument("--receipt",type=Path);p.add_argument("--evidence",type=Path)
     p.add_argument("--incident-boot-id")
     p.add_argument("--gfx803-root",type=Path)
     p.add_argument("--cold-power-cycle-confirmed",action="store_true")
     p.add_argument("--accept-residual-state-risk",action="store_true")
     p.add_argument("--accept-missing-teardown-risk",action="store_true")
+    p.add_argument("--accept-sigkill-teardown-risk",action="store_true")
     a=p.parse_args();lease=local_lease()
+    if a.action=="requalify-presubmission-timeout":
+        if not a.accept_sigkill_teardown_risk:
+            p.error("explicit sigkill-teardown risk acknowledgement (--accept-sigkill-teardown-risk) required")
+        lease.root.mkdir(parents=True,exist_ok=True,mode=0o700)
+        with (lease.root/"supervisor.lock").open("a") as guard:
+            fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with lease.lock(check=False):
+                lease.requalify_presubmission_timeout(accept_sigkill_teardown_risk=True)
+        print(json.dumps(dict(state_path=str(lease.state),state=lease.read()),indent=2))
+        raise SystemExit(0)
     if a.action=="requalify-software-refusal":
         if not a.accept_missing_teardown_risk:
             p.error("explicit missing-teardown risk acknowledgement (--accept-missing-teardown-risk) required")

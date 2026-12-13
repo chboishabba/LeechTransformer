@@ -1,0 +1,61 @@
+{
+  "boot_id": "2708a364-cab5-417b-9c46-b773599dddd1",
+  "devcoredump_present_after": false,
+  "device": "0000:01:00.0",
+  "files_sha256": {
+    "archived_pid139625_supervisor_fault.json": "0a545cee2ab3250aa0d490495ffe79fda82aec37d903c486069dd8df470353ff",
+    "final_blocked_lease_state.json": "7467eac6127f8dbb56fa8187bb8bd8fcda22598a665ab70c404fece58e627d9a",
+    "kernel_child_167326.json": "dadd48cd2028fb24e2a886af901936bedf986eb332485b0b2bb05936f463103e",
+    "observer_finish.json": "6a085ddd6ecd44237a4dcdbbcb11d7395c4e83afc34de7609094c6b067c364d9",
+    "observer_start.json": "f9e9de67a66d8a40ed9c3ca2009b836685a8e18c516165883aeaed444c21f836",
+    "pid167326_supervisor_fault.json": "02557a10d13bf313a0b383be4006ee3a9728fffa3d306891057c022296126149",
+    "plan.json": "0b05be5af7911da4b7b4a0e6dc610c1cb07c089443688293a4ce6595b4eb6b45",
+    "run-start.json": "2aa6dedadfe0d09400c3bd508fab4585738b9c1d83b6c9421118ca4dd1b3c547",
+    "same_boot_timeout_requal_receipt.json": "5cacf2c662af165d89f6cfe0c559279b358d0aff1bf182aebf5a0c82a2b85d69",
+    "step8-setup-only.log": "2f9d886df919b7a649604c91b3cea5789bc246fcc9ca71ee4e9ebf0b1a228f87"
+  },
+  "host_jsonl_sha256": "b71a9b0d29efc275ea8eefc4d23fe241e0165fd257ae4452d0642d3a893d89cd",
+  "host_psi_summary": {
+    "pressure/cpu": {
+      "max_avg10": 6.57,
+      "min_avg10": 1.59,
+      "samples": 91
+    },
+    "pressure/io": {
+      "max_avg10": 51.33,
+      "min_avg10": 42.96,
+      "samples": 91
+    },
+    "pressure/memory": {
+      "max_avg10": 0.0,
+      "min_avg10": 0.0,
+      "samples": 91
+    }
+  },
+  "incident": "pid_167326_setup_only_pack_bank_embedding_timeout",
+  "kernel": "7.3.7-2-cachyos-bore",
+  "kernel_gpu_faults": 0,
+  "kfd_active_procs_after": 0,
+  "last_unmatched_stage": {
+    "bank": "embedding",
+    "elapsed_s": 9.9299,
+    "event": "begin",
+    "stage": "vulkan.setup.pack_bank"
+  },
+  "physical_retirement_certified": false,
+  "pid": 167326,
+  "pinned_commits": {
+    "dashicore": "bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda",
+    "gfx803": "739e3d78a906cb2c0eddc05d56522e31cb3d0a29",
+    "lila_pr6_impl": "502912a60d4744842c75892061158e935bdba2e5",
+    "lila_pr6_sealed": "4afa7eb5bd076500431055840f2a864aefa5080f",
+    "original_lila": "ca603439528ed5137b2506f9df64f6e3e27b5080"
+  },
+  "production_checkpoint_untouched": "88e74c7ffd4cce3e9f1c40ac678fc123fc574cd90969b848137b9d09abbf1e52",
+  "radv_icd_isolated": "/var/tmp/radv_26_2_5_isolated/radeon_icd_26_2_5.json",
+  "radv_lib_sha256": "0580ed99c59877b82218f842bbbc3625ee5e3b1230d0290176b016cc51bb445b",
+  "schema": "x369.step8-setup-timeout-evidence.v1",
+  "timeout_seconds": 90,
+  "vulkan_dispatches": 0,
+  "vulkan_submissions": 0
+}

@@ -1,0 +1,64 @@
+{
+  "boot_id": "83ccf744-b114-4c42-8627-195dae4abf52",
+  "devcoredump_present_after": false,
+  "device": "0000:01:00.0",
+  "files_sha256": {
+    "durable_dispatch_plan.json": "0cee2bce050f36aad222d85303cfc11f625dbc0fe5ec5f644355b912efa4c086",
+    "final_blocked_lease_state.json": "00f5258839258cf43476cf2185ddd2220dd85f08fcd95d408e5052baf264d8cf",
+    "kernel_child_7132.json": "c06740dfe3624d00768ef6d166b8223e4a7a0cd9542935580a0d4973647f4fb3",
+    "new_boot_admission_receipt.json": "fcf4a5cdb4bc510405b20a3c839219eedbb057020225c5c69597171bc3fba7b4",
+    "observer_finish.json": "e01e50c5315d2285e6db205bd633447ea06e3d5f193842a84bdc1336ae0b0360",
+    "observer_start.json": "138cc051fc49807d3d6f52519ea1b8a12dc985f201c502445876b0598f9eb2c0",
+    "pid7132_supervisor_fault.json": "b84dc39957c0d6bb459fc730c2a805362e75d809f63ec2f1e9fc3d0f97d2aede",
+    "plan.json": "2009f6d717a2a5532090bf24adc859ce8f9aa6b335a90a75fc9d18507b73ae6b",
+    "run-start.json": "02e70e1871b82be1dd9c733fb28422e729fb810baa467e73ac60934bd2d75da4",
+    "step8-setup-only.log": "ad6affbbd2e5b2539e1a50a95c1cf593c8a414eb30c968cdb8735af3dfd03ba7"
+  },
+  "host_jsonl_sha256": "2fc4cbbb3075777b0c452d2d2d0ce59f251e25160a8d7e925e66012c4df23d47",
+  "host_psi_summary": {
+    "pressure/cpu": {
+      "max_avg10": 2.13,
+      "min_avg10": 0.45,
+      "samples": 91
+    },
+    "pressure/io": {
+      "max_avg10": 37.13,
+      "min_avg10": 30.61,
+      "samples": 91
+    },
+    "pressure/memory": {
+      "max_avg10": 0.0,
+      "min_avg10": 0.0,
+      "samples": 91
+    }
+  },
+  "incident": "pid_7132_post_vulkan_close_hip_verify_timeout",
+  "kernel": "7.3.7-2-cachyos-bore",
+  "kernel_gpu_faults": 0,
+  "kfd_active_procs_after": 0,
+  "last_unmatched_stage": {
+    "elapsed_s": 13.595,
+    "event": "begin",
+    "stage": "snapshot.hip.verify_after_vulkan_close"
+  },
+  "physical_retirement_certified": false,
+  "pid": 7132,
+  "pinned_commits": {
+    "dashicore": "bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda",
+    "gfx803": "739e3d78a906cb2c0eddc05d56522e31cb3d0a29",
+    "lila_pr7_impl": "b833506131f0f3a2ace6e881737edf7282b490dc",
+    "lila_pr7_sealed": "ec5c9037f7150fbb7be63a0ff37ee260d6f19a9c",
+    "original_lila": "ca603439528ed5137b2506f9df64f6e3e27b5080"
+  },
+  "production_checkpoint_untouched": "88e74c7ffd4cce3e9f1c40ac678fc123fc574cd90969b848137b9d09abbf1e52",
+  "radv_icd_isolated": "/var/tmp/radv_26_2_5_isolated/radeon_icd_26_2_5.json",
+  "radv_lib_sha256": "0580ed99c59877b82218f842bbbc3625ee5e3b1230d0290176b016cc51bb445b",
+  "schema": "x369.step8-setup-timeout-evidence.v1",
+  "timeout_seconds": 90,
+  "vulkan_allocated_bytes": 787575664,
+  "vulkan_dispatches": 0,
+  "vulkan_programs_recorded": 222,
+  "vulkan_setup_completed": true,
+  "vulkan_submissions": 0,
+  "vulkan_teardown_completed": true
+}

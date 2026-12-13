@@ -1,0 +1,219 @@
+{
+  "schema": "x369.offline-literal-fixed-route-audit.v1",
+  "source_head": "bc6649c9e4c6f9b42ca446b7af26f515a8e88e11",
+  "plan_sha256": "3fb16fe9fd791187923603d21998b678403877be626173b00a1d05ca97cf09a2",
+  "result_sha256": "a7c9084409c9382c56c64130faf604709957073dd9a416069b4adff5107e07a9",
+  "reference_sha256": "cb4fd7315aa7681b4d222c61b50fb445022e82fdbba8ada864203d217d49ba5d",
+  "boot_id": "c1543976-2823-47b7-ba16-588a969aeeda",
+  "model_sha256": "78ddd16b889b94ec09c42fa8a96df625d586d4b286efd90fd4dc28abc3281f73",
+  "registered_native_fixed_exact_reported": true,
+  "gpu_children_started": 0,
+  "release_admitted": false,
+  "layers": [
+    {
+      "layer": 0,
+      "sites": 4032,
+      "counts": {
+        "order_only": 0,
+        "selection_changed": 0,
+        "slot_id_changed": 0,
+        "slot_sign_changed": 0,
+        "aligned_sign_changed_on_same_set": 0
+      },
+      "first_examples": []
+    },
+    {
+      "layer": 1,
+      "sites": 4032,
+      "counts": {
+        "order_only": 0,
+        "selection_changed": 0,
+        "slot_id_changed": 0,
+        "slot_sign_changed": 0,
+        "aligned_sign_changed_on_same_set": 0
+      },
+      "first_examples": []
+    },
+    {
+      "layer": 2,
+      "sites": 4032,
+      "counts": {
+        "order_only": 1,
+        "selection_changed": 0,
+        "slot_id_changed": 1,
+        "slot_sign_changed": 0,
+        "aligned_sign_changed_on_same_set": 0
+      },
+      "first_examples": [
+        {
+          "layer": 2,
+          "batch_row": 21,
+          "corpus_row": 2288,
+          "time": 54,
+          "literal_ids": [
+            0,
+            3
+          ],
+          "fixed_ids": [
+            3,
+            0
+          ],
+          "literal_signs": [
+            -1.0,
+            -1.0
+          ],
+          "fixed_signs": [
+            -1.0,
+            -1.0
+          ],
+          "classification": "order_only",
+          "aligned_sign_changed": false
+        }
+      ]
+    },
+    {
+      "layer": 3,
+      "sites": 4032,
+      "counts": {
+        "order_only": 0,
+        "selection_changed": 0,
+        "slot_id_changed": 0,
+        "slot_sign_changed": 0,
+        "aligned_sign_changed_on_same_set": 0
+      },
+      "first_examples": []
+    },
+    {
+      "layer": 4,
+      "sites": 4032,
+      "counts": {
+        "order_only": 0,
+        "selection_changed": 0,
+        "slot_id_changed": 0,
+        "slot_sign_changed": 0,
+        "aligned_sign_changed_on_same_set": 0
+      },
+      "first_examples": []
+    },
+    {
+      "layer": 5,
+      "sites": 4032,
+      "counts": {
+        "order_only": 0,
+        "selection_changed": 0,
+        "slot_id_changed": 0,
+        "slot_sign_changed": 0,
+        "aligned_sign_changed_on_same_set": 0
+      },
+      "first_examples": []
+    },
+    {
+      "layer": 6,
+      "sites": 4032,
+      "counts": {
+        "order_only": 0,
+        "selection_changed": 0,
+        "slot_id_changed": 0,
+        "slot_sign_changed": 0,
+        "aligned_sign_changed_on_same_set": 0
+      },
+      "first_examples": []
+    },
+    {
+      "layer": 7,
+      "sites": 4032,
+      "counts": {
+        "order_only": 0,
+        "selection_changed": 0,
+        "slot_id_changed": 0,
+        "slot_sign_changed": 0,
+        "aligned_sign_changed_on_same_set": 0
+      },
+      "first_examples": []
+    },
+    {
+      "layer": 8,
+      "sites": 4032,
+      "counts": {
+        "order_only": 0,
+        "selection_changed": 0,
+        "slot_id_changed": 0,
+        "slot_sign_changed": 0,
+        "aligned_sign_changed_on_same_set": 0
+      },
+      "first_examples": []
+    },
+    {
+      "layer": 9,
+      "sites": 4032,
+      "counts": {
+        "order_only": 0,
+        "selection_changed": 0,
+        "slot_id_changed": 0,
+        "slot_sign_changed": 0,
+        "aligned_sign_changed_on_same_set": 0
+      },
+      "first_examples": []
+    },
+    {
+      "layer": 10,
+      "sites": 4032,
+      "counts": {
+        "order_only": 0,
+        "selection_changed": 0,
+        "slot_id_changed": 0,
+        "slot_sign_changed": 0,
+        "aligned_sign_changed_on_same_set": 0
+      },
+      "first_examples": []
+    },
+    {
+      "layer": 11,
+      "sites": 4032,
+      "counts": {
+        "order_only": 0,
+        "selection_changed": 0,
+        "slot_id_changed": 0,
+        "slot_sign_changed": 0,
+        "aligned_sign_changed_on_same_set": 0
+      },
+      "first_examples": []
+    }
+  ],
+  "totals": {
+    "order_only": 1,
+    "selection_changed": 0,
+    "slot_id_changed": 1,
+    "slot_sign_changed": 0,
+    "aligned_sign_changed_on_same_set": 0
+  },
+  "first_by_batch_row": [
+    {
+      "layer": 2,
+      "batch_row": 21,
+      "corpus_row": 2288,
+      "time": 54,
+      "literal_ids": [
+        0,
+        3
+      ],
+      "fixed_ids": [
+        3,
+        0
+      ],
+      "literal_signs": [
+        -1.0,
+        -1.0
+      ],
+      "fixed_signs": [
+        -1.0,
+        -1.0
+      ],
+      "classification": "order_only",
+      "aligned_sign_changed": false
+    }
+  ],
+  "layer_site_count": 48384,
+  "literal_fixed_ordered_ids_exact": false,
+  "literal_fixed_slot_signs_exact": true
+}

@@ -38,7 +38,7 @@ def policy(spec):
         if (not isinstance(q,dict) or set(q)!={"policy","fence_timeout_ns"}
                 or q["policy"]!="graphics_compute_required" or type(q["fence_timeout_ns"]) is not int
                 or not 500_000_000<=q["fence_timeout_ns"]<=2_000_000_000
-                or p["core_head"]!="32656cb5519c2e017fd28e9bf5e06a8ca159690e" or p.get("port_mode")!="parallel2"
+                or p["core_head"]!="bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda" or p.get("port_mode")!="parallel2"
                 or p.get("tile_tokens")!=16):
             raise ValueError("pinned changed-topology diagnostic policy")
     return p
@@ -74,7 +74,7 @@ class RetainedRouteBaselineRefusal(ValueError):
     pass
 
 class ResidentAR:
-    def __init__(self,model,B,T,p):
+    def __init__(self,model,B,T,p,*,setup_only=False):
         if (model.training or model.cfg.attention_mode!="kv"
                 or not 1<=T<=min(model.cfg.block_size,512) or B<1):
             raise ValueError("ordinary original KV AR source domain")
@@ -86,13 +86,20 @@ class ResidentAR:
         # actual current HIP reservation and full registered Vulkan cap.
         if torch.cuda.memory_reserved(model.head.weight.device)+p["allocation_bytes"]>p["combined_budget_bytes"]:
             raise ValueError("startup HIP reservation plus Vulkan cap exceeds combined budget")
-        self.core=core_module(p["core_root"],p["core_head"])
+        self.setup_only=setup_only
+        with span("vulkan.setup.core_import"):
+            self.core=core_module(p["core_root"],p["core_head"])
         self.queue_diagnostic=p.get("queue_diagnostic")
         opts={} if self.queue_diagnostic is None else dict(queue_policy=self.queue_diagnostic["policy"],
             fence_timeout_ns=self.queue_diagnostic["fence_timeout_ns"])
         if self.queue_diagnostic is not None and B!=64:raise ValueError("original B64 diagnostic")
-        self.s=self.core.ResidentStream(device_index=p["device_index"],max_allocation_bytes=p["allocation_bytes"],
-            vendor_id=0x1002,shader_dir=ROOT/"spv"/"comp",**opts)
+        if setup_only:
+            if self.queue_diagnostic is None:raise ValueError("explicit diagnostic setup-only policy")
+            opts["setup_only"]=True
+        with span("vulkan.setup.stream_create",queue_policy=opts.get("queue_policy","auto")):
+            self.s=self.core.ResidentStream(device_index=p["device_index"],max_allocation_bytes=p["allocation_bytes"],
+                vendor_id=0x1002,shader_dir=ROOT/"spv"/"comp",**opts)
+        mark("vulkan.setup.queue","observed",device=self.s.device_info)
         self.core_head=p["core_head"];self.stage_layers=[];self.current_layer=None;self.plan_sha=None
         self.banks={};self.stages=[];self.observations=[];self.signatures={};self.weight_hashes={}
         self.bank_layouts={};self.bank_bytes={};self.patch_programs={};self.coordinate_patches=0
@@ -103,7 +110,10 @@ class ResidentAR:
         self.executed_segments=0;self.reused_segments=0;self.cache_hits=0;self.max_submit_seconds=0.
         self.route_cut_calls=0;self.route_cut_refusals=0;self.route_program=None
         try:
-            self.build();self.check_budget()
+            with span("vulkan.setup.build"):
+                self.build()
+            with span("vulkan.setup.budget"):
+                self.check_budget()
         except BaseException:self.s.close();raise
 
     def __enter__(self):return self
@@ -118,14 +128,17 @@ class ResidentAR:
         if paid>self.combined_budget:raise ValueError("combined Vulkan/Torch resident allocation budget")
 
     def buf(self,n,shape,dtype=np.float32):
-        if n not in self.s.slots:self.s.buffer(n,shape,dtype)
+        if n not in self.s.slots:
+            with span("vulkan.setup.buffer",name=n,shape=list(shape)):
+                self.s.buffer(n,shape,dtype)
         else:
             if self.s.slots[n][2]!=tuple(shape):raise ValueError("fixed resident slot shape")
         return n
 
     def bank(self,n,tensors,pack,packed=None):
         if n in self.banks:raise ValueError("unique resident parameter port")
-        a=pack()
+        with span("vulkan.setup.pack_bank",bank=n):
+            a=pack()
         self.buf(n,a.shape)
         self.banks[n]=(tuple(tensors),pack)
         self.bank_phase[n]=len(self.cuts)
@@ -319,8 +332,12 @@ class ResidentAR:
                 owners=set(self.stage_layers[lo:hi])
                 if len(owners)!=1:raise ValueError("ambiguous segment layer")
                 layers.append(owners.pop())
-            self.plan_sha,path=save_plan(self.s,self.segments,layers,self.core_head)
+            with span("vulkan.setup.persist_plan"):
+                self.plan_sha,path=save_plan(self.s,self.segments,layers,self.core_head)
             mark("vulkan.dispatch_plan","observed",plan_sha256=self.plan_sha,path=path)
+        if getattr(self,"setup_only",False):
+            mark("vulkan.setup.no_submit_boundary","observed",programs=len(self.s.programs),allocated_bytes=self.s.allocated)
+            return
         self.init_program.run({n:np.zeros(1,dtype=np.float32) for n in self.dummies});self.submissions+=1
         self.loaders={n:self.s.record((),uploads=(n,)) for n in self.banks}
         self.initial_loader=self.s.record((),uploads=tuple(self.banks))

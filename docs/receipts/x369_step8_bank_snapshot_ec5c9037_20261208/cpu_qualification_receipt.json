@@ -1,0 +1,72 @@
+{
+  "cpu_regression_suites": {
+    "suites": {
+      "test_x369_bank_snapshot.py": {
+        "passed": 6,
+        "seconds": 0.294
+      },
+      "test_x369_parallel2_contract.py": {
+        "passed": 2,
+        "seconds": 0.0
+      },
+      "test_x369_queue_transition.py": {
+        "passed": 5,
+        "seconds": 0.002
+      },
+      "test_x369_spv_model.py": {
+        "passed": 7,
+        "seconds": 3.822
+      }
+    },
+    "total_failed": 0,
+    "total_passed": 20
+  },
+  "files_sha256": {
+    "initial-bank-snapshot.json": "ec1019d51591c0983a43f18a7cc4210cd5d915f5cc9d97059cb184a3cebecf6e",
+    "plan.json": "2009f6d717a2a5532090bf24adc859ce8f9aa6b335a90a75fc9d18507b73ae6b"
+  },
+  "gpu_children_started": 0,
+  "lease_requalified": false,
+  "pinned_commits": {
+    "dashicore": "bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda",
+    "gfx803": "739e3d78a906cb2c0eddc05d56522e31cb3d0a29",
+    "lila_pr7_implementation": "b833506131f0f3a2ace6e881737edf7282b490dc",
+    "lila_pr7_sealed": "ec5c9037f7150fbb7be63a0ff37ee260d6f19a9c",
+    "original_lila": "ca603439528ed5137b2506f9df64f6e3e27b5080"
+  },
+  "prepare_stdout_receipt": {
+    "gpu_children_started": 0,
+    "output": "/mnt/truenas/comet-net/experiments/x369_native_translation_20261126/step8_bank_snap_ec5c9037_bfb15a46",
+    "plan_sha256": "2009f6d717a2a5532090bf24adc859ce8f9aa6b335a90a75fc9d18507b73ae6b",
+    "release_admitted": false,
+    "status": "prepared_cpu_only"
+  },
+  "release_admitted": false,
+  "schema": "x369.step8-bank-snapshot-cpu-qualification.v1",
+  "snapshot_summary": {
+    "bank_count": 100,
+    "buffer_sha256": "ba531eb95d36ba47e8d26948e739535de19cc9b78c140f306f73f07165552ea7",
+    "derived_basis": "pending_original_HIP_normalization",
+    "literal_bytes": 92439792,
+    "model_sha256": "78ddd16b889b94ec09c42fa8a96df625d586d4b286efd90fd4dc28abc3281f73",
+    "non_self_aliases": [
+      {
+        "alias": "leech_basis",
+        "name": "resonance_loss_fn.basis",
+        "object_alias": "leech_basis",
+        "shape": [
+          24,
+          24
+        ],
+        "stride": [
+          1,
+          24
+        ]
+      }
+    ],
+    "schema": "x369.initial-bank-snapshot.v1",
+    "tok_emb_head_tied": false,
+    "topology_count": 619
+  },
+  "status": "PASS"
+}

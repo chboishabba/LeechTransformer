@@ -1,0 +1,1126 @@
+           PID: 6415 (python)
+           TID: 6415 (python)
+           UID: 1000 (c)
+           GID: 1000 (c)
+        Signal: 11 (SEGV) si_code: SEGV_MAPERR
+     Timestamp: Tue 2026-12-08 13:51:21 AEST (4min 24s ago)
+  Command Line: /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/bin/python /home/c/.gemini/antigravity/brain/66cbfe43-490c-46a8-aadf-0f4b0444b5ae/scratch/run_p9_supervised.py --child
+    Executable: /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/uv-python/cpython-3.12.15-linux-x86_64-gnu/bin/python3.12
+ Control Group: /user.slice/user-1000.slice/user@1000.service/app.slice/app-antigravity-3375.scope
+          Unit: user@1000.service
+     User Unit: app-antigravity-3375.scope
+         Slice: user-1000.slice
+     Owner UID: 1000 (c)
+       Boot ID: c788885e448f49f083bca2349c3a6581
+    Machine ID: 8bbb5ebe3dbb4874a07b58475b6a4abe
+      Hostname: cachy-lambo
+       Storage: /var/lib/systemd/coredump/core.python.1000.c788885e448f49f083bca2349c3a6581.6415.1796701881000000.zst (present)
+  Size on Disk: 16.4M
+       Message: Process 6415 (python) of user 1000 dumped core.
+                
+                Module libLLVM.so.23.1 without build-id.
+                Module libscipy_openblas-5f890258.so without build-id.
+                Stack trace of thread 6415:
+                #0  0x00007f446a460966 n/a (libvulkan_radeon.so + 0x192966)
+                #1  0x00007f446a442b2f n/a (libvulkan_radeon.so + 0x174b2f)
+                #2  0x00007f446a442ffb n/a (libvulkan_radeon.so + 0x174ffb)
+                #3  0x00007f446a4432d9 n/a (libvulkan_radeon.so + 0x1752d9)
+                #4  0x00007f446a443563 n/a (libvulkan_radeon.so + 0x175563)
+                #5  0x00007f449c0e1052 ffi_call_unix64 (_cffi_backend.cpython-312-x86_64-linux-gnu.so + 0x2d052)
+                #6  0x00007f449c0df9a8 ffi_call_int (_cffi_backend.cpython-312-x86_64-linux-gnu.so + 0x2b9a8)
+                #7  0x00007f449c0dfb23 cffistatic_ffi_call (_cffi_backend.cpython-312-x86_64-linux-gnu.so + 0x2bb23)
+                #8  0x00007f449c0c760f cdata_call (_cffi_backend.cpython-312-x86_64-linux-gnu.so + 0x1360f)
+                #9  0x0000000001825931 _PyEval_EvalFrameDefault (python3.12 + 0x1426931)
+                #10 0x000000000184452a slot_tp_init (python3.12 + 0x144552a)
+                #11 0x000000000180276d type_call (python3.12 + 0x140376d)
+                #12 0x0000000001819d82 _PyEval_EvalFrameDefault (python3.12 + 0x141ad82)
+                #13 0x000000000184452a slot_tp_init (python3.12 + 0x144552a)
+                #14 0x000000000180276d type_call (python3.12 + 0x140376d)
+                #15 0x0000000001819d82 _PyEval_EvalFrameDefault (python3.12 + 0x141ad82)
+                #16 0x00000000018a1bde PyEval_EvalCode (python3.12 + 0x14a2bde)
+                #17 0x00000000018a9c57 run_mod (python3.12 + 0x14aac57)
+                #18 0x0000000001a32085 pyrun_file (python3.12 + 0x1633085)
+                #19 0x0000000001a318ce _PyRun_SimpleFileObject (python3.12 + 0x16328ce)
+                #20 0x0000000001a316ca _PyRun_AnyFileObject (python3.12 + 0x16326ca)
+                #21 0x0000000001a31655 pymain_run_file_obj (python3.12 + 0x1632655)
+                #22 0x0000000001a3155d pymain_run_file (python3.12 + 0x163255d)
+                #23 0x0000000001adee1f Py_RunMain.warm (python3.12 + 0x16dfe1f)
+                #24 0x000000000198f08f pymain_main (python3.12 + 0x159008f)
+                #25 0x000000000198eeec main (python3.12 + 0x158feec)
+                #26 0x00007f449f54cd0e n/a (libc.so.6 + 0x27d0e)
+                #27 0x00007f449f54ce4b __libc_start_main (libc.so.6 + 0x27e4b)
+                #28 0x00000000019b8029 _start (python3.12 + 0x15b9029)
+                
+                Stack trace of thread 6429:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6431:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6430:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6432:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6499:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6504:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6505:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6433:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6552:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f446a78867e n/a (libvulkan_radeon.so + 0x4ba67e)
+                #4  0x00007f446a72a7dd n/a (libvulkan_radeon.so + 0x45c7dd)
+                #5  0x00007f446a7885ec n/a (libvulkan_radeon.so + 0x4ba5ec)
+                #6  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #7  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6502:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6553:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f446a78867e n/a (libvulkan_radeon.so + 0x4ba67e)
+                #4  0x00007f446a72a7dd n/a (libvulkan_radeon.so + 0x45c7dd)
+                #5  0x00007f446a7885ec n/a (libvulkan_radeon.so + 0x4ba5ec)
+                #6  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #7  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6435:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6500:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6501:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6503:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f44834ed9df blas_thread_server (libscipy_openblas-5f890258.so + 0x5e69df)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                
+                Stack trace of thread 6434:
+                #0  0x00007f449f5da9e2 n/a (libc.so.6 + 0xb59e2)
+                #1  0x00007f449f5ce04a n/a (libc.so.6 + 0xa904a)
+                #2  0x00007f449f5d0c30 pthread_cond_wait (libc.so.6 + 0xabc30)
+                #3  0x00007f449cfca81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f449f5d18ff n/a (libc.so.6 + 0xac8ff)
+                #5  0x00007f449f67402c n/a (libc.so.6 + 0x14f02c)
+                ELF object binary architecture: AMD x86-64
+
+
+warning: Loadable section ".dynstr" outside of ELF segments
+  in /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/uv-python/cpython-3.12.15-linux-x86_64-gnu/bin/python3.12
+
+This GDB supports auto-downloading debuginfo from the following URLs:
+  <https://debuginfod.archlinux.org>
+  <https://debuginfod.cachyos.org>
+Enable debuginfod for this session? (y or [n]) [answered N; input not from terminal]
+Debuginfod has been disabled.
+To make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.
+
+warning: core file may not match specified executable file.
+[New LWP 6415 (id 1)]
+[New LWP 6429 (id 2)]
+[New LWP 6431 (id 3)]
+[New LWP 6430 (id 4)]
+[New LWP 6432 (id 5)]
+[New LWP 6499 (id 6)]
+[New LWP 6504 (id 7)]
+[New LWP 6505 (id 8)]
+[New LWP 6433 (id 9)]
+[New LWP 6552 (id 10)]
+[New LWP 6502 (id 11)]
+[New LWP 6553 (id 12)]
+[New LWP 6435 (id 13)]
+[New LWP 6500 (id 14)]
+[New LWP 6501 (id 15)]
+[New LWP 6503 (id 16)]
+[New LWP 6434 (id 17)]
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/usr/lib/libthread_db.so.1".
+Core was generated by `/nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/bin/python /home/c/.gemini/antigravity/brain/66cbfe43-490c-46a8-aadf-0f4b0444b5ae/scratch/run_p9_supervised.py --child'.
+Program terminated with signal SIGSEGV, Segmentation fault.
+#0  0x00007f446a460966 in ?? () from /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+[Current thread is 1 (Thread 0x7f449f522780 (LWP 6415))]
+From                To                  Syms Read   Shared Object Library
+0x00007f449f898000  0x00007f449f89d000  Yes (*)     /usr/lib/libpthread.so.0
+0x00007f449f893000  0x00007f449f898000  Yes (*)     /usr/lib/libdl.so.2
+0x00007f449f88e000  0x00007f449f893000  Yes (*)     /usr/lib/libutil.so.1
+0x00007f449f786000  0x00007f449f88e000  Yes (*)     /usr/lib/libm.so.6
+0x00007f449f781000  0x00007f449f786000  Yes (*)     /usr/lib/librt.so.1
+0x00007f449f525000  0x00007f449f77f000  Yes (*)     /usr/lib/libc.so.6
+0x00007f449f8e8000  0x00007f449f92f000  Yes (*)     /lib64/ld-linux-x86-64.so.2
+0x00007f449e2a7000  0x00007f449ec94000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so
+0x00007f449cb95000  0x00007f449e2a7000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-fdde5778.so
+0x00007f449c868000  0x00007f449cb95000  Yes (*)     /usr/lib/libstdc++.so.6
+0x00007f449c832000  0x00007f449c868000  Yes (*)     /usr/lib/libgcc_s.so.1
+0x00007f449c200000  0x00007f449c800000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/../../numpy.libs/libgfortran-040039e1-0352e75f.so.5.0.0
+0x00007f449be00000  0x00007f449c200000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/../../numpy.libs/libquadmath-96973f99-934c22de.so.0.0.0
+0x00007f449c7fa000  0x00007f449c832000  Yes (*)     /usr/lib/libz.so.1
+0x00007f449c6c8000  0x00007f449c6fa000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/linalg/_umath_linalg.cpython-312-x86_64-linux-gnu.so
+0x00007f449c0b4000  0x00007f449c100000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/_cffi_backend.cpython-312-x86_64-linux-gnu.so
+0x00007f4485f54000  0x00007f4486000000  Yes (*)     /usr/lib/libvulkan.so.1
+0x00007f449c068000  0x00007f449c0b4000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_bounded_integers.cpython-312-x86_64-linux-gnu.so
+0x00007f449ec95000  0x00007f449ecc6000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/bit_generator.cpython-312-x86_64-linux-gnu.so
+0x00007f4485f1b000  0x00007f4485f54000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_common.cpython-312-x86_64-linux-gnu.so
+0x00007f4485e5d000  0x00007f4485f1b000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_generator.cpython-312-x86_64-linux-gnu.so
+0x00007f449c047000  0x00007f449c068000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_pcg64.cpython-312-x86_64-linux-gnu.so
+0x00007f4485e3f000  0x00007f4485e5d000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_mt19937.cpython-312-x86_64-linux-gnu.so
+0x00007f4485e23000  0x00007f4485e3f000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_philox.cpython-312-x86_64-linux-gnu.so
+0x00007f449c6b4000  0x00007f449c6c8000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_sfc64.cpython-312-x86_64-linux-gnu.so
+0x00007f44858cb000  0x00007f448595b000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/mtrand.cpython-312-x86_64-linux-gnu.so
+0x00007f4485e0e000  0x00007f4485e23000  Yes (*)     /var/tmp/scipy_site/scipy/_lib/_ccallback_c.cpython-312-x86_64-linux-gnu.so
+0x00007f4485ddf000  0x00007f4485e0e000  Yes (*)     /var/tmp/scipy_site/scipy/_cyutility.cpython-312-x86_64-linux-gnu.so
+0x00007f44857ec000  0x00007f44858cb000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/_fblas.cpython-312-x86_64-linux-gnu.so
+0x00007f4482f07000  0x00007f4484616000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/../../scipy.libs/libscipy_openblas-5f890258.so
+0x00007f4484a00000  0x00007f4485000000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/../../scipy.libs/libgfortran-83c28eba.so.5.0.0
+0x00007f4482c00000  0x00007f4483000000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/../../scipy.libs/libquadmath-2284e583.so.0.0.0
+0x00007f4485404000  0x00007f448564c000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/_flapack.cpython-312-x86_64-linux-gnu.so
+0x00007f4485b87000  0x00007f4485bdc000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/_batched_linalg.cpython-312-x86_64-linux-gnu.so
+0x00007f448576e000  0x00007f44857ec000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/fft/_pocketfft_umath.cpython-312-x86_64-linux-gnu.so
+0x00007f4484747000  0x00007f4484a00000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/charset_normalizer/cd.cpython-312-x86_64-linux-gnu.so
+0x00007f44853bb000  0x00007f4485404000  Yes (*)     /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/charset_normalizer/md.cpython-312-x86_64-linux-gnu.so
+0x00007f4485289000  0x00007f44852bb000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/_cythonized_array_utils.cpython-312-x86_64-linux-gnu.so
+0x00007f4485b6a000  0x00007f4485b87000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/_solve_toeplitz.cpython-312-x86_64-linux-gnu.so
+0x00007f448525d000  0x00007f4485289000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/_internal_matfuncs.cpython-312-x86_64-linux-gnu.so
+0x00007f4485754000  0x00007f448576e000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/_linalg_pythran.cpython-312-x86_64-linux-gnu.so
+0x00007f4484efd000  0x00007f4484f4b000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/_decomp_update.cpython-312-x86_64-linux-gnu.so
+0x00007f4484ed8000  0x00007f4484efd000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/cython_blas.cpython-312-x86_64-linux-gnu.so
+0x00007f4482ea1000  0x00007f4482f07000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/cython_lapack.cpython-312-x86_64-linux-gnu.so
+0x00007f446eee4000  0x00007f446f2f9000  Yes (*)     /var/tmp/scipy_site/scipy/sparse/_sparsetools.cpython-312-x86_64-linux-gnu.so
+0x00007f446ee7d000  0x00007f446eee4000  Yes (*)     /var/tmp/scipy_site/scipy/sparse/_csparsetools.cpython-312-x86_64-linux-gnu.so
+0x00007f446ee17000  0x00007f446ee7d000  Yes (*)     /var/tmp/scipy_site/scipy/sparse/linalg/_dsolve/_superlu.cpython-312-x86_64-linux-gnu.so
+0x00007f4484ea3000  0x00007f4484ed8000  Yes (*)     /var/tmp/scipy_site/scipy/sparse/linalg/_eigen/arpack/_arpacklib.cpython-312-x86_64-linux-gnu.so
+0x00007f4484723000  0x00007f4484747000  Yes (*)     /var/tmp/scipy_site/scipy/sparse/linalg/_propack.cpython-312-x86_64-linux-gnu.so
+0x00007f448524b000  0x00007f448525d000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_group_columns.cpython-312-x86_64-linux-gnu.so
+0x00007f4482e6e000  0x00007f4482ea1000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_trlib/_trlib.cpython-312-x86_64-linux-gnu.so
+0x00007f4482e5b000  0x00007f4482e6e000  Yes (*)     /var/tmp/scipy_site/scipy/_lib/messagestream.cpython-312-x86_64-linux-gnu.so
+0x00007f4488200000  0x00007f448820e000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_lbfgsb.cpython-312-x86_64-linux-gnu.so
+0x00007f446edf5000  0x00007f446ee17000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_moduleTNC.cpython-312-x86_64-linux-gnu.so
+0x00007f4485b5b000  0x00007f4485b6a000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_slsqplib.cpython-312-x86_64-linux-gnu.so
+0x00007f4482e42000  0x00007f4482e5b000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_minpack.cpython-312-x86_64-linux-gnu.so
+0x00007f4484716000  0x00007f4484723000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_lsq/givens_elimination.cpython-312-x86_64-linux-gnu.so
+0x00007f449c041000  0x00007f449c047000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_zeros.cpython-312-x86_64-linux-gnu.so
+0x00007f446e766000  0x00007f446ecf5000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_highspy/_core.cpython-312-x86_64-linux-gnu.so
+0x00007f446e715000  0x00007f446e766000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_highspy/_highs_options.cpython-312-x86_64-linux-gnu.so
+0x00007f446e665000  0x00007f446e715000  Yes (*)     /var/tmp/scipy_site/scipy/linalg/_decomp_interpolative.cpython-312-x86_64-linux-gnu.so
+0x00007f446e64e000  0x00007f446e665000  Yes (*)     /var/tmp/scipy_site/scipy/_lib/_uarray/_uarray.cpython-312-x86_64-linux-gnu.so
+0x00007f446e4f9000  0x00007f446e64e000  Yes (*)     /var/tmp/scipy_site/scipy/special/_ufuncs.cpython-312-x86_64-linux-gnu.so
+0x00007f446e33a000  0x00007f446e4f9000  Yes (*)     /var/tmp/scipy_site/scipy/special/_ufuncs_cxx.cpython-312-x86_64-linux-gnu.so
+0x00007f446e31e000  0x00007f446e33a000  Yes (*)     /var/tmp/scipy_site/scipy/special/_ellip_harm_2.cpython-312-x86_64-linux-gnu.so
+0x00007f446e1a3000  0x00007f446e31e000  Yes (*)     /var/tmp/scipy_site/scipy/special/_special_ufuncs.cpython-312-x86_64-linux-gnu.so
+0x00007f446dfd5000  0x00007f446e0a3000  Yes (*)     /var/tmp/scipy_site/scipy/special/_gufuncs.cpython-312-x86_64-linux-gnu.so
+0x00007f446df9f000  0x00007f446dfd5000  Yes (*)     /var/tmp/scipy_site/scipy/special/_specfun.cpython-312-x86_64-linux-gnu.so
+0x00007f446df91000  0x00007f446df9f000  Yes (*)     /var/tmp/scipy_site/scipy/special/_comb.cpython-312-x86_64-linux-gnu.so
+0x00007f446dcbe000  0x00007f446de91000  Yes (*)     /var/tmp/scipy_site/scipy/fft/_duccfft/pyduccfft.cpython-312-x86_64-linux-gnu.so
+0x00007f446dc94000  0x00007f446dcbe000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_bglu_dense.cpython-312-x86_64-linux-gnu.so
+0x00007f448574e000  0x00007f4485754000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_lsap.cpython-312-x86_64-linux-gnu.so
+0x00007f446dc6b000  0x00007f446dc94000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_pava_pybind.cpython-312-x86_64-linux-gnu.so
+0x00007f446dbb9000  0x00007f446dc6b000  Yes (*)     /var/tmp/scipy_site/scipy/spatial/_ckdtree.cpython-312-x86_64-linux-gnu.so
+0x00007f446dba5000  0x00007f446dbb9000  Yes (*)     /var/tmp/scipy_site/scipy/spatial/_hausdorff.cpython-312-x86_64-linux-gnu.so
+0x00007f446db25000  0x00007f446dba5000  Yes (*)     /var/tmp/scipy_site/scipy/spatial/_distance_pybind.cpython-312-x86_64-linux-gnu.so
+0x00007f446db08000  0x00007f446db25000  Yes (*)     /var/tmp/scipy_site/scipy/spatial/_distance_wrap.cpython-312-x86_64-linux-gnu.so
+0x00007f446da2f000  0x00007f446db08000  Yes (*)     /var/tmp/scipy_site/scipy/spatial/_qhull.cpython-312-x86_64-linux-gnu.so
+0x00007f446da1e000  0x00007f446da2f000  Yes (*)     /var/tmp/scipy_site/scipy/spatial/_voronoi.cpython-312-x86_64-linux-gnu.so
+0x00007f446d998000  0x00007f446da1e000  Yes (*)     /var/tmp/scipy_site/scipy/spatial/transform/_rotation_cy.cpython-312-x86_64-linux-gnu.so
+0x00007f446d85e000  0x00007f446d898000  Yes (*)     /var/tmp/scipy_site/scipy/spatial/transform/_rigid_transform_cy.cpython-312-x86_64-linux-gnu.so
+0x00007f446d852000  0x00007f446d85e000  Yes (*)     /var/tmp/scipy_site/scipy/optimize/_direct.cpython-312-x86_64-linux-gnu.so
+0x00007f446a2ce000  0x00007f446b800000  Yes (*)     /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+0x00007f4460f8b000  0x00007f446a2ce000  Yes (*)     /usr/lib/libLLVM.so.23.1
+0x00007f446d844000  0x00007f446d852000  Yes (*)     /usr/lib/libdrm_amdgpu.so.1
+0x00007f446d825000  0x00007f446d844000  Yes (*)     /usr/lib/libelf.so.1
+0x00007f446d81e000  0x00007f446d825000  Yes (*)     /usr/lib/libxcb-dri3.so.0
+0x00007f446d80d000  0x00007f446d81e000  Yes (*)     /usr/lib/libwayland-client.so.0
+0x00007f4460e63000  0x00007f4460f8b000  Yes (*)     /usr/lib/libzstd.so.1
+0x00007f4460e4a000  0x00007f4460e63000  Yes (*)     /usr/lib/libdrm.so.2
+0x00007f4460e1d000  0x00007f4460e4a000  Yes (*)     /usr/lib/libxcb.so.1
+0x00007f4484e9e000  0x00007f4484ea3000  Yes (*)     /usr/lib/libX11-xcb.so.1
+0x00007f446d808000  0x00007f446d80d000  Yes (*)     /usr/lib/libxcb-present.so.0
+0x00007f4460e14000  0x00007f4460e1d000  Yes (*)     /usr/lib/libxcb-xfixes.so.0
+0x00007f4460e0b000  0x00007f4460e14000  Yes (*)     /usr/lib/libxcb-sync.so.1
+0x00007f4460df9000  0x00007f4460e0b000  Yes (*)     /usr/lib/libxcb-randr.so.0
+0x00007f446d803000  0x00007f446d808000  Yes (*)     /usr/lib/libxcb-shm.so.0
+0x00007f4460df4000  0x00007f4460df9000  Yes (*)     /usr/lib/libxshmfence.so.1
+0x00007f4460def000  0x00007f4460df4000  Yes (*)     /usr/lib/libxcb-keysyms.so.1
+0x00007f4460db5000  0x00007f4460def000  Yes (*)     /usr/lib/libdisplay-info.so.3
+0x00007f4460d65000  0x00007f4460db5000  Yes (*)     /usr/lib/libudev.so.1
+0x00007f4460d2b000  0x00007f4460d65000  Yes (*)     /usr/lib/libexpat.so.1
+0x00007f4460b3b000  0x00007f4460d2b000  Yes (*)     /usr/lib/libSPIRV-Tools.so
+0x00007f4460b2b000  0x00007f4460b3b000  Yes (*)     /usr/lib/libffi.so.8
+0x00007f4460adf000  0x00007f4460b2b000  Yes (*)     /usr/lib/libedit.so.0
+0x00007f4460960000  0x00007f4460adf000  Yes (*)     /usr/lib/libxml2.so.16
+0x00007f446095b000  0x00007f4460960000  Yes (*)     /usr/lib/libXau.so.6
+0x00007f4460953000  0x00007f446095b000  Yes (*)     /usr/lib/libXdmcp.so.6
+0x00007f44608d0000  0x00007f4460953000  Yes (*)     /usr/lib/libncursesw.so.6
+0x00007f4460682000  0x00007f44608d0000  Yes (*)     /usr/lib/libicuuc.so.78
+0x00007f445e6ed000  0x00007f4460682000  Yes (*)     /usr/lib/libicudata.so.78
+0x00007f445e6ce000  0x00007f445e6ed000  Yes (*)     /usr/lib/libVkLayer_MESA_device_select.so
+(*): Shared library is missing debugging information.
+rax            0x0                 0
+rbx            0x84dd330           139318064
+rcx            0x84ab440           139113536
+rdx            0x0                 0
+rsi            0x0                 0
+rdi            0x7f449f775ac0      139932709903040
+rbp            0x7ffea0d8fd70      0x7ffea0d8fd70
+rsp            0x7ffea0d8fa70      0x7ffea0d8fa70
+r8             0x0                 0
+r9             0x7468200           122061312
+r10            0x7ffea0d8f5f0      140731596994032
+r11            0x7f449f92ca90      139932711701136
+r12            0x84dd330           139318064
+r13            0x7ffea0d8fe60      140731596996192
+r14            0x0                 0
+r15            0x0                 0
+rip            0x7f446a460966      0x7f446a460966
+eflags         0x10246             [ PF ZF IF RF ]
+cs             0x33                51
+ss             0x2b                43
+ds             0x0                 0
+es             0x0                 0
+fs             0x0                 0
+gs             0x0                 0
+fs_base        0x7f449f522780      139932707465088
+gs_base        0x0                 0
+
+Thread 17 (Thread 0x7f44895fa6c0 (LWP 6434)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f449cfca81b in blas_thread_server () from /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-fdde5778.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 16 (Thread 0x7f4470bfb6c0 (LWP 6503)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f44834ed9df in blas_thread_server () from /var/tmp/scipy_site/scipy/linalg/../../scipy.libs/libscipy_openblas-5f890258.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 15 (Thread 0x7f4471bfd6c0 (LWP 6501)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f44834ed9df in blas_thread_server () from /var/tmp/scipy_site/scipy/linalg/../../scipy.libs/libscipy_openblas-5f890258.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 14 (Thread 0x7f44723fe6c0 (LWP 6500)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f44834ed9df in blas_thread_server () from /var/tmp/scipy_site/scipy/linalg/../../scipy.libs/libscipy_openblas-5f890258.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 13 (Thread 0x7f4488df96c0 (LWP 6435)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f449cfca81b in blas_thread_server () from /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-fdde5778.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 12 (Thread 0x7f445dac66c0 (LWP 6553)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f446a78867e in ?? () from /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+#4  0x00007f446a72a7dd in ?? () from /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+#5  0x00007f446a7885ec in ?? () from /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+#6  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#7  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 11 (Thread 0x7f44713fc6c0 (LWP 6502)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f44834ed9df in blas_thread_server () from /var/tmp/scipy_site/scipy/linalg/../../scipy.libs/libscipy_openblas-5f890258.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 10 (Thread 0x7f445e4ca6c0 (LWP 6552)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f446a78867e in ?? () from /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+#4  0x00007f446a72a7dd in ?? () from /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+#5  0x00007f446a7885ec in ?? () from /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+#6  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#7  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 9 (Thread 0x7f4489dfb6c0 (LWP 6433)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f449cfca81b in blas_thread_server () from /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-fdde5778.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 8 (Thread 0x7f446fbf96c0 (LWP 6505)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f44834ed9df in blas_thread_server () from /var/tmp/scipy_site/scipy/linalg/../../scipy.libs/libscipy_openblas-5f890258.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 7 (Thread 0x7f44703fa6c0 (LWP 6504)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f44834ed9df in blas_thread_server () from /var/tmp/scipy_site/scipy/linalg/../../scipy.libs/libscipy_openblas-5f890258.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 6 (Thread 0x7f4472bff6c0 (LWP 6499)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f44834ed9df in blas_thread_server () from /var/tmp/scipy_site/scipy/linalg/../../scipy.libs/libscipy_openblas-5f890258.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 5 (Thread 0x7f448a5fc6c0 (LWP 6432)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f449cfca81b in blas_thread_server () from /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-fdde5778.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 4 (Thread 0x7f448b5fe6c0 (LWP 6430)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f449cfca81b in blas_thread_server () from /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-fdde5778.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 3 (Thread 0x7f448adfd6c0 (LWP 6431)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f449cfca81b in blas_thread_server () from /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-fdde5778.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 2 (Thread 0x7f448bdff6c0 (LWP 6429)):
+#0  0x00007f449f5da9e2 in ?? () from /usr/lib/libc.so.6
+#1  0x00007f449f5ce04a in ?? () from /usr/lib/libc.so.6
+#2  0x00007f449f5d0c30 in pthread_cond_wait () from /usr/lib/libc.so.6
+#3  0x00007f449cfca81b in blas_thread_server () from /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/../../numpy.libs/libscipy_openblas64_-fdde5778.so
+#4  0x00007f449f5d18ff in ?? () from /usr/lib/libc.so.6
+#5  0x00007f449f67402c in ?? () from /usr/lib/libc.so.6
+
+Thread 1 (Thread 0x7f449f522780 (LWP 6415)):
+#0  0x00007f446a460966 in ?? () from /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+#1  0x00007f446a442b2f in ?? () from /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+#2  0x00007f446a442ffb in ?? () from /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+#3  0x00007f446a4432d9 in ?? () from /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+#4  0x00007f446a443563 in ?? () from /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so
+#5  0x00007f449c0e1052 in ffi_call_unix64 () from /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/_cffi_backend.cpython-312-x86_64-linux-gnu.so
+#6  0x00007f449c0df9a8 in ffi_call_int () from /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/_cffi_backend.cpython-312-x86_64-linux-gnu.so
+#7  0x00007f449c0dfb23 in cffistatic_ffi_call () from /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/_cffi_backend.cpython-312-x86_64-linux-gnu.so
+#8  0x00007f449c0c760f in cdata_call () from /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/_cffi_backend.cpython-312-x86_64-linux-gnu.so
+#9  0x0000000001825931 in _PyEval_EvalFrameDefault ()
+#10 0x000000000184452a in slot_tp_init ()
+#11 0x000000000180276d in type_call ()
+#12 0x0000000001819d82 in _PyEval_EvalFrameDefault ()
+#13 0x000000000184452a in slot_tp_init ()
+#14 0x000000000180276d in type_call ()
+#15 0x0000000001819d82 in _PyEval_EvalFrameDefault ()
+#16 0x00000000018a1bde in PyEval_EvalCode ()
+#17 0x00000000018a9c57 in run_mod ()
+#18 0x0000000001a32085 in pyrun_file ()
+#19 0x0000000001a318ce in _PyRun_SimpleFileObject ()
+#20 0x0000000001a316ca in _PyRun_AnyFileObject ()
+#21 0x0000000001a31655 in pymain_run_file_obj ()
+#22 0x0000000001a3155d in pymain_run_file ()
+#23 0x0000000001adee1f in Py_RunMain.warm ()
+#24 0x000000000198f08f in pymain_main ()
+#25 0x000000000198eeec in main ()
+No symbol matches $pc.
+   0x7f446a460946:	lea    (%rax,%rax,4),%eax
+   0x7f446a460949:	mov    -0x2e0(%rbp),%rdi
+   0x7f446a460950:	shl    $0x6,%rax
+   0x7f446a460954:	lea    0x1e0(%r12,%rax,1),%rax
+   0x7f446a46095c:	push   %rax
+   0x7f446a46095d:	vzeroupper
+   0x7f446a460960:	addr32 call 0x7f446ac4a610
+=> 0x7f446a460966:	or     %r15b,0x40(%rax)
+   0x7f446a46096a:	mov    %rax,%rbx
+   0x7f446a46096d:	pop    %rdx
+   0x7f446a46096e:	pop    %rcx
+   0x7f446a46096f:	test   %r15b,%r15b
+   0x7f446a460972:	je     0x7f446a4609ad
+   0x7f446a460974:	mov    0x30(%rax),%r15
+   0x7f446a460978:	jmp    0x7f446a460988
+   0x7f446a46097a:	nopw   0x0(%rax,%rax,1)
+Mapped address spaces:
+
+Start Addr         End Addr           Size               Offset             File 
+0x00000000003ff000 0x0000000000400000 0x1000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/uv-python/cpython-3.12.15-linux-x86_64-gnu/bin/python3.12 
+0x0000000000400000 0x0000000000421000 0x21000            0x1000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/uv-python/cpython-3.12.15-linux-x86_64-gnu/bin/python3.12 
+0x0000000000421000 0x0000000000e28000 0xa07000           0x22000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/uv-python/cpython-3.12.15-linux-x86_64-gnu/bin/python3.12 
+0x0000000000e28000 0x00000000013c6000 0x59e000           0xa29000           /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/uv-python/cpython-3.12.15-linux-x86_64-gnu/bin/python3.12 
+0x00000000013c6000 0x0000000001446000 0x80000            0xfc6000           /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/uv-python/cpython-3.12.15-linux-x86_64-gnu/bin/python3.12 
+0x0000000001446000 0x00000000015cb000 0x185000           0x1046000          /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/uv-python/cpython-3.12.15-linux-x86_64-gnu/bin/python3.12 
+0x0000000001600000 0x0000000001ee1000 0x8e1000           0x11cb000          /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/uv-python/cpython-3.12.15-linux-x86_64-gnu/bin/python3.12 
+0x00007f445dac8000 0x00007f445dcc9000 0x201000           0x0                /home/c/.cache/radv_builtin_shaders/index 
+0x00007f445e4cc000 0x00007f445e6cd000 0x201000           0x0                /home/c/.cache/mesa_shader_cache/index 
+0x00007f445e6ce000 0x00007f445e6d1000 0x3000             0x0                /usr/lib/libVkLayer_MESA_device_select.so 
+0x00007f445e6d1000 0x00007f445e6e4000 0x13000            0x3000             /usr/lib/libVkLayer_MESA_device_select.so 
+0x00007f445e6e4000 0x00007f445e6e9000 0x5000             0x16000            /usr/lib/libVkLayer_MESA_device_select.so 
+0x00007f445e6e9000 0x00007f445e6ea000 0x1000             0x1b000            /usr/lib/libVkLayer_MESA_device_select.so 
+0x00007f445e6ea000 0x00007f445e6eb000 0x1000             0x1c000            /usr/lib/libVkLayer_MESA_device_select.so 
+0x00007f445e6ed000 0x00007f4460681000 0x1f94000          0x0                /usr/lib/libicudata.so.78.3 
+0x00007f4460681000 0x00007f4460682000 0x1000             0x1f93000          /usr/lib/libicudata.so.78.3 
+0x00007f4460682000 0x00007f44606ca000 0x48000            0x0                /usr/lib/libicuuc.so.78.3 
+0x00007f44606ca000 0x00007f4460820000 0x156000           0x48000            /usr/lib/libicuuc.so.78.3 
+0x00007f4460820000 0x00007f44608ba000 0x9a000            0x19e000           /usr/lib/libicuuc.so.78.3 
+0x00007f44608ba000 0x00007f44608cd000 0x13000            0x238000           /usr/lib/libicuuc.so.78.3 
+0x00007f44608cd000 0x00007f44608ce000 0x1000             0x24b000           /usr/lib/libicuuc.so.78.3 
+0x00007f44608d0000 0x00007f44608dd000 0xd000             0x0                /usr/lib/libncursesw.so.6.6 
+0x00007f44608dd000 0x00007f4460935000 0x58000            0xd000             /usr/lib/libncursesw.so.6.6 
+0x00007f4460935000 0x00007f446094d000 0x18000            0x65000            /usr/lib/libncursesw.so.6.6 
+0x00007f446094d000 0x00007f4460952000 0x5000             0x7c000            /usr/lib/libncursesw.so.6.6 
+0x00007f4460952000 0x00007f4460953000 0x1000             0x81000            /usr/lib/libncursesw.so.6.6 
+0x00007f4460953000 0x00007f4460955000 0x2000             0x0                /usr/lib/libXdmcp.so.6.0.0 
+0x00007f4460955000 0x00007f4460957000 0x2000             0x2000             /usr/lib/libXdmcp.so.6.0.0 
+0x00007f4460957000 0x00007f4460959000 0x2000             0x4000             /usr/lib/libXdmcp.so.6.0.0 
+0x00007f4460959000 0x00007f446095a000 0x1000             0x5000             /usr/lib/libXdmcp.so.6.0.0 
+0x00007f446095a000 0x00007f446095b000 0x1000             0x6000             /usr/lib/libXdmcp.so.6.0.0 
+0x00007f446095b000 0x00007f446095c000 0x1000             0x0                /usr/lib/libXau.so.6.0.0 
+0x00007f446095c000 0x00007f446095d000 0x1000             0x1000             /usr/lib/libXau.so.6.0.0 
+0x00007f446095d000 0x00007f446095e000 0x1000             0x2000             /usr/lib/libXau.so.6.0.0 
+0x00007f446095e000 0x00007f446095f000 0x1000             0x2000             /usr/lib/libXau.so.6.0.0 
+0x00007f446095f000 0x00007f4460960000 0x1000             0x3000             /usr/lib/libXau.so.6.0.0 
+0x00007f4460960000 0x00007f446097a000 0x1a000            0x0                /usr/lib/libxml2.so.16.1.4 
+0x00007f446097a000 0x00007f4460a8b000 0x111000           0x1a000            /usr/lib/libxml2.so.16.1.4 
+0x00007f4460a8b000 0x00007f4460ad4000 0x49000            0x12b000           /usr/lib/libxml2.so.16.1.4 
+0x00007f4460ad4000 0x00007f4460add000 0x9000             0x174000           /usr/lib/libxml2.so.16.1.4 
+0x00007f4460add000 0x00007f4460ade000 0x1000             0x17d000           /usr/lib/libxml2.so.16.1.4 
+0x00007f4460adf000 0x00007f4460ae5000 0x6000             0x0                /usr/lib/libedit.so.0.0.78 
+0x00007f4460ae5000 0x00007f4460b16000 0x31000            0x6000             /usr/lib/libedit.so.0.0.78 
+0x00007f4460b16000 0x00007f4460b24000 0xe000             0x37000            /usr/lib/libedit.so.0.0.78 
+0x00007f4460b24000 0x00007f4460b27000 0x3000             0x44000            /usr/lib/libedit.so.0.0.78 
+0x00007f4460b27000 0x00007f4460b28000 0x1000             0x47000            /usr/lib/libedit.so.0.0.78 
+0x00007f4460b2b000 0x00007f4460b2d000 0x2000             0x0                /usr/lib/libffi.so.8.5.3 
+0x00007f4460b2d000 0x00007f4460b37000 0xa000             0x2000             /usr/lib/libffi.so.8.5.3 
+0x00007f4460b37000 0x00007f4460b39000 0x2000             0xc000             /usr/lib/libffi.so.8.5.3 
+0x00007f4460b39000 0x00007f4460b3a000 0x1000             0xe000             /usr/lib/libffi.so.8.5.3 
+0x00007f4460b3a000 0x00007f4460b3b000 0x1000             0xf000             /usr/lib/libffi.so.8.5.3 
+0x00007f4460b3b000 0x00007f4460b55000 0x1a000            0x0                /usr/lib/libSPIRV-Tools.so 
+0x00007f4460b55000 0x00007f4460c9e000 0x149000           0x1a000            /usr/lib/libSPIRV-Tools.so 
+0x00007f4460c9e000 0x00007f4460d27000 0x89000            0x163000           /usr/lib/libSPIRV-Tools.so 
+0x00007f4460d27000 0x00007f4460d2a000 0x3000             0x1eb000           /usr/lib/libSPIRV-Tools.so 
+0x00007f4460d2a000 0x00007f4460d2b000 0x1000             0x1ee000           /usr/lib/libSPIRV-Tools.so 
+0x00007f4460d2b000 0x00007f4460d2d000 0x2000             0x0                /usr/lib/libexpat.so.1.14.0 
+0x00007f4460d2d000 0x00007f4460d59000 0x2c000            0x2000             /usr/lib/libexpat.so.1.14.0 
+0x00007f4460d59000 0x00007f4460d62000 0x9000             0x2e000            /usr/lib/libexpat.so.1.14.0 
+0x00007f4460d62000 0x00007f4460d64000 0x2000             0x37000            /usr/lib/libexpat.so.1.14.0 
+0x00007f4460d64000 0x00007f4460d65000 0x1000             0x39000            /usr/lib/libexpat.so.1.14.0 
+0x00007f4460d65000 0x00007f4460d6a000 0x5000             0x0                /usr/lib/libudev.so.1.7.15 
+0x00007f4460d6a000 0x00007f4460d98000 0x2e000            0x5000             /usr/lib/libudev.so.1.7.15 
+0x00007f4460d98000 0x00007f4460daf000 0x17000            0x33000            /usr/lib/libudev.so.1.7.15 
+0x00007f4460daf000 0x00007f4460db4000 0x5000             0x4a000            /usr/lib/libudev.so.1.7.15 
+0x00007f4460db4000 0x00007f4460db5000 0x1000             0x4f000            /usr/lib/libudev.so.1.7.15 
+0x00007f4460db5000 0x00007f4460db8000 0x3000             0x0                /usr/lib/libdisplay-info.so.0.3.0 
+0x00007f4460db8000 0x00007f4460dd1000 0x19000            0x3000             /usr/lib/libdisplay-info.so.0.3.0 
+0x00007f4460dd1000 0x00007f4460ded000 0x1c000            0x1c000            /usr/lib/libdisplay-info.so.0.3.0 
+0x00007f4460ded000 0x00007f4460dee000 0x1000             0x37000            /usr/lib/libdisplay-info.so.0.3.0 
+0x00007f4460dee000 0x00007f4460def000 0x1000             0x38000            /usr/lib/libdisplay-info.so.0.3.0 
+0x00007f4460def000 0x00007f4460df0000 0x1000             0x0                /usr/lib/libxcb-keysyms.so.1.0.0 
+0x00007f4460df0000 0x00007f4460df1000 0x1000             0x1000             /usr/lib/libxcb-keysyms.so.1.0.0 
+0x00007f4460df1000 0x00007f4460df2000 0x1000             0x2000             /usr/lib/libxcb-keysyms.so.1.0.0 
+0x00007f4460df2000 0x00007f4460df3000 0x1000             0x2000             /usr/lib/libxcb-keysyms.so.1.0.0 
+0x00007f4460df3000 0x00007f4460df4000 0x1000             0x3000             /usr/lib/libxcb-keysyms.so.1.0.0 
+0x00007f4460df4000 0x00007f4460df5000 0x1000             0x0                /usr/lib/libxshmfence.so.1.0.0 
+0x00007f4460df5000 0x00007f4460df6000 0x1000             0x1000             /usr/lib/libxshmfence.so.1.0.0 
+0x00007f4460df6000 0x00007f4460df7000 0x1000             0x2000             /usr/lib/libxshmfence.so.1.0.0 
+0x00007f4460df7000 0x00007f4460df8000 0x1000             0x2000             /usr/lib/libxshmfence.so.1.0.0 
+0x00007f4460df8000 0x00007f4460df9000 0x1000             0x3000             /usr/lib/libxshmfence.so.1.0.0 
+0x00007f4460df9000 0x00007f4460e00000 0x7000             0x0                /usr/lib/libxcb-randr.so.0.1.0 
+0x00007f4460e00000 0x00007f4460e06000 0x6000             0x7000             /usr/lib/libxcb-randr.so.0.1.0 
+0x00007f4460e06000 0x00007f4460e09000 0x3000             0xd000             /usr/lib/libxcb-randr.so.0.1.0 
+0x00007f4460e09000 0x00007f4460e0a000 0x1000             0x10000            /usr/lib/libxcb-randr.so.0.1.0 
+0x00007f4460e0a000 0x00007f4460e0b000 0x1000             0x11000            /usr/lib/libxcb-randr.so.0.1.0 
+0x00007f4460e0b000 0x00007f4460e0e000 0x3000             0x0                /usr/lib/libxcb-sync.so.1.0.0 
+0x00007f4460e0e000 0x00007f4460e11000 0x3000             0x3000             /usr/lib/libxcb-sync.so.1.0.0 
+0x00007f4460e11000 0x00007f4460e12000 0x1000             0x6000             /usr/lib/libxcb-sync.so.1.0.0 
+0x00007f4460e12000 0x00007f4460e13000 0x1000             0x7000             /usr/lib/libxcb-sync.so.1.0.0 
+0x00007f4460e13000 0x00007f4460e14000 0x1000             0x8000             /usr/lib/libxcb-sync.so.1.0.0 
+0x00007f4460e14000 0x00007f4460e17000 0x3000             0x0                /usr/lib/libxcb-xfixes.so.0.0.0 
+0x00007f4460e17000 0x00007f4460e1a000 0x3000             0x3000             /usr/lib/libxcb-xfixes.so.0.0.0 
+0x00007f4460e1a000 0x00007f4460e1b000 0x1000             0x6000             /usr/lib/libxcb-xfixes.so.0.0.0 
+0x00007f4460e1b000 0x00007f4460e1c000 0x1000             0x7000             /usr/lib/libxcb-xfixes.so.0.0.0 
+0x00007f4460e1c000 0x00007f4460e1d000 0x1000             0x8000             /usr/lib/libxcb-xfixes.so.0.0.0 
+0x00007f4460e1d000 0x00007f4460e29000 0xc000             0x0                /usr/lib/libxcb.so.1.1.0 
+0x00007f4460e29000 0x00007f4460e3f000 0x16000            0xc000             /usr/lib/libxcb.so.1.1.0 
+0x00007f4460e3f000 0x00007f4460e48000 0x9000             0x22000            /usr/lib/libxcb.so.1.1.0 
+0x00007f4460e48000 0x00007f4460e49000 0x1000             0x2a000            /usr/lib/libxcb.so.1.1.0 
+0x00007f4460e49000 0x00007f4460e4a000 0x1000             0x2b000            /usr/lib/libxcb.so.1.1.0 
+0x00007f4460e4a000 0x00007f4460e4f000 0x5000             0x0                /usr/lib/libdrm.so.2.134.0 
+0x00007f4460e4f000 0x00007f4460e5d000 0xe000             0x5000             /usr/lib/libdrm.so.2.134.0 
+0x00007f4460e5d000 0x00007f4460e61000 0x4000             0x13000            /usr/lib/libdrm.so.2.134.0 
+0x00007f4460e61000 0x00007f4460e62000 0x1000             0x17000            /usr/lib/libdrm.so.2.134.0 
+0x00007f4460e62000 0x00007f4460e63000 0x1000             0x18000            /usr/lib/libdrm.so.2.134.0 
+0x00007f4460e63000 0x00007f4460e6c000 0x9000             0x0                /usr/lib/libzstd.so.1.6.0 
+0x00007f4460e6c000 0x00007f4460f7a000 0x10e000           0x9000             /usr/lib/libzstd.so.1.6.0 
+0x00007f4460f7a000 0x00007f4460f89000 0xf000             0x117000           /usr/lib/libzstd.so.1.6.0 
+0x00007f4460f89000 0x00007f4460f8a000 0x1000             0x125000           /usr/lib/libzstd.so.1.6.0 
+0x00007f4460f8a000 0x00007f4460f8b000 0x1000             0x126000           /usr/lib/libzstd.so.1.6.0 
+0x00007f4460f8b000 0x00007f4465613000 0x4688000          0x0                /usr/lib/libLLVM.so.23.1 
+0x00007f4465613000 0x00007f446a0c9000 0x4ab6000          0x4687000          /usr/lib/libLLVM.so.23.1 
+0x00007f446a0c9000 0x00007f446a213000 0x14a000           0x913c000          /usr/lib/libLLVM.so.23.1 
+0x00007f446a213000 0x00007f446a21a000 0x7000             0x9285000          /usr/lib/libLLVM.so.23.1 
+0x00007f446a2ce000 0x00007f446a2df000 0x11000            0x0                /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so 
+0x00007f446a2df000 0x00007f446ac8e000 0x9af000           0x11000            /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so 
+0x00007f446ac8e000 0x00007f446b782000 0xaf4000           0x9c0000           /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so 
+0x00007f446b782000 0x00007f446b7dd000 0x5b000            0x14b4000          /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so 
+0x00007f446b7dd000 0x00007f446b7fa000 0x1d000            0x150f000          /var/tmp/radv_26_2_5_isolated/usr/lib/libvulkan_radeon.so 
+0x00007f446d803000 0x00007f446d804000 0x1000             0x0                /usr/lib/libxcb-shm.so.0.0.0 
+0x00007f446d804000 0x00007f446d805000 0x1000             0x1000             /usr/lib/libxcb-shm.so.0.0.0 
+0x00007f446d805000 0x00007f446d806000 0x1000             0x2000             /usr/lib/libxcb-shm.so.0.0.0 
+0x00007f446d806000 0x00007f446d807000 0x1000             0x2000             /usr/lib/libxcb-shm.so.0.0.0 
+0x00007f446d807000 0x00007f446d808000 0x1000             0x3000             /usr/lib/libxcb-shm.so.0.0.0 
+0x00007f446d808000 0x00007f446d809000 0x1000             0x0                /usr/lib/libxcb-present.so.0.0.0 
+0x00007f446d809000 0x00007f446d80a000 0x1000             0x1000             /usr/lib/libxcb-present.so.0.0.0 
+0x00007f446d80a000 0x00007f446d80b000 0x1000             0x2000             /usr/lib/libxcb-present.so.0.0.0 
+0x00007f446d80b000 0x00007f446d80c000 0x1000             0x2000             /usr/lib/libxcb-present.so.0.0.0 
+0x00007f446d80c000 0x00007f446d80d000 0x1000             0x3000             /usr/lib/libxcb-present.so.0.0.0 
+0x00007f446d80d000 0x00007f446d810000 0x3000             0x0                /usr/lib/libwayland-client.so.0.26.0 
+0x00007f446d810000 0x00007f446d818000 0x8000             0x3000             /usr/lib/libwayland-client.so.0.26.0 
+0x00007f446d818000 0x00007f446d81b000 0x3000             0xb000             /usr/lib/libwayland-client.so.0.26.0 
+0x00007f446d81b000 0x00007f446d81d000 0x2000             0xd000             /usr/lib/libwayland-client.so.0.26.0 
+0x00007f446d81d000 0x00007f446d81e000 0x1000             0xf000             /usr/lib/libwayland-client.so.0.26.0 
+0x00007f446d81e000 0x00007f446d820000 0x2000             0x0                /usr/lib/libxcb-dri3.so.0.1.0 
+0x00007f446d820000 0x00007f446d822000 0x2000             0x2000             /usr/lib/libxcb-dri3.so.0.1.0 
+0x00007f446d822000 0x00007f446d823000 0x1000             0x4000             /usr/lib/libxcb-dri3.so.0.1.0 
+0x00007f446d823000 0x00007f446d824000 0x1000             0x4000             /usr/lib/libxcb-dri3.so.0.1.0 
+0x00007f446d824000 0x00007f446d825000 0x1000             0x5000             /usr/lib/libxcb-dri3.so.0.1.0 
+0x00007f446d825000 0x00007f446d828000 0x3000             0x0                /usr/lib/libelf-0.197.so 
+0x00007f446d828000 0x00007f446d83d000 0x15000            0x3000             /usr/lib/libelf-0.197.so 
+0x00007f446d83d000 0x00007f446d842000 0x5000             0x18000            /usr/lib/libelf-0.197.so 
+0x00007f446d842000 0x00007f446d843000 0x1000             0x1c000            /usr/lib/libelf-0.197.so 
+0x00007f446d843000 0x00007f446d844000 0x1000             0x1d000            /usr/lib/libelf-0.197.so 
+0x00007f446d844000 0x00007f446d847000 0x3000             0x0                /usr/lib/libdrm_amdgpu.so.1.134.0 
+0x00007f446d847000 0x00007f446d84e000 0x7000             0x3000             /usr/lib/libdrm_amdgpu.so.1.134.0 
+0x00007f446d84e000 0x00007f446d850000 0x2000             0xa000             /usr/lib/libdrm_amdgpu.so.1.134.0 
+0x00007f446d850000 0x00007f446d851000 0x1000             0xc000             /usr/lib/libdrm_amdgpu.so.1.134.0 
+0x00007f446d851000 0x00007f446d852000 0x1000             0xd000             /usr/lib/libdrm_amdgpu.so.1.134.0 
+0x00007f446d852000 0x00007f446d853000 0x1000             0x0                /var/tmp/scipy_site/scipy/optimize/_direct.cpython-312-x86_64-linux-gnu.so 
+0x00007f446d853000 0x00007f446d85a000 0x7000             0x1000             /var/tmp/scipy_site/scipy/optimize/_direct.cpython-312-x86_64-linux-gnu.so 
+0x00007f446d85a000 0x00007f446d85c000 0x2000             0x8000             /var/tmp/scipy_site/scipy/optimize/_direct.cpython-312-x86_64-linux-gnu.so 
+0x00007f446d85c000 0x00007f446d85d000 0x1000             0x9000             /var/tmp/scipy_site/scipy/optimize/_direct.cpython-312-x86_64-linux-gnu.so 
+0x00007f446d85d000 0x00007f446d85e000 0x1000             0xa000             /var/tmp/scipy_site/scipy/optimize/_direct.cpython-312-x86_64-linux-gnu.so 
+0x00007f446d85e000 0x00007f446d862000 0x4000             0x0                /var/tmp/scipy_site/scipy/spatial/transform/_rigid_transform_cy.cpython-312-x86_64-linux-gnu.so 
+0x00007f446d862000 0x00007f446d88f000 0x2d000            0x4000             /var/tmp/scipy_site/scipy/spatial/transform/_rigid_transform_cy.cpython-312-x86_64-linux-gnu.so 
+0x00007f446d88f000 0x00007f446d895000 0x6000             0x31000            /var/tmp/scipy_site/scipy/spatial/transform/_rigid_transform_cy.cpython-312-x86_64-linux-gnu.so 
+0x00007f446d895000 0x00007f446d896000 0x1000             0x36000            /var/tmp/scipy_site/scipy/spatial/transform/_rigid_transform_cy.cpython-312-x86_64-linux-gnu.so 
+0x00007f446d896000 0x00007f446d897000 0x1000             0x37000            /var/tmp/scipy_site/scipy/spatial/transform/_rigid_transform_cy.cpython-312-x86_64-linux-gnu.so 
+0x00007f446d998000 0x00007f446d99d000 0x5000             0x0                /var/tmp/scipy_site/scipy/spatial/transform/_rotation_cy.cpython-312-x86_64-linux-gnu.so 
+0x00007f446d99d000 0x00007f446da11000 0x74000            0x5000             /var/tmp/scipy_site/scipy/spatial/transform/_rotation_cy.cpython-312-x86_64-linux-gnu.so 
+0x00007f446da11000 0x00007f446da1a000 0x9000             0x79000            /var/tmp/scipy_site/scipy/spatial/transform/_rotation_cy.cpython-312-x86_64-linux-gnu.so 
+0x00007f446da1a000 0x00007f446da1b000 0x1000             0x82000            /var/tmp/scipy_site/scipy/spatial/transform/_rotation_cy.cpython-312-x86_64-linux-gnu.so 
+0x00007f446da1b000 0x00007f446da1d000 0x2000             0x83000            /var/tmp/scipy_site/scipy/spatial/transform/_rotation_cy.cpython-312-x86_64-linux-gnu.so 
+0x00007f446da1e000 0x00007f446da21000 0x3000             0x0                /var/tmp/scipy_site/scipy/spatial/_voronoi.cpython-312-x86_64-linux-gnu.so 
+0x00007f446da21000 0x00007f446da2a000 0x9000             0x3000             /var/tmp/scipy_site/scipy/spatial/_voronoi.cpython-312-x86_64-linux-gnu.so 
+0x00007f446da2a000 0x00007f446da2d000 0x3000             0xc000             /var/tmp/scipy_site/scipy/spatial/_voronoi.cpython-312-x86_64-linux-gnu.so 
+0x00007f446da2d000 0x00007f446da2e000 0x1000             0xf000             /var/tmp/scipy_site/scipy/spatial/_voronoi.cpython-312-x86_64-linux-gnu.so 
+0x00007f446da2e000 0x00007f446da2f000 0x1000             0x10000            /var/tmp/scipy_site/scipy/spatial/_voronoi.cpython-312-x86_64-linux-gnu.so 
+0x00007f446da2f000 0x00007f446da36000 0x7000             0x0                /var/tmp/scipy_site/scipy/spatial/_qhull.cpython-312-x86_64-linux-gnu.so 
+0x00007f446da36000 0x00007f446dad5000 0x9f000            0x7000             /var/tmp/scipy_site/scipy/spatial/_qhull.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dad5000 0x00007f446db04000 0x2f000            0xa6000            /var/tmp/scipy_site/scipy/spatial/_qhull.cpython-312-x86_64-linux-gnu.so 
+0x00007f446db04000 0x00007f446db05000 0x1000             0xd5000            /var/tmp/scipy_site/scipy/spatial/_qhull.cpython-312-x86_64-linux-gnu.so 
+0x00007f446db05000 0x00007f446db07000 0x2000             0xd6000            /var/tmp/scipy_site/scipy/spatial/_qhull.cpython-312-x86_64-linux-gnu.so 
+0x00007f446db08000 0x00007f446db0a000 0x2000             0x0                /var/tmp/scipy_site/scipy/spatial/_distance_wrap.cpython-312-x86_64-linux-gnu.so 
+0x00007f446db0a000 0x00007f446db21000 0x17000            0x2000             /var/tmp/scipy_site/scipy/spatial/_distance_wrap.cpython-312-x86_64-linux-gnu.so 
+0x00007f446db21000 0x00007f446db23000 0x2000             0x19000            /var/tmp/scipy_site/scipy/spatial/_distance_wrap.cpython-312-x86_64-linux-gnu.so 
+0x00007f446db23000 0x00007f446db24000 0x1000             0x1a000            /var/tmp/scipy_site/scipy/spatial/_distance_wrap.cpython-312-x86_64-linux-gnu.so 
+0x00007f446db24000 0x00007f446db25000 0x1000             0x1b000            /var/tmp/scipy_site/scipy/spatial/_distance_wrap.cpython-312-x86_64-linux-gnu.so 
+0x00007f446db25000 0x00007f446db2b000 0x6000             0x0                /var/tmp/scipy_site/scipy/spatial/_distance_pybind.cpython-312-x86_64-linux-gnu.so 
+0x00007f446db2b000 0x00007f446db95000 0x6a000            0x6000             /var/tmp/scipy_site/scipy/spatial/_distance_pybind.cpython-312-x86_64-linux-gnu.so 
+0x00007f446db95000 0x00007f446dba3000 0xe000             0x70000            /var/tmp/scipy_site/scipy/spatial/_distance_pybind.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dba3000 0x00007f446dba4000 0x1000             0x7d000            /var/tmp/scipy_site/scipy/spatial/_distance_pybind.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dba4000 0x00007f446dba5000 0x1000             0x7e000            /var/tmp/scipy_site/scipy/spatial/_distance_pybind.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dba5000 0x00007f446dba9000 0x4000             0x0                /var/tmp/scipy_site/scipy/spatial/_hausdorff.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dba9000 0x00007f446dbb4000 0xb000             0x4000             /var/tmp/scipy_site/scipy/spatial/_hausdorff.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dbb4000 0x00007f446dbb7000 0x3000             0xf000             /var/tmp/scipy_site/scipy/spatial/_hausdorff.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dbb7000 0x00007f446dbb8000 0x1000             0x12000            /var/tmp/scipy_site/scipy/spatial/_hausdorff.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dbb8000 0x00007f446dbb9000 0x1000             0x13000            /var/tmp/scipy_site/scipy/spatial/_hausdorff.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dbb9000 0x00007f446dbc0000 0x7000             0x0                /var/tmp/scipy_site/scipy/spatial/_ckdtree.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dbc0000 0x00007f446dc51000 0x91000            0x7000             /var/tmp/scipy_site/scipy/spatial/_ckdtree.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dc51000 0x00007f446dc66000 0x15000            0x98000            /var/tmp/scipy_site/scipy/spatial/_ckdtree.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dc66000 0x00007f446dc67000 0x1000             0xac000            /var/tmp/scipy_site/scipy/spatial/_ckdtree.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dc67000 0x00007f446dc6a000 0x3000             0xad000            /var/tmp/scipy_site/scipy/spatial/_ckdtree.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dc6b000 0x00007f446dc70000 0x5000             0x0                /var/tmp/scipy_site/scipy/optimize/_pava_pybind.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dc70000 0x00007f446dc8b000 0x1b000            0x5000             /var/tmp/scipy_site/scipy/optimize/_pava_pybind.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dc8b000 0x00007f446dc92000 0x7000             0x20000            /var/tmp/scipy_site/scipy/optimize/_pava_pybind.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dc92000 0x00007f446dc93000 0x1000             0x26000            /var/tmp/scipy_site/scipy/optimize/_pava_pybind.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dc93000 0x00007f446dc94000 0x1000             0x27000            /var/tmp/scipy_site/scipy/optimize/_pava_pybind.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dc94000 0x00007f446dc99000 0x5000             0x0                /var/tmp/scipy_site/scipy/optimize/_bglu_dense.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dc99000 0x00007f446dcb5000 0x1c000            0x5000             /var/tmp/scipy_site/scipy/optimize/_bglu_dense.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dcb5000 0x00007f446dcbb000 0x6000             0x21000            /var/tmp/scipy_site/scipy/optimize/_bglu_dense.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dcbb000 0x00007f446dcbc000 0x1000             0x26000            /var/tmp/scipy_site/scipy/optimize/_bglu_dense.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dcbc000 0x00007f446dcbe000 0x2000             0x27000            /var/tmp/scipy_site/scipy/optimize/_bglu_dense.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dcbe000 0x00007f446dcd0000 0x12000            0x0                /var/tmp/scipy_site/scipy/fft/_duccfft/pyduccfft.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dcd0000 0x00007f446de4a000 0x17a000           0x12000            /var/tmp/scipy_site/scipy/fft/_duccfft/pyduccfft.cpython-312-x86_64-linux-gnu.so 
+0x00007f446de4a000 0x00007f446de87000 0x3d000            0x18c000           /var/tmp/scipy_site/scipy/fft/_duccfft/pyduccfft.cpython-312-x86_64-linux-gnu.so 
+0x00007f446de87000 0x00007f446de8c000 0x5000             0x1c8000           /var/tmp/scipy_site/scipy/fft/_duccfft/pyduccfft.cpython-312-x86_64-linux-gnu.so 
+0x00007f446de8c000 0x00007f446de8d000 0x1000             0x1cd000           /var/tmp/scipy_site/scipy/fft/_duccfft/pyduccfft.cpython-312-x86_64-linux-gnu.so 
+0x00007f446df91000 0x00007f446df94000 0x3000             0x0                /var/tmp/scipy_site/scipy/special/_comb.cpython-312-x86_64-linux-gnu.so 
+0x00007f446df94000 0x00007f446df9b000 0x7000             0x3000             /var/tmp/scipy_site/scipy/special/_comb.cpython-312-x86_64-linux-gnu.so 
+0x00007f446df9b000 0x00007f446df9d000 0x2000             0xa000             /var/tmp/scipy_site/scipy/special/_comb.cpython-312-x86_64-linux-gnu.so 
+0x00007f446df9d000 0x00007f446df9e000 0x1000             0xb000             /var/tmp/scipy_site/scipy/special/_comb.cpython-312-x86_64-linux-gnu.so 
+0x00007f446df9e000 0x00007f446df9f000 0x1000             0xc000             /var/tmp/scipy_site/scipy/special/_comb.cpython-312-x86_64-linux-gnu.so 
+0x00007f446df9f000 0x00007f446dfa3000 0x4000             0x0                /var/tmp/scipy_site/scipy/special/_specfun.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dfa3000 0x00007f446dfcc000 0x29000            0x4000             /var/tmp/scipy_site/scipy/special/_specfun.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dfcc000 0x00007f446dfd2000 0x6000             0x2d000            /var/tmp/scipy_site/scipy/special/_specfun.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dfd2000 0x00007f446dfd3000 0x1000             0x32000            /var/tmp/scipy_site/scipy/special/_specfun.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dfd3000 0x00007f446dfd4000 0x1000             0x33000            /var/tmp/scipy_site/scipy/special/_specfun.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dfd5000 0x00007f446dfd7000 0x2000             0x0                /var/tmp/scipy_site/scipy/special/_gufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446dfd7000 0x00007f446e092000 0xbb000            0x2000             /var/tmp/scipy_site/scipy/special/_gufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e092000 0x00007f446e0a1000 0xf000             0xbd000            /var/tmp/scipy_site/scipy/special/_gufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e0a1000 0x00007f446e0a2000 0x1000             0xcb000            /var/tmp/scipy_site/scipy/special/_gufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e0a2000 0x00007f446e0a3000 0x1000             0xcc000            /var/tmp/scipy_site/scipy/special/_gufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e1a3000 0x00007f446e1a6000 0x3000             0x0                /var/tmp/scipy_site/scipy/special/_special_ufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e1a6000 0x00007f446e2d1000 0x12b000           0x3000             /var/tmp/scipy_site/scipy/special/_special_ufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e2d1000 0x00007f446e31c000 0x4b000            0x12e000           /var/tmp/scipy_site/scipy/special/_special_ufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e31c000 0x00007f446e31d000 0x1000             0x178000           /var/tmp/scipy_site/scipy/special/_special_ufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e31d000 0x00007f446e31e000 0x1000             0x179000           /var/tmp/scipy_site/scipy/special/_special_ufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e31e000 0x00007f446e322000 0x4000             0x0                /var/tmp/scipy_site/scipy/special/_ellip_harm_2.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e322000 0x00007f446e335000 0x13000            0x4000             /var/tmp/scipy_site/scipy/special/_ellip_harm_2.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e335000 0x00007f446e338000 0x3000             0x17000            /var/tmp/scipy_site/scipy/special/_ellip_harm_2.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e338000 0x00007f446e339000 0x1000             0x1a000            /var/tmp/scipy_site/scipy/special/_ellip_harm_2.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e339000 0x00007f446e33a000 0x1000             0x1b000            /var/tmp/scipy_site/scipy/special/_ellip_harm_2.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e33a000 0x00007f446e340000 0x6000             0x0                /var/tmp/scipy_site/scipy/special/_ufuncs_cxx.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e340000 0x00007f446e4c5000 0x185000           0x6000             /var/tmp/scipy_site/scipy/special/_ufuncs_cxx.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e4c5000 0x00007f446e4f6000 0x31000            0x18b000           /var/tmp/scipy_site/scipy/special/_ufuncs_cxx.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e4f6000 0x00007f446e4f7000 0x1000             0x1bb000           /var/tmp/scipy_site/scipy/special/_ufuncs_cxx.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e4f7000 0x00007f446e4f8000 0x1000             0x1bc000           /var/tmp/scipy_site/scipy/special/_ufuncs_cxx.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e4f9000 0x00007f446e500000 0x7000             0x0                /var/tmp/scipy_site/scipy/special/_ufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e500000 0x00007f446e5f4000 0xf4000            0x7000             /var/tmp/scipy_site/scipy/special/_ufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e5f4000 0x00007f446e645000 0x51000            0xfb000            /var/tmp/scipy_site/scipy/special/_ufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e645000 0x00007f446e646000 0x1000             0x14c000           /var/tmp/scipy_site/scipy/special/_ufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e646000 0x00007f446e648000 0x2000             0x14d000           /var/tmp/scipy_site/scipy/special/_ufuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e64e000 0x00007f446e651000 0x3000             0x0                /var/tmp/scipy_site/scipy/_lib/_uarray/_uarray.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e651000 0x00007f446e660000 0xf000             0x3000             /var/tmp/scipy_site/scipy/_lib/_uarray/_uarray.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e660000 0x00007f446e663000 0x3000             0x12000            /var/tmp/scipy_site/scipy/_lib/_uarray/_uarray.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e663000 0x00007f446e664000 0x1000             0x14000            /var/tmp/scipy_site/scipy/_lib/_uarray/_uarray.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e664000 0x00007f446e665000 0x1000             0x15000            /var/tmp/scipy_site/scipy/_lib/_uarray/_uarray.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e665000 0x00007f446e66a000 0x5000             0x0                /var/tmp/scipy_site/scipy/linalg/_decomp_interpolative.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e66a000 0x00007f446e709000 0x9f000            0x5000             /var/tmp/scipy_site/scipy/linalg/_decomp_interpolative.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e709000 0x00007f446e712000 0x9000             0xa4000            /var/tmp/scipy_site/scipy/linalg/_decomp_interpolative.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e712000 0x00007f446e713000 0x1000             0xac000            /var/tmp/scipy_site/scipy/linalg/_decomp_interpolative.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e713000 0x00007f446e714000 0x1000             0xad000            /var/tmp/scipy_site/scipy/linalg/_decomp_interpolative.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e715000 0x00007f446e71b000 0x6000             0x0                /var/tmp/scipy_site/scipy/optimize/_highspy/_highs_options.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e71b000 0x00007f446e753000 0x38000            0x6000             /var/tmp/scipy_site/scipy/optimize/_highspy/_highs_options.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e753000 0x00007f446e763000 0x10000            0x3e000            /var/tmp/scipy_site/scipy/optimize/_highspy/_highs_options.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e763000 0x00007f446e764000 0x1000             0x4d000            /var/tmp/scipy_site/scipy/optimize/_highspy/_highs_options.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e764000 0x00007f446e765000 0x1000             0x4e000            /var/tmp/scipy_site/scipy/optimize/_highspy/_highs_options.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e766000 0x00007f446e779000 0x13000            0x0                /var/tmp/scipy_site/scipy/optimize/_highspy/_core.cpython-312-x86_64-linux-gnu.so 
+0x00007f446e779000 0x00007f446ec16000 0x49d000           0x13000            /var/tmp/scipy_site/scipy/optimize/_highspy/_core.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ec16000 0x00007f446eccd000 0xb7000            0x4b0000           /var/tmp/scipy_site/scipy/optimize/_highspy/_core.cpython-312-x86_64-linux-gnu.so 
+0x00007f446eccd000 0x00007f446ecd2000 0x5000             0x567000           /var/tmp/scipy_site/scipy/optimize/_highspy/_core.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ecd2000 0x00007f446ecd3000 0x1000             0x56c000           /var/tmp/scipy_site/scipy/optimize/_highspy/_core.cpython-312-x86_64-linux-gnu.so 
+0x00007f446edf5000 0x00007f446edf9000 0x4000             0x0                /var/tmp/scipy_site/scipy/optimize/_moduleTNC.cpython-312-x86_64-linux-gnu.so 
+0x00007f446edf9000 0x00007f446ee11000 0x18000            0x4000             /var/tmp/scipy_site/scipy/optimize/_moduleTNC.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ee11000 0x00007f446ee15000 0x4000             0x1c000            /var/tmp/scipy_site/scipy/optimize/_moduleTNC.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ee15000 0x00007f446ee16000 0x1000             0x1f000            /var/tmp/scipy_site/scipy/optimize/_moduleTNC.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ee16000 0x00007f446ee17000 0x1000             0x20000            /var/tmp/scipy_site/scipy/optimize/_moduleTNC.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ee17000 0x00007f446ee1a000 0x3000             0x0                /var/tmp/scipy_site/scipy/sparse/linalg/_dsolve/_superlu.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ee1a000 0x00007f446ee6c000 0x52000            0x3000             /var/tmp/scipy_site/scipy/sparse/linalg/_dsolve/_superlu.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ee6c000 0x00007f446ee77000 0xb000             0x55000            /var/tmp/scipy_site/scipy/sparse/linalg/_dsolve/_superlu.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ee77000 0x00007f446ee78000 0x1000             0x5f000            /var/tmp/scipy_site/scipy/sparse/linalg/_dsolve/_superlu.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ee78000 0x00007f446ee7a000 0x2000             0x60000            /var/tmp/scipy_site/scipy/sparse/linalg/_dsolve/_superlu.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ee7a000 0x00007f446ee7d000 0x3000             0x68000            /var/tmp/scipy_site/scipy/sparse/linalg/_dsolve/_superlu.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ee7d000 0x00007f446ee82000 0x5000             0x0                /var/tmp/scipy_site/scipy/sparse/_csparsetools.cpython-312-x86_64-linux-gnu.so 
+0x00007f446ee82000 0x00007f446eed6000 0x54000            0x5000             /var/tmp/scipy_site/scipy/sparse/_csparsetools.cpython-312-x86_64-linux-gnu.so 
+0x00007f446eed6000 0x00007f446eee0000 0xa000             0x59000            /var/tmp/scipy_site/scipy/sparse/_csparsetools.cpython-312-x86_64-linux-gnu.so 
+0x00007f446eee0000 0x00007f446eee1000 0x1000             0x62000            /var/tmp/scipy_site/scipy/sparse/_csparsetools.cpython-312-x86_64-linux-gnu.so 
+0x00007f446eee1000 0x00007f446eee3000 0x2000             0x63000            /var/tmp/scipy_site/scipy/sparse/_csparsetools.cpython-312-x86_64-linux-gnu.so 
+0x00007f446eee4000 0x00007f446eee7000 0x3000             0x0                /var/tmp/scipy_site/scipy/sparse/_sparsetools.cpython-312-x86_64-linux-gnu.so 
+0x00007f446eee7000 0x00007f446f2af000 0x3c8000           0x3000             /var/tmp/scipy_site/scipy/sparse/_sparsetools.cpython-312-x86_64-linux-gnu.so 
+0x00007f446f2af000 0x00007f446f2f7000 0x48000            0x3cb000           /var/tmp/scipy_site/scipy/sparse/_sparsetools.cpython-312-x86_64-linux-gnu.so 
+0x00007f446f2f7000 0x00007f446f2f8000 0x1000             0x413000           /var/tmp/scipy_site/scipy/sparse/_sparsetools.cpython-312-x86_64-linux-gnu.so 
+0x00007f446f2f8000 0x00007f446f2f9000 0x1000             0x414000           /var/tmp/scipy_site/scipy/sparse/_sparsetools.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482c00000 0x00007f4482c40000 0x40000            0x0                /var/tmp/scipy_site/scipy.libs/libquadmath-2284e583.so.0.0.0 
+0x00007f4482c40000 0x00007f4482e3f000 0x1ff000           0x40000            /var/tmp/scipy_site/scipy.libs/libquadmath-2284e583.so.0.0.0 
+0x00007f4482e3f000 0x00007f4482e40000 0x1000             0x3f000            /var/tmp/scipy_site/scipy.libs/libquadmath-2284e583.so.0.0.0 
+0x00007f4482e40000 0x00007f4482e41000 0x1000             0x40000            /var/tmp/scipy_site/scipy.libs/libquadmath-2284e583.so.0.0.0 
+0x00007f4482e41000 0x00007f4482e42000 0x1000             0x42000            /var/tmp/scipy_site/scipy.libs/libquadmath-2284e583.so.0.0.0 
+0x00007f4482e42000 0x00007f4482e44000 0x2000             0x0                /var/tmp/scipy_site/scipy/optimize/_minpack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e44000 0x00007f4482e56000 0x12000            0x2000             /var/tmp/scipy_site/scipy/optimize/_minpack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e56000 0x00007f4482e58000 0x2000             0x14000            /var/tmp/scipy_site/scipy/optimize/_minpack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e58000 0x00007f4482e59000 0x1000             0x15000            /var/tmp/scipy_site/scipy/optimize/_minpack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e59000 0x00007f4482e5b000 0x2000             0x16000            /var/tmp/scipy_site/scipy/optimize/_minpack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e5b000 0x00007f4482e5f000 0x4000             0x0                /var/tmp/scipy_site/scipy/_lib/messagestream.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e5f000 0x00007f4482e68000 0x9000             0x4000             /var/tmp/scipy_site/scipy/_lib/messagestream.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e68000 0x00007f4482e6b000 0x3000             0xd000             /var/tmp/scipy_site/scipy/_lib/messagestream.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e6b000 0x00007f4482e6c000 0x1000             0xf000             /var/tmp/scipy_site/scipy/_lib/messagestream.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e6c000 0x00007f4482e6d000 0x1000             0x10000            /var/tmp/scipy_site/scipy/_lib/messagestream.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e6e000 0x00007f4482e72000 0x4000             0x0                /var/tmp/scipy_site/scipy/optimize/_trlib/_trlib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e72000 0x00007f4482e96000 0x24000            0x4000             /var/tmp/scipy_site/scipy/optimize/_trlib/_trlib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e96000 0x00007f4482e9b000 0x5000             0x28000            /var/tmp/scipy_site/scipy/optimize/_trlib/_trlib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e9b000 0x00007f4482e9c000 0x1000             0x2d000            /var/tmp/scipy_site/scipy/optimize/_trlib/_trlib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e9c000 0x00007f4482e9d000 0x1000             0x2e000            /var/tmp/scipy_site/scipy/optimize/_trlib/_trlib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482e9e000 0x00007f4482ea1000 0x3000             0x34000            /var/tmp/scipy_site/scipy/optimize/_trlib/_trlib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482ea1000 0x00007f4482ec4000 0x23000            0x0                /var/tmp/scipy_site/scipy/linalg/cython_lapack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482ec4000 0x00007f4482ed6000 0x12000            0x23000            /var/tmp/scipy_site/scipy/linalg/cython_lapack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482ed6000 0x00007f4482ee9000 0x13000            0x35000            /var/tmp/scipy_site/scipy/linalg/cython_lapack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482ee9000 0x00007f4482eea000 0x1000             0x47000            /var/tmp/scipy_site/scipy/linalg/cython_lapack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482eea000 0x00007f4482ef1000 0x7000             0x48000            /var/tmp/scipy_site/scipy/linalg/cython_lapack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482ef1000 0x00007f4482f07000 0x16000            0x7a000            /var/tmp/scipy_site/scipy/linalg/cython_lapack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4482f07000 0x00007f4483188000 0x281000           0x0                /var/tmp/scipy_site/scipy.libs/libscipy_openblas-5f890258.so 
+0x00007f4483188000 0x00007f448449d000 0x1315000          0x280000           /var/tmp/scipy_site/scipy.libs/libscipy_openblas-5f890258.so 
+0x00007f448449d000 0x00007f44844a5000 0x8000             0x1594000          /var/tmp/scipy_site/scipy.libs/libscipy_openblas-5f890258.so 
+0x00007f44844a5000 0x00007f44844b3000 0xe000             0x159b000          /var/tmp/scipy_site/scipy.libs/libscipy_openblas-5f890258.so 
+0x00007f44844ba000 0x00007f44844c0000 0x6000             0x15b3000          /var/tmp/scipy_site/scipy.libs/libscipy_openblas-5f890258.so 
+0x00007f44844c0000 0x00007f4484616000 0x156000           0x1699000          /var/tmp/scipy_site/scipy.libs/libscipy_openblas-5f890258.so 
+0x00007f4484716000 0x00007f4484719000 0x3000             0x0                /var/tmp/scipy_site/scipy/optimize/_lsq/givens_elimination.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484719000 0x00007f448471f000 0x6000             0x3000             /var/tmp/scipy_site/scipy/optimize/_lsq/givens_elimination.cpython-312-x86_64-linux-gnu.so 
+0x00007f448471f000 0x00007f4484721000 0x2000             0x9000             /var/tmp/scipy_site/scipy/optimize/_lsq/givens_elimination.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484721000 0x00007f4484722000 0x1000             0xb000             /var/tmp/scipy_site/scipy/optimize/_lsq/givens_elimination.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484722000 0x00007f4484723000 0x1000             0xc000             /var/tmp/scipy_site/scipy/optimize/_lsq/givens_elimination.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484723000 0x00007f4484725000 0x2000             0x0                /var/tmp/scipy_site/scipy/sparse/linalg/_propack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484725000 0x00007f448473f000 0x1a000            0x2000             /var/tmp/scipy_site/scipy/sparse/linalg/_propack.cpython-312-x86_64-linux-gnu.so 
+0x00007f448473f000 0x00007f4484743000 0x4000             0x1c000            /var/tmp/scipy_site/scipy/sparse/linalg/_propack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484743000 0x00007f4484744000 0x1000             0x1f000            /var/tmp/scipy_site/scipy/sparse/linalg/_propack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484744000 0x00007f4484745000 0x1000             0x20000            /var/tmp/scipy_site/scipy/sparse/linalg/_propack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484745000 0x00007f4484747000 0x2000             0x23000            /var/tmp/scipy_site/scipy/sparse/linalg/_propack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484747000 0x00007f448474b000 0x4000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/charset_normalizer/cd.cpython-312-x86_64-linux-gnu.so 
+0x00007f448474b000 0x00007f4484768000 0x1d000            0x4000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/charset_normalizer/cd.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484768000 0x00007f448476d000 0x5000             0x21000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/charset_normalizer/cd.cpython-312-x86_64-linux-gnu.so 
+0x00007f448476d000 0x00007f448476e000 0x1000             0x25000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/charset_normalizer/cd.cpython-312-x86_64-linux-gnu.so 
+0x00007f448476e000 0x00007f448476f000 0x1000             0x26000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/charset_normalizer/cd.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484a00000 0x00007f4484c7c000 0x27c000           0x0                /var/tmp/scipy_site/scipy.libs/libgfortran-83c28eba.so.5.0.0 
+0x00007f4484c7c000 0x00007f4484e7c000 0x200000           0x27c000           /var/tmp/scipy_site/scipy.libs/libgfortran-83c28eba.so.5.0.0 
+0x00007f4484e7c000 0x00007f4484e7e000 0x2000             0x27c000           /var/tmp/scipy_site/scipy.libs/libgfortran-83c28eba.so.5.0.0 
+0x00007f4484e7e000 0x00007f4484e7f000 0x1000             0x27e000           /var/tmp/scipy_site/scipy.libs/libgfortran-83c28eba.so.5.0.0 
+0x00007f4484e7f000 0x00007f4484e9d000 0x1e000            0x282000           /var/tmp/scipy_site/scipy.libs/libgfortran-83c28eba.so.5.0.0 
+0x00007f4484e9e000 0x00007f4484e9f000 0x1000             0x0                /usr/lib/libX11-xcb.so.1.0.0 
+0x00007f4484e9f000 0x00007f4484ea0000 0x1000             0x1000             /usr/lib/libX11-xcb.so.1.0.0 
+0x00007f4484ea0000 0x00007f4484ea1000 0x1000             0x2000             /usr/lib/libX11-xcb.so.1.0.0 
+0x00007f4484ea1000 0x00007f4484ea2000 0x1000             0x2000             /usr/lib/libX11-xcb.so.1.0.0 
+0x00007f4484ea2000 0x00007f4484ea3000 0x1000             0x3000             /usr/lib/libX11-xcb.so.1.0.0 
+0x00007f4484ea3000 0x00007f4484ea6000 0x3000             0x0                /var/tmp/scipy_site/scipy/sparse/linalg/_eigen/arpack/_arpacklib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484ea6000 0x00007f4484ecc000 0x26000            0x3000             /var/tmp/scipy_site/scipy/sparse/linalg/_eigen/arpack/_arpacklib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484ecc000 0x00007f4484ed0000 0x4000             0x29000            /var/tmp/scipy_site/scipy/sparse/linalg/_eigen/arpack/_arpacklib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484ed0000 0x00007f4484ed1000 0x1000             0x2c000            /var/tmp/scipy_site/scipy/sparse/linalg/_eigen/arpack/_arpacklib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484ed1000 0x00007f4484ed5000 0x4000             0x2d000            /var/tmp/scipy_site/scipy/sparse/linalg/_eigen/arpack/_arpacklib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484ed5000 0x00007f4484ed8000 0x3000             0x34000            /var/tmp/scipy_site/scipy/sparse/linalg/_eigen/arpack/_arpacklib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484ed8000 0x00007f4484edf000 0x7000             0x0                /var/tmp/scipy_site/scipy/linalg/cython_blas.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484edf000 0x00007f4484eef000 0x10000            0x7000             /var/tmp/scipy_site/scipy/linalg/cython_blas.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484eef000 0x00007f4484ef5000 0x6000             0x17000            /var/tmp/scipy_site/scipy/linalg/cython_blas.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484ef5000 0x00007f4484ef6000 0x1000             0x1c000            /var/tmp/scipy_site/scipy/linalg/cython_blas.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484ef6000 0x00007f4484ef8000 0x2000             0x1d000            /var/tmp/scipy_site/scipy/linalg/cython_blas.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484ef8000 0x00007f4484efd000 0x5000             0x27000            /var/tmp/scipy_site/scipy/linalg/cython_blas.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484efd000 0x00007f4484f01000 0x4000             0x0                /var/tmp/scipy_site/scipy/linalg/_decomp_update.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484f01000 0x00007f4484f3d000 0x3c000            0x4000             /var/tmp/scipy_site/scipy/linalg/_decomp_update.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484f3d000 0x00007f4484f48000 0xb000             0x40000            /var/tmp/scipy_site/scipy/linalg/_decomp_update.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484f48000 0x00007f4484f49000 0x1000             0x4a000            /var/tmp/scipy_site/scipy/linalg/_decomp_update.cpython-312-x86_64-linux-gnu.so 
+0x00007f4484f49000 0x00007f4484f4a000 0x1000             0x4b000            /var/tmp/scipy_site/scipy/linalg/_decomp_update.cpython-312-x86_64-linux-gnu.so 
+0x00007f448524b000 0x00007f448524e000 0x3000             0x0                /var/tmp/scipy_site/scipy/optimize/_group_columns.cpython-312-x86_64-linux-gnu.so 
+0x00007f448524e000 0x00007f4485259000 0xb000             0x3000             /var/tmp/scipy_site/scipy/optimize/_group_columns.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485259000 0x00007f448525b000 0x2000             0xe000             /var/tmp/scipy_site/scipy/optimize/_group_columns.cpython-312-x86_64-linux-gnu.so 
+0x00007f448525b000 0x00007f448525c000 0x1000             0x10000            /var/tmp/scipy_site/scipy/optimize/_group_columns.cpython-312-x86_64-linux-gnu.so 
+0x00007f448525c000 0x00007f448525d000 0x1000             0x11000            /var/tmp/scipy_site/scipy/optimize/_group_columns.cpython-312-x86_64-linux-gnu.so 
+0x00007f448525d000 0x00007f448525f000 0x2000             0x0                /var/tmp/scipy_site/scipy/linalg/_internal_matfuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f448525f000 0x00007f4485282000 0x23000            0x2000             /var/tmp/scipy_site/scipy/linalg/_internal_matfuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485282000 0x00007f4485285000 0x3000             0x25000            /var/tmp/scipy_site/scipy/linalg/_internal_matfuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485285000 0x00007f4485286000 0x1000             0x27000            /var/tmp/scipy_site/scipy/linalg/_internal_matfuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485286000 0x00007f4485287000 0x1000             0x28000            /var/tmp/scipy_site/scipy/linalg/_internal_matfuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485287000 0x00007f4485289000 0x2000             0x2b000            /var/tmp/scipy_site/scipy/linalg/_internal_matfuncs.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485289000 0x00007f448528d000 0x4000             0x0                /var/tmp/scipy_site/scipy/linalg/_cythonized_array_utils.cpython-312-x86_64-linux-gnu.so 
+0x00007f448528d000 0x00007f44852b1000 0x24000            0x4000             /var/tmp/scipy_site/scipy/linalg/_cythonized_array_utils.cpython-312-x86_64-linux-gnu.so 
+0x00007f44852b1000 0x00007f44852b8000 0x7000             0x28000            /var/tmp/scipy_site/scipy/linalg/_cythonized_array_utils.cpython-312-x86_64-linux-gnu.so 
+0x00007f44852b8000 0x00007f44852b9000 0x1000             0x2e000            /var/tmp/scipy_site/scipy/linalg/_cythonized_array_utils.cpython-312-x86_64-linux-gnu.so 
+0x00007f44852b9000 0x00007f44852bb000 0x2000             0x2f000            /var/tmp/scipy_site/scipy/linalg/_cythonized_array_utils.cpython-312-x86_64-linux-gnu.so 
+0x00007f44853bb000 0x00007f44853c1000 0x6000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/charset_normalizer/md.cpython-312-x86_64-linux-gnu.so 
+0x00007f44853c1000 0x00007f44853f4000 0x33000            0x6000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/charset_normalizer/md.cpython-312-x86_64-linux-gnu.so 
+0x00007f44853f4000 0x00007f44853fe000 0xa000             0x39000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/charset_normalizer/md.cpython-312-x86_64-linux-gnu.so 
+0x00007f44853fe000 0x00007f44853ff000 0x1000             0x43000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/charset_normalizer/md.cpython-312-x86_64-linux-gnu.so 
+0x00007f44853ff000 0x00007f4485403000 0x4000             0x44000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/charset_normalizer/md.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485404000 0x00007f4485442000 0x3e000            0x0                /var/tmp/scipy_site/scipy/linalg/_flapack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485442000 0x00007f448553b000 0xf9000            0x3e000            /var/tmp/scipy_site/scipy/linalg/_flapack.cpython-312-x86_64-linux-gnu.so 
+0x00007f448553b000 0x00007f44855a0000 0x65000            0x137000           /var/tmp/scipy_site/scipy/linalg/_flapack.cpython-312-x86_64-linux-gnu.so 
+0x00007f44855a0000 0x00007f44855a1000 0x1000             0x19c000           /var/tmp/scipy_site/scipy/linalg/_flapack.cpython-312-x86_64-linux-gnu.so 
+0x00007f44855a1000 0x00007f4485634000 0x93000            0x19d000           /var/tmp/scipy_site/scipy/linalg/_flapack.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485634000 0x00007f448564c000 0x18000            0x25d000           /var/tmp/scipy_site/scipy/linalg/_flapack.cpython-312-x86_64-linux-gnu.so 
+0x00007f448574e000 0x00007f448574f000 0x1000             0x0                /var/tmp/scipy_site/scipy/optimize/_lsap.cpython-312-x86_64-linux-gnu.so 
+0x00007f448574f000 0x00007f4485751000 0x2000             0x1000             /var/tmp/scipy_site/scipy/optimize/_lsap.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485751000 0x00007f4485752000 0x1000             0x3000             /var/tmp/scipy_site/scipy/optimize/_lsap.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485752000 0x00007f4485753000 0x1000             0x3000             /var/tmp/scipy_site/scipy/optimize/_lsap.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485753000 0x00007f4485754000 0x1000             0x4000             /var/tmp/scipy_site/scipy/optimize/_lsap.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485754000 0x00007f4485757000 0x3000             0x0                /var/tmp/scipy_site/scipy/linalg/_linalg_pythran.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485757000 0x00007f4485769000 0x12000            0x3000             /var/tmp/scipy_site/scipy/linalg/_linalg_pythran.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485769000 0x00007f448576c000 0x3000             0x15000            /var/tmp/scipy_site/scipy/linalg/_linalg_pythran.cpython-312-x86_64-linux-gnu.so 
+0x00007f448576c000 0x00007f448576d000 0x1000             0x17000            /var/tmp/scipy_site/scipy/linalg/_linalg_pythran.cpython-312-x86_64-linux-gnu.so 
+0x00007f448576d000 0x00007f448576e000 0x1000             0x18000            /var/tmp/scipy_site/scipy/linalg/_linalg_pythran.cpython-312-x86_64-linux-gnu.so 
+0x00007f448576e000 0x00007f4485770000 0x2000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/fft/_pocketfft_umath.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485770000 0x00007f44857e4000 0x74000            0x2000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/fft/_pocketfft_umath.cpython-312-x86_64-linux-gnu.so 
+0x00007f44857e4000 0x00007f44857ea000 0x6000             0x76000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/fft/_pocketfft_umath.cpython-312-x86_64-linux-gnu.so 
+0x00007f44857ea000 0x00007f44857eb000 0x1000             0x7b000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/fft/_pocketfft_umath.cpython-312-x86_64-linux-gnu.so 
+0x00007f44857eb000 0x00007f44857ec000 0x1000             0x7c000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/fft/_pocketfft_umath.cpython-312-x86_64-linux-gnu.so 
+0x00007f44857ec000 0x00007f4485813000 0x27000            0x0                /var/tmp/scipy_site/scipy/linalg/_fblas.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485813000 0x00007f4485860000 0x4d000            0x27000            /var/tmp/scipy_site/scipy/linalg/_fblas.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485860000 0x00007f4485889000 0x29000            0x74000            /var/tmp/scipy_site/scipy/linalg/_fblas.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485889000 0x00007f448588a000 0x1000             0x9c000            /var/tmp/scipy_site/scipy/linalg/_fblas.cpython-312-x86_64-linux-gnu.so 
+0x00007f448588a000 0x00007f44858b3000 0x29000            0x9d000            /var/tmp/scipy_site/scipy/linalg/_fblas.cpython-312-x86_64-linux-gnu.so 
+0x00007f44858b3000 0x00007f44858cb000 0x18000            0xe6000            /var/tmp/scipy_site/scipy/linalg/_fblas.cpython-312-x86_64-linux-gnu.so 
+0x00007f44858cb000 0x00007f44858d1000 0x6000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/mtrand.cpython-312-x86_64-linux-gnu.so 
+0x00007f44858d1000 0x00007f448591e000 0x4d000            0x6000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/mtrand.cpython-312-x86_64-linux-gnu.so 
+0x00007f448591e000 0x00007f4485956000 0x38000            0x53000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/mtrand.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485956000 0x00007f4485957000 0x1000             0x8b000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/mtrand.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485957000 0x00007f4485959000 0x2000             0x8c000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/mtrand.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b5b000 0x00007f4485b5d000 0x2000             0x0                /var/tmp/scipy_site/scipy/optimize/_slsqplib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b5d000 0x00007f4485b64000 0x7000             0x2000             /var/tmp/scipy_site/scipy/optimize/_slsqplib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b64000 0x00007f4485b66000 0x2000             0x9000             /var/tmp/scipy_site/scipy/optimize/_slsqplib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b66000 0x00007f4485b67000 0x1000             0xa000             /var/tmp/scipy_site/scipy/optimize/_slsqplib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b67000 0x00007f4485b68000 0x1000             0xb000             /var/tmp/scipy_site/scipy/optimize/_slsqplib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b68000 0x00007f4485b6a000 0x2000             0xe000             /var/tmp/scipy_site/scipy/optimize/_slsqplib.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b6a000 0x00007f4485b6e000 0x4000             0x0                /var/tmp/scipy_site/scipy/linalg/_solve_toeplitz.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b6e000 0x00007f4485b80000 0x12000            0x4000             /var/tmp/scipy_site/scipy/linalg/_solve_toeplitz.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b80000 0x00007f4485b84000 0x4000             0x16000            /var/tmp/scipy_site/scipy/linalg/_solve_toeplitz.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b84000 0x00007f4485b85000 0x1000             0x19000            /var/tmp/scipy_site/scipy/linalg/_solve_toeplitz.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b85000 0x00007f4485b86000 0x1000             0x1a000            /var/tmp/scipy_site/scipy/linalg/_solve_toeplitz.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b87000 0x00007f4485b8b000 0x4000             0x0                /var/tmp/scipy_site/scipy/linalg/_batched_linalg.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485b8b000 0x00007f4485bcf000 0x44000            0x4000             /var/tmp/scipy_site/scipy/linalg/_batched_linalg.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485bcf000 0x00007f4485bd4000 0x5000             0x48000            /var/tmp/scipy_site/scipy/linalg/_batched_linalg.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485bd4000 0x00007f4485bd5000 0x1000             0x4c000            /var/tmp/scipy_site/scipy/linalg/_batched_linalg.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485bd5000 0x00007f4485bd7000 0x2000             0x4d000            /var/tmp/scipy_site/scipy/linalg/_batched_linalg.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485bd7000 0x00007f4485bdc000 0x5000             0x54000            /var/tmp/scipy_site/scipy/linalg/_batched_linalg.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485ddf000 0x00007f4485de4000 0x5000             0x0                /var/tmp/scipy_site/scipy/_cyutility.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485de4000 0x00007f4485e05000 0x21000            0x5000             /var/tmp/scipy_site/scipy/_cyutility.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e05000 0x00007f4485e0b000 0x6000             0x26000            /var/tmp/scipy_site/scipy/_cyutility.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e0b000 0x00007f4485e0c000 0x1000             0x2c000            /var/tmp/scipy_site/scipy/_cyutility.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e0c000 0x00007f4485e0e000 0x2000             0x2d000            /var/tmp/scipy_site/scipy/_cyutility.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e0e000 0x00007f4485e12000 0x4000             0x0                /var/tmp/scipy_site/scipy/_lib/_ccallback_c.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e12000 0x00007f4485e1e000 0xc000             0x4000             /var/tmp/scipy_site/scipy/_lib/_ccallback_c.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e1e000 0x00007f4485e21000 0x3000             0x10000            /var/tmp/scipy_site/scipy/_lib/_ccallback_c.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e21000 0x00007f4485e22000 0x1000             0x12000            /var/tmp/scipy_site/scipy/_lib/_ccallback_c.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e22000 0x00007f4485e23000 0x1000             0x13000            /var/tmp/scipy_site/scipy/_lib/_ccallback_c.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e23000 0x00007f4485e27000 0x4000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_philox.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e27000 0x00007f4485e37000 0x10000            0x4000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_philox.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e37000 0x00007f4485e3c000 0x5000             0x14000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_philox.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e3c000 0x00007f4485e3d000 0x1000             0x18000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_philox.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e3d000 0x00007f4485e3e000 0x1000             0x19000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_philox.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e3f000 0x00007f4485e43000 0x4000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_mt19937.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e43000 0x00007f4485e54000 0x11000            0x4000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_mt19937.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e54000 0x00007f4485e5a000 0x6000             0x15000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_mt19937.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e5a000 0x00007f4485e5b000 0x1000             0x1a000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_mt19937.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e5b000 0x00007f4485e5c000 0x1000             0x1b000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_mt19937.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e5d000 0x00007f4485e66000 0x9000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_generator.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485e66000 0x00007f4485ed8000 0x72000            0x9000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_generator.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485ed8000 0x00007f4485f15000 0x3d000            0x7b000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_generator.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485f15000 0x00007f4485f16000 0x1000             0xb7000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_generator.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485f16000 0x00007f4485f19000 0x3000             0xb8000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_generator.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485f1b000 0x00007f4485f1f000 0x4000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_common.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485f1f000 0x00007f4485f4d000 0x2e000            0x4000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_common.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485f4d000 0x00007f4485f51000 0x4000             0x32000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_common.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485f51000 0x00007f4485f52000 0x1000             0x35000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_common.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485f52000 0x00007f4485f53000 0x1000             0x36000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_common.cpython-312-x86_64-linux-gnu.so 
+0x00007f4485f54000 0x00007f4485f5b000 0x7000             0x0                /usr/lib/libvulkan.so.1.4.363 
+0x00007f4485f5b000 0x00007f4485fc6000 0x6b000            0x7000             /usr/lib/libvulkan.so.1.4.363 
+0x00007f4485fc6000 0x00007f4485ffd000 0x37000            0x72000            /usr/lib/libvulkan.so.1.4.363 
+0x00007f4485ffd000 0x00007f4485fff000 0x2000             0xa8000            /usr/lib/libvulkan.so.1.4.363 
+0x00007f4485fff000 0x00007f4486000000 0x1000             0xaa000            /usr/lib/libvulkan.so.1.4.363 
+0x00007f4488200000 0x00007f4488201000 0x1000             0x0                /var/tmp/scipy_site/scipy/optimize/_lbfgsb.cpython-312-x86_64-linux-gnu.so 
+0x00007f4488201000 0x00007f4488209000 0x8000             0x1000             /var/tmp/scipy_site/scipy/optimize/_lbfgsb.cpython-312-x86_64-linux-gnu.so 
+0x00007f4488209000 0x00007f448820a000 0x1000             0x9000             /var/tmp/scipy_site/scipy/optimize/_lbfgsb.cpython-312-x86_64-linux-gnu.so 
+0x00007f448820a000 0x00007f448820b000 0x1000             0x9000             /var/tmp/scipy_site/scipy/optimize/_lbfgsb.cpython-312-x86_64-linux-gnu.so 
+0x00007f448820b000 0x00007f448820c000 0x1000             0xa000             /var/tmp/scipy_site/scipy/optimize/_lbfgsb.cpython-312-x86_64-linux-gnu.so 
+0x00007f448820c000 0x00007f448820e000 0x2000             0xc000             /var/tmp/scipy_site/scipy/optimize/_lbfgsb.cpython-312-x86_64-linux-gnu.so 
+0x00007f449be00000 0x00007f449be3b000 0x3b000            0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libquadmath-96973f99-934c22de.so.0.0.0 
+0x00007f449be3b000 0x00007f449c03a000 0x1ff000           0x3b000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libquadmath-96973f99-934c22de.so.0.0.0 
+0x00007f449c03a000 0x00007f449c03b000 0x1000             0x3a000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libquadmath-96973f99-934c22de.so.0.0.0 
+0x00007f449c03b000 0x00007f449c03e000 0x3000             0x3b000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libquadmath-96973f99-934c22de.so.0.0.0 
+0x00007f449c041000 0x00007f449c042000 0x1000             0x0                /var/tmp/scipy_site/scipy/optimize/_zeros.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c042000 0x00007f449c044000 0x2000             0x1000             /var/tmp/scipy_site/scipy/optimize/_zeros.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c044000 0x00007f449c045000 0x1000             0x3000             /var/tmp/scipy_site/scipy/optimize/_zeros.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c045000 0x00007f449c046000 0x1000             0x3000             /var/tmp/scipy_site/scipy/optimize/_zeros.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c046000 0x00007f449c047000 0x1000             0x4000             /var/tmp/scipy_site/scipy/optimize/_zeros.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c047000 0x00007f449c04b000 0x4000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_pcg64.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c04b000 0x00007f449c05f000 0x14000            0x4000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_pcg64.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c05f000 0x00007f449c065000 0x6000             0x18000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_pcg64.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c065000 0x00007f449c066000 0x1000             0x1d000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_pcg64.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c066000 0x00007f449c068000 0x2000             0x1e000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_pcg64.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c068000 0x00007f449c06c000 0x4000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_bounded_integers.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c06c000 0x00007f449c0aa000 0x3e000            0x4000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_bounded_integers.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c0aa000 0x00007f449c0b2000 0x8000             0x42000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_bounded_integers.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c0b2000 0x00007f449c0b3000 0x1000             0x49000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_bounded_integers.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c0b3000 0x00007f449c0b4000 0x1000             0x4a000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_bounded_integers.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c0b4000 0x00007f449c0bc000 0x8000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/_cffi_backend.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c0bc000 0x00007f449c0ec000 0x30000            0x8000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/_cffi_backend.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c0ec000 0x00007f449c0fb000 0xf000             0x38000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/_cffi_backend.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c0fb000 0x00007f449c0fc000 0x1000             0x46000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/_cffi_backend.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c0fc000 0x00007f449c100000 0x4000             0x47000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/_cffi_backend.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c200000 0x00007f449c476000 0x276000           0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libgfortran-040039e1-0352e75f.so.5.0.0 
+0x00007f449c476000 0x00007f449c675000 0x1ff000           0x276000           /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libgfortran-040039e1-0352e75f.so.5.0.0 
+0x00007f449c675000 0x00007f449c676000 0x1000             0x275000           /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libgfortran-040039e1-0352e75f.so.5.0.0 
+0x00007f449c676000 0x00007f449c678000 0x2000             0x276000           /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libgfortran-040039e1-0352e75f.so.5.0.0 
+0x00007f449c678000 0x00007f449c6b1000 0x39000            0x27b000           /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libgfortran-040039e1-0352e75f.so.5.0.0 
+0x00007f449c6b2000 0x00007f449c6b3000 0x1000             0x1450ac000        /dev/dri/renderD128 
+0x00007f449c6b4000 0x00007f449c6b8000 0x4000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_sfc64.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c6b8000 0x00007f449c6c2000 0xa000             0x4000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_sfc64.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c6c2000 0x00007f449c6c5000 0x3000             0xe000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_sfc64.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c6c5000 0x00007f449c6c6000 0x1000             0x11000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_sfc64.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c6c6000 0x00007f449c6c7000 0x1000             0x12000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/_sfc64.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c6c8000 0x00007f449c6cc000 0x4000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/linalg/_umath_linalg.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c6cc000 0x00007f449c6f0000 0x24000            0x4000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/linalg/_umath_linalg.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c6f0000 0x00007f449c6f5000 0x5000             0x28000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/linalg/_umath_linalg.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c6f5000 0x00007f449c6f6000 0x1000             0x2d000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/linalg/_umath_linalg.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c6f6000 0x00007f449c6f7000 0x1000             0x2e000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/linalg/_umath_linalg.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c6f7000 0x00007f449c6fa000 0x3000             0x36000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/linalg/_umath_linalg.cpython-312-x86_64-linux-gnu.so 
+0x00007f449c7fa000 0x00007f449c7fd000 0x3000             0x0                /usr/lib/libz.so.1.3.1.zlib-ng 
+0x00007f449c7fd000 0x00007f449c827000 0x2a000            0x3000             /usr/lib/libz.so.1.3.1.zlib-ng 
+0x00007f449c827000 0x00007f449c830000 0x9000             0x2d000            /usr/lib/libz.so.1.3.1.zlib-ng 
+0x00007f449c830000 0x00007f449c831000 0x1000             0x35000            /usr/lib/libz.so.1.3.1.zlib-ng 
+0x00007f449c831000 0x00007f449c832000 0x1000             0x36000            /usr/lib/libz.so.1.3.1.zlib-ng 
+0x00007f449c832000 0x00007f449c836000 0x4000             0x0                /usr/lib/libgcc_s.so.1 
+0x00007f449c836000 0x00007f449c862000 0x2c000            0x4000             /usr/lib/libgcc_s.so.1 
+0x00007f449c862000 0x00007f449c866000 0x4000             0x30000            /usr/lib/libgcc_s.so.1 
+0x00007f449c866000 0x00007f449c867000 0x1000             0x34000            /usr/lib/libgcc_s.so.1 
+0x00007f449c867000 0x00007f449c868000 0x1000             0x35000            /usr/lib/libgcc_s.so.1 
+0x00007f449c868000 0x00007f449c902000 0x9a000            0x0                /usr/lib/libstdc++.so.6.0.36 
+0x00007f449c902000 0x00007f449cae0000 0x1de000           0x9a000            /usr/lib/libstdc++.so.6.0.36 
+0x00007f449cae0000 0x00007f449cb7f000 0x9f000            0x278000           /usr/lib/libstdc++.so.6.0.36 
+0x00007f449cb7f000 0x00007f449cb90000 0x11000            0x317000           /usr/lib/libstdc++.so.6.0.36 
+0x00007f449cb90000 0x00007f449cb91000 0x1000             0x328000           /usr/lib/libstdc++.so.6.0.36 
+0x00007f449cb95000 0x00007f449cc65000 0xd0000            0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libscipy_openblas64_-fdde5778.so 
+0x00007f449cc65000 0x00007f449df63000 0x12fe000          0xd0000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libscipy_openblas64_-fdde5778.so 
+0x00007f449df63000 0x00007f449e14c000 0x1e9000           0x13ce000          /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libscipy_openblas64_-fdde5778.so 
+0x00007f449e14c000 0x00007f449e154000 0x8000             0x15b6000          /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libscipy_openblas64_-fdde5778.so 
+0x00007f449e154000 0x00007f449e163000 0xf000             0x15be000          /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libscipy_openblas64_-fdde5778.so 
+0x00007f449e16a000 0x00007f449e170000 0x6000             0x15d5000          /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libscipy_openblas64_-fdde5778.so 
+0x00007f449e170000 0x00007f449e2a7000 0x137000           0x16a9000          /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy.libs/libscipy_openblas64_-fdde5778.so 
+0x00007f449e2a7000 0x00007f449e2d2000 0x2b000            0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so 
+0x00007f449e2d2000 0x00007f449eabd000 0x7eb000           0x2b000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so 
+0x00007f449eabd000 0x00007f449ec4c000 0x18f000           0x816000           /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so 
+0x00007f449ec4c000 0x00007f449ec4f000 0x3000             0x9a5000           /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so 
+0x00007f449ec4f000 0x00007f449ec72000 0x23000            0x9a8000           /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so 
+0x00007f449ec89000 0x00007f449ec94000 0xb000             0xa44000           /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/_core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so 
+0x00007f449ec95000 0x00007f449ec9a000 0x5000             0x0                /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/bit_generator.cpython-312-x86_64-linux-gnu.so 
+0x00007f449ec9a000 0x00007f449ecb8000 0x1e000            0x5000             /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/bit_generator.cpython-312-x86_64-linux-gnu.so 
+0x00007f449ecb8000 0x00007f449ecc2000 0xa000             0x23000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/bit_generator.cpython-312-x86_64-linux-gnu.so 
+0x00007f449ecc2000 0x00007f449ecc3000 0x1000             0x2c000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/bit_generator.cpython-312-x86_64-linux-gnu.so 
+0x00007f449ecc3000 0x00007f449ecc5000 0x2000             0x2d000            /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/lib/python3.12/site-packages/numpy/random/bit_generator.cpython-312-x86_64-linux-gnu.so 
+0x00007f449f22d000 0x00007f449f234000 0x7000             0x0                /usr/lib/gconv/gconv-modules.cache 
+0x00007f449f234000 0x00007f449f522000 0x2ee000           0x0                /usr/lib/locale/locale-archive 
+0x00007f449f525000 0x00007f449f549000 0x24000            0x0                /usr/lib/libc.so.6 
+0x00007f449f549000 0x00007f449f6f8000 0x1af000           0x24000            /usr/lib/libc.so.6 
+0x00007f449f6f8000 0x00007f449f771000 0x79000            0x1d3000           /usr/lib/libc.so.6 
+0x00007f449f771000 0x00007f449f775000 0x4000             0x24b000           /usr/lib/libc.so.6 
+0x00007f449f775000 0x00007f449f777000 0x2000             0x24f000           /usr/lib/libc.so.6 
+0x00007f449f781000 0x00007f449f782000 0x1000             0x0                /usr/lib/librt.so.1 
+0x00007f449f782000 0x00007f449f783000 0x1000             0x1000             /usr/lib/librt.so.1 
+0x00007f449f783000 0x00007f449f784000 0x1000             0x2000             /usr/lib/librt.so.1 
+0x00007f449f784000 0x00007f449f785000 0x1000             0x2000             /usr/lib/librt.so.1 
+0x00007f449f785000 0x00007f449f786000 0x1000             0x3000             /usr/lib/librt.so.1 
+0x00007f449f786000 0x00007f449f796000 0x10000            0x0                /usr/lib/libm.so.6 
+0x00007f449f796000 0x00007f449f82c000 0x96000            0x10000            /usr/lib/libm.so.6 
+0x00007f449f82c000 0x00007f449f88c000 0x60000            0xa6000            /usr/lib/libm.so.6 
+0x00007f449f88c000 0x00007f449f88d000 0x1000             0x105000           /usr/lib/libm.so.6 
+0x00007f449f88d000 0x00007f449f88e000 0x1000             0x106000           /usr/lib/libm.so.6 
+0x00007f449f88e000 0x00007f449f88f000 0x1000             0x0                /usr/lib/libutil.so.1 
+0x00007f449f88f000 0x00007f449f890000 0x1000             0x1000             /usr/lib/libutil.so.1 
+0x00007f449f890000 0x00007f449f891000 0x1000             0x2000             /usr/lib/libutil.so.1 
+0x00007f449f891000 0x00007f449f892000 0x1000             0x2000             /usr/lib/libutil.so.1 
+0x00007f449f892000 0x00007f449f893000 0x1000             0x3000             /usr/lib/libutil.so.1 
+0x00007f449f893000 0x00007f449f894000 0x1000             0x0                /usr/lib/libdl.so.2 
+0x00007f449f894000 0x00007f449f895000 0x1000             0x1000             /usr/lib/libdl.so.2 
+0x00007f449f895000 0x00007f449f896000 0x1000             0x2000             /usr/lib/libdl.so.2 
+0x00007f449f896000 0x00007f449f897000 0x1000             0x2000             /usr/lib/libdl.so.2 
+0x00007f449f897000 0x00007f449f898000 0x1000             0x3000             /usr/lib/libdl.so.2 
+0x00007f449f898000 0x00007f449f899000 0x1000             0x0                /usr/lib/libpthread.so.0 
+0x00007f449f899000 0x00007f449f89a000 0x1000             0x1000             /usr/lib/libpthread.so.0 
+0x00007f449f89a000 0x00007f449f89b000 0x1000             0x2000             /usr/lib/libpthread.so.0 
+0x00007f449f89b000 0x00007f449f89c000 0x1000             0x2000             /usr/lib/libpthread.so.0 
+0x00007f449f89c000 0x00007f449f89d000 0x1000             0x3000             /usr/lib/libpthread.so.0 
+0x00007f449f89f000 0x00007f449f8e0000 0x41000            0x0                /etc/ld.so.cache 
+0x00007f449f8e8000 0x00007f449f8e9000 0x1000             0x0                /usr/lib/ld-linux-x86-64.so.2 
+0x00007f449f8e9000 0x00007f449f91b000 0x32000            0x1000             /usr/lib/ld-linux-x86-64.so.2 
+0x00007f449f91b000 0x00007f449f92b000 0x10000            0x33000            /usr/lib/ld-linux-x86-64.so.2 
+0x00007f449f92b000 0x00007f449f92d000 0x2000             0x42000            /usr/lib/ld-linux-x86-64.so.2 
+0x00007f449f92d000 0x00007f449f92e000 0x1000             0x44000            /usr/lib/ld-linux-x86-64.so.2 

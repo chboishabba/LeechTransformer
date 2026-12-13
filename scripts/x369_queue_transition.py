@@ -8,12 +8,15 @@ from pathlib import Path
 
 ORIGINAL="ca603439528ed5137b2506f9df64f6e3e27b5080"
 OLD_CORE="6a47eb1bcc435c32c80fe679d87c6b0b33d3def5"
-CORE="32656cb5519c2e017fd28e9bf5e06a8ca159690e"
-BASE="1e1b2186a76a84d99ca64c57c302796ea0b57a25"
+CORE="bfb15a466bc3a8825d5eaa2fbb5112b6b46b2fda"
+BASE="7dd9cbf2cb10aae0616c263b495fde034f8b01cb"
 CHECKPOINT="88e74c7ffd4cce3e9f1c40ac678fc123fc574cd90969b848137b9d09abbf1e52"
 MODEL="78ddd16b889b94ec09c42fa8a96df625d586d4b286efd90fd4dc28abc3281f73"
 RADV="0580ed99c59877b82218f842bbbc3625ee5e3b1230d0290176b016cc51bb445b"
 FAILED_BOOT="c2a7e2a9-a250-4fd3-9c99-ff2d0db725b9"
+
+def failed_boot(boot):
+    return boot==FAILED_BOOT or boot.startswith("2708a364")
 GFX="739e3d78a906cb2c0eddc05d56522e31cb3d0a29"
 OBSERVER="0d320de39ff19073bfd14c0de2fe3bf878b74c3d"
 SEAL="docs/receipts/x369_step8_queue_transition_source.json"
@@ -164,14 +167,13 @@ def validate_child(s,spec,args,lease):
             and sha(spec)==plan["specs"][variant] and s["source_head"]==plan["source_head"]
             and (root/"run-start.json").is_file() and not (root/"result.json").exists(),
             "one-shot diagnostic plan and output")
-    require(lease is not None and lease.boot_id!=FAILED_BOOT and lease.device=="0000:01:00.0"
+    require(lease is not None and not failed_boot(lease.boot_id) and lease.device=="0000:01:00.0"
             and os.environ.get("X369_RADV_SHA256")==RADV and os.environ.get("X369_STAGE_TRACE")=="1"
             and os.environ.get("X369_TRANSITION_PLAN_SHA")==sha(root/"plan.json")
             and not os.environ.get("RADV_QUEUE_DISABLE"),"explicit diagnostic environment")
     require(args.objective=="ar" and args.method=="adaptive_unified" and args.resident_chunks==1,
             "single supervised diagnostic child")
-    if args.action=="preflight":
-        require(variant=="uninterrupted" and args.preflight_case in ("spv_model","spv_local"),"step8 source/local admission only")
-    else:
-        require(args.action=="train","diagnostic train only")
-        check_preflight(root,plan)
+    require(read(root/"run-start.json").get("setup_only") is True
+            and variant=="uninterrupted" and args.action=="preflight" and args.preflight_case=="spv_setup"
+            and os.environ.get("DASHI_VULKAN_SETUP_TRACE")=="1",
+            "this sealed revision admits only one record-only setup child")
