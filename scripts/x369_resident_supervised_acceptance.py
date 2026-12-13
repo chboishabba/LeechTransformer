@@ -30,7 +30,7 @@ def preflight(a):
         raise ValueError("host preflight not accepted")
     required={"rust-tests","rust-release","native-sign-zero-boundary","conditional-reference",
         "junction-reference","constituent-reference","bidi-credit-reference","reconciliation-reference",
-        "learned-dispatch-packet","host-packet-admission",
+        "persistent-credit-reference","native-corpus-functional","learned-dispatch-packet","host-packet-admission",
         "shader-build","shader-validation"}
     if not required<={s["name"] for s in r["steps"] if s["status"]=="PASS"}:
         raise ValueError("preflight acceptance incomplete")
