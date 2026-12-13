@@ -1,0 +1,24 @@
+{
+  "architecture": "radix-local-v1",
+  "binary_sha256": "80a3b3e1412f5565d0660d83c1b5d0289872c9194b8fe238e1f0385447f48fed",
+  "budget": {
+    "cells": 2000000,
+    "scope": 16,
+    "work": 100000000
+  },
+  "checkpoint_sha256": "851512a48fd50391c98073880c38fc2cf3995e4b0d63c45350a19533144d5e75",
+  "command": "evaluate",
+  "core_head": "423d9bf14c8d74ef8cdeac198ade618ff977604d",
+  "gpu_executed": false,
+  "heldout_used_for_training": false,
+  "preflight_sha256": "95cc8dfbe58e703287dd6f9b2c0fef8d50d68d9f411b82ed694428fff1e305e0",
+  "prepared_sha256": "8e5a8432e33b206aca3a83d06d35ad046cdb430cda459f64664f4d072db42d18",
+  "reported_rows": 1,
+  "returncode": 0,
+  "schema": "x369.native-corpus-run.v1",
+  "split": "development",
+  "status": "PASS",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stdout_sha256": "387fe65575874309aef9d854bde8058c38c1c0706e0646952a036ba6345a893c",
+  "training_identity": "ea047dad249917d56344b9ccfa676132c9c584ea5260242037a541838509c40b"
+}
