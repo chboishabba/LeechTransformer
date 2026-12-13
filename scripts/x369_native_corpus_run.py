@@ -112,6 +112,11 @@ def invoke(a):
         path=prepared/(a.split+".tokens")
         require(digest(path)==p["splits"][a.split]["sha256"],"evaluation stream changed")
         cmd=[b,"eval",path,identity,checkpoint,str(p["majority_train_token"]),*limits]
+    elif a.command=="audit":
+        require(checkpoint is not None,"audit checkpoint required")
+        for key in ("train","development"):
+            require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"audit stream changed")
+        cmd=[b,"audit",prepared/"train.tokens",prepared/"development.tokens",identity,checkpoint,*limits]
     else:
         require(checkpoint is not None and a.prompt,"generation requires checkpoint and prompt token IDs")
         cmd=[b,"generate",identity,str(p["vocab"]),checkpoint,str(a.steps),*limits,*map(str,a.prompt)]
@@ -121,6 +126,7 @@ def invoke(a):
         budget=dict(cells=a.cells,work=a.work,scope=a.scope),gpu_executed=False,
         heldout_used_for_training=False,architecture=ARCH)
     if a.command=="evaluate":registration["split"]=a.split
+    if a.command=="audit":registration["split"]="development"
     if a.command=="generate":registration.update(prompt=a.prompt,steps=a.steps)
     if a.command=="train":registration["max_new"]=a.max_new
     publish(out/"registration.json",registration)
@@ -138,6 +144,9 @@ def invoke(a):
     if a.command in ("train","evaluate"):
         key="train" if a.command=="train" else a.split
         require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"token stream changed")
+    if a.command=="audit":
+        for key in ("train","development"):
+            require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"audit stream changed")
     reports=[]
     for line in (out/"stdout.jsonl").read_bytes().splitlines():
         try:reports.append(strict_json(line))
@@ -167,7 +176,7 @@ def main():
     for name in ("windows","output"):q.add_argument("--"+name,type=Path,required=True)
     q.add_argument("--provenance-sha256",required=True)
     q.add_argument("--episode-steps",type=int,default=2)
-    for name in ("train","evaluate","generate"):
+    for name in ("train","evaluate","generate","audit"):
         q=sub.add_parser(name)
         for k in ("core","preflight","prepared","output"):q.add_argument("--"+k,type=Path,required=True)
         for k in ("core-head","preflight-sha256","prepared-sha256"):q.add_argument("--"+k,required=True)
@@ -175,7 +184,7 @@ def main():
         for k,v in (("cells",2000000),("work",100000000),("scope",16)):q.add_argument("--"+k,type=int,default=v)
         if name=="train":q.add_argument("--max-new",type=int,default=8)
         elif name=="evaluate":q.add_argument("--split",choices=SPLITS,required=True)
-        else:
+        elif name=="generate":
             q.add_argument("--prompt",nargs="+",type=int,required=True);q.add_argument("--steps",type=int,default=32)
     a=p.parse_args()
     if a.command=="prepare":prepare(a)
