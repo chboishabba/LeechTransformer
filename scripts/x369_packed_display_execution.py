@@ -230,12 +230,17 @@ def publish_acceptance(a,p,pid,observer_id):
     cp=(a.output/"checkpoint"/q["checkpoint"]).resolve(strict=True)
     require(cp.is_relative_to(a.output/"checkpoint") and sha(cp)==q["checkpoint_sha256"] and
         sha(a.output/"gpu-credit.u32")==q["table_sha256"] and q["native_device_execution"] is True and
-        q["full_table_parity"] is True and
+        q["full_table_parity"] is True and q["source_head"]==p["core_head"] and
+        q["prepared_sha256"]==p["prepared_sha256"] and
+        (p["workload"]["minutes"]!=0 or q["windows"]==WINDOWS) and
         p["workload"]["start"]<q["windows"]<=p["workload"]["max_windows"] and
         q.get("campaign_minutes",0)==p["workload"]["minutes"] and
         q.get("prior_windows",0)==p["workload"]["start"] and
         display["positive_during"] is True and display["positive_after"] is True,
         "actual original checkpoint/table and independent display evidence")
+    runtime_path=a.output/"display-runtime.json";runtime=json.loads(runtime_path.read_bytes())
+    require(runtime["graphics_compute_verified"] is True and runtime["driver_sha256"]==p["runtime"]["driver_sha256"] and
+        runtime["driver"]==p["runtime"]["driver"],"actual display runtime identity")
     with local.lock():
         state=local.read();j=state["kernel_observation"]
         require(state["status"]=="complete" and state["exit_returncode"]==0 and state["pid"]==pid and
@@ -245,6 +250,6 @@ def publish_acceptance(a,p,pid,observer_id):
             candidate_sha256=a.display_candidate_sha256,source_head=p["source_head"],core_head=p["core_head"],
             prepared_sha256=p["prepared_sha256"],lease_sha256=sha(local.state),boot_id=local.boot_id,
             diagnostic_sha256=sha(a.output/"credit-diagnostic.json"),
-            display_sha256=sha(a.output/"display-progress.json"),checkpoint_sha256=q["checkpoint_sha256"],
+            display_sha256=sha(a.output/"display-progress.json"),runtime_sha256=sha(runtime_path),checkpoint_sha256=q["checkpoint_sha256"],
             table_sha256=q["table_sha256"],windows=q["windows"],campaign_minutes=p["workload"]["minutes"],
             physical_retirement_certified=False))
