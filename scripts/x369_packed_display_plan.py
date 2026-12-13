@@ -66,12 +66,12 @@ def validate_packet_extent(packet, windows=WINDOWS):
 
 def prepare(a):
     # Import existing receipt/source admission owners. They do not load
-    # Vulkan. The runner stays headless-only for actual child execution.
+    # Vulkan. Display execution is separately supervised and qualified.
     from scripts.x369_resident_supervised_acceptance import preflight,credit_source,ROOT
     from scripts.x369_gfx803_observer import pinned_source
     from scripts import x369_device_lease as lease
     core,d,r=preflight(a)
-    from scripts.x369_packed_display_execution import require_new_host_gate,campaign_scope
+    from scripts.x369_packed_display_execution import require_new_host_gate,campaign_scope,snapshot
     require_new_host_gate(r)
     subprocess.run([__import__("sys").executable,"-m","unittest",
         "tests.test_x369_packed_display_plan","tests.test_x369_packed_display_execution"],
@@ -100,6 +100,7 @@ def prepare(a):
     desktop=subprocess.check_output(["systemctl","show","display-manager.service",
         "--property=ActiveState","--value"],timeout=5,text=True).strip()
     require(desktop=="active","display continuity required for this candidate")
+    display_client=snapshot(local.device)  # fail before any GPU initialization if unsupported
     observer=pinned_source(a.gfx803_observer_root,a.gfx803_observer_head)
     # Reopen source and all runtime bytes before publishing. This is not
     # independently witnessed desktop progress or operational authority.
@@ -119,7 +120,7 @@ def prepare(a):
         queue_policy=QUEUE_POLICY,device=local.device,boot_id=local.boot_id,
         lease_sha256=lease_sha,lease_status=before.get("status"),runtime=runtime,
         observer_head=OBSERVER_HEAD,observer_sha256=hashlib.sha256(observer).hexdigest(),
-        display_manager=desktop,captured_monotonic_ns=time.monotonic_ns(),
+        display_manager=desktop,display_client=display_client,captured_monotonic_ns=time.monotonic_ns(),
         windows=first,transitions=packet["transitions"],input_bytes=1008,output_bytes=2268,workload=workload,
         gpu_executed=False,device_created=False,gpu_run_admitted=False,
         physical_retirement_certified=False,desktop_progress_verified=False,

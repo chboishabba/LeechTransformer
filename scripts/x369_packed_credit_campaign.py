@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 import time
 from scripts.x369_packed_display_plan import require,sha,validate_packet_extent,WINDOWS
-from scripts.x369_packed_display_execution import loaded_runtime
+from scripts.x369_packed_display_execution import loaded_runtime,duration_disposition
 
 def save_table(path,raw):
     with path.open("xb") as f:
@@ -88,6 +88,7 @@ def execute(a,core,d,r,display):
             cursor=end;new_transitions+=packet["transitions"];count+=1
             gpu_ms+=result["submit_to_fence_ms"]
         active_seconds=time.perf_counter()-active_start
+        outcome=duration_disposition(w["minutes"],active_seconds,cursor,w["max_windows"])
         owner.stage("resident_x369_campaign_close")
         handles.close()
         require(count>0 and cursor>start and sha(cumulative)==digest,"nonempty new training evidence")
@@ -112,6 +113,6 @@ def execute(a,core,d,r,display):
             actual_training_transitions_per_second=new_transitions/elapsed,
             active_training_transitions_per_second=new_transitions/active_seconds,
             device_submit_to_fence_ms=gpu_ms,
-            stop_reason="source_prefix_limit" if cursor==w["max_windows"] else "duration_budget",
+            max_windows=w["max_windows"],**outcome,
             acceptance_includes_cpu_reference=True,physical_retirement_certified=False,
             **accepted))

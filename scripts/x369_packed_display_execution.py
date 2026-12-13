@@ -141,6 +141,17 @@ def loaded_runtime(handles,runtime):
     return dict(driver=str(driver),driver_sha256=sha(driver),queue_family=handles.queue_family_index,
         graphics_compute_verified=True)
 
+def duration_disposition(minutes,active_seconds,cursor,max_windows):
+    import math
+    require(type(minutes) is int and minutes in (5,10,30) and
+        type(active_seconds) in (int,float) and math.isfinite(active_seconds) and active_seconds>=0 and
+        type(cursor) is int and type(max_windows) is int and 0<cursor<=max_windows,
+        "bounded campaign duration and cursor")
+    completed=active_seconds>=minutes*60
+    require(completed or cursor==max_windows,"campaign stopped without duration or source limit")
+    return dict(duration_completed=completed,
+        stop_reason="duration_budget" if completed else "source_prefix_limit")
+
 def campaign_scope(a,local,source_head):
     """Successive measured scopes, with an immutable prior cumulative prefix.
     No automatic retry, epoch replay or promotion of incomplete diagnostics."""
@@ -167,12 +178,18 @@ def campaign_scope(a,local,source_head):
         p["lease_sha256"]==sha(local.state) and
         p["diagnostic_sha256"]==sha(prior/"credit-diagnostic.json") and
         p["display_sha256"]==sha(prior/"display-progress.json") and
+        p["runtime_sha256"]==sha(prior/"display-runtime.json") and
+        p["observer_finish_sha256"]==sha(prior/"runtime"/("observer_"+p["observer_id"])/"finish.json") and
         p["checkpoint_sha256"]==q["checkpoint_sha256"]==sha(cp) and cp.is_relative_to(prior/"checkpoint") and
         p["table_sha256"]==q["table_sha256"]==sha(table) and table.stat().st_size==2268 and
         q["native_device_execution"] is True and q["full_table_parity"] is True and
         display["positive_during"] is True and display["positive_after"] is True and
         type(p["windows"]) is int and p["windows"]==q["windows"] and WINDOWS<=p["windows"]<a.credit_windows,
         "previous duration, original cumulative prefix and current observed lease required")
+    if expected:
+        outcome=duration_disposition(expected,q["active_seconds"],q["windows"],q["max_windows"])
+        require(outcome["duration_completed"] is True and q["duration_completed"] is True
+            and p["duration_completed"] is True,"preceding full training duration not achieved")
     start=p["windows"]
     return dict(minutes=minutes,start=start,max_windows=a.credit_windows,
         first_end=min(start+WINDOWS,a.credit_windows),prior=str(prior),
@@ -209,6 +226,8 @@ def validate_execution(a,core,d,r,root):
     require(sha(packet)==p["packet_sha256"],"registered dispatch bytes")
     validate_packet_extent(json.loads(packet.read_bytes()),p["windows"])
     require(os.environ.get("X369_REQUIRE_HEADLESS")!="1","explicit headless policy cannot be overridden")
+    live=snapshot(local.device)
+    delta(p["display_client"],live)  # same compositor/client lifetime, read-only
     return p
 
 def wait_observed(process,monitor,observer,timeout):
@@ -241,6 +260,19 @@ def publish_acceptance(a,p,pid,observer_id):
     runtime_path=a.output/"display-runtime.json";runtime=json.loads(runtime_path.read_bytes())
     require(runtime["graphics_compute_verified"] is True and runtime["driver_sha256"]==p["runtime"]["driver_sha256"] and
         runtime["driver"]==p["runtime"]["driver"],"actual display runtime identity")
+    observer_path=a.output/"runtime"/("observer_"+observer_id)/"finish.json"
+    observation=json.loads(observer_path.read_bytes())
+    require(observation["session_id"]==observer_id and observation["boot_id"]==local.boot_id
+        and observation["host_observation_complete"] is True and not observation["errors"],
+        "completed independent host observation")
+    minutes=p["workload"]["minutes"]
+    duration_completed=None
+    if minutes:
+        outcome=duration_disposition(minutes,q["active_seconds"],q["windows"],p["workload"]["max_windows"])
+        require(q["max_windows"]==p["workload"]["max_windows"] and
+            q["duration_completed"] is outcome["duration_completed"] and q["stop_reason"]==outcome["stop_reason"],
+            "actual measured duration disposition")
+        duration_completed=outcome["duration_completed"]
     with local.lock():
         state=local.read();j=state["kernel_observation"]
         require(state["status"]=="complete" and state["exit_returncode"]==0 and state["pid"]==pid and
@@ -251,5 +283,6 @@ def publish_acceptance(a,p,pid,observer_id):
             prepared_sha256=p["prepared_sha256"],lease_sha256=sha(local.state),boot_id=local.boot_id,
             diagnostic_sha256=sha(a.output/"credit-diagnostic.json"),
             display_sha256=sha(a.output/"display-progress.json"),runtime_sha256=sha(runtime_path),checkpoint_sha256=q["checkpoint_sha256"],
-            table_sha256=q["table_sha256"],windows=q["windows"],campaign_minutes=p["workload"]["minutes"],
+            table_sha256=q["table_sha256"],windows=q["windows"],campaign_minutes=minutes,
+            duration_completed=duration_completed,observer_id=observer_id,observer_finish_sha256=sha(observer_path),
             physical_retirement_certified=False))

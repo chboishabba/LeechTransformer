@@ -17,3 +17,19 @@ class PackedDisplayExecution(unittest.TestCase):
             with self.assertRaises(ValueError):delta(a,v)
     def test_old_acceptance_cannot_authorize_new_path(self):
         with self.assertRaises(ValueError):require_new_host_gate({"steps":[],"owners":{}})
+
+
+class CampaignDuration(unittest.TestCase):
+    def test_duration_is_not_corpus_limit(self):
+        from scripts.x369_packed_display_execution import duration_disposition
+        for minutes in (5,10,30):
+            sec=minutes*60
+            self.assertEqual(duration_disposition(minutes,sec,512,1024),
+                dict(duration_completed=True,stop_reason="duration_budget"))
+            self.assertEqual(duration_disposition(minutes,sec-0.001,1024,1024),
+                dict(duration_completed=False,stop_reason="source_prefix_limit"))
+            self.assertEqual(duration_disposition(minutes,sec,1024,1024),
+                dict(duration_completed=True,stop_reason="duration_budget"))
+            with self.assertRaises(ValueError):duration_disposition(minutes,sec-1,512,1024)
+        for seconds in (float("nan"),float("inf"),-1):
+            with self.assertRaises(ValueError):duration_disposition(5,seconds,512,1024)
