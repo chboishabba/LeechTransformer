@@ -73,7 +73,8 @@ def prepare(a):
             all(type(n) is str and n for n in names) and len(set(names))==AXES,
             "independent ordered axis names")
         out.mkdir(mode=0o700,parents=True,exist_ok=False)
-        manifest=dict(p,architecture=f"parallel-panel-v1-w{a.width}",
+        version=2 if a.transported_history else 1
+        manifest=dict(p,architecture=f"parallel-panel-v{version}-w{a.width}",
             source_prepared_sha256=a.prepared_sha256,alignment_sha256=a.alignment_sha256,
             alignment_provenance=header["alignment_provenance"],axis_names=names,
             source_admission="archival_native_context_readback",
@@ -92,7 +93,7 @@ def prepare(a):
                 require(len(fields)==3 and fields[0]=="X369TOKENS1" and int(fields[1])==vocab,
                     "original token header")
                 count=int(fields[2]);require(count==p["splits"][split]["windows"],"window count")
-                g.write(f"X369PARALLEL1 {vocab} {a.width} {count}\n")
+                g.write(f"X369PARALLEL{version} {vocab} {a.width} {count}\n")
                 for row_index in range(count):
                     row=list(map(int,f.readline().split()))
                     require(row and row[0]==len(row)-1 and 2<=row[0]<=65 and
@@ -152,6 +153,7 @@ def main():
     for name in ("prepared-sha256","alignment-sha256"):
         p.add_argument("--"+name,required=True)
     p.add_argument("--width",type=int,default=384)
+    p.add_argument("--transported-history",action="store_true",help="version 2 sparse recurrent transport comparison")
     p.add_argument("--ablate",action="store_true",help="explicit matched missing-evidence comparison")
     prepare(p.parse_args())
 if __name__=="__main__":main()
