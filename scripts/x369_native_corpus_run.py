@@ -7,6 +7,7 @@ import argparse
 from collections import Counter
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -82,7 +83,9 @@ def prepare(a):
 def admitted(a):
     core=a.core.resolve(strict=True);prepared=a.prepared.resolve(strict=True);gate=a.preflight.resolve(strict=True)
     p=verified(prepared/"manifest.json",a.prepared_sha256)
-    require(p["schema"]=="x369.native-corpus.v1" and p["architecture"]==ARCH,"native corpus manifest")
+    require(p["schema"]=="x369.native-corpus.v1" and (p["architecture"]==ARCH or
+        re.fullmatch(r"parallel-panel-v1-w[1-9][0-9]{0,3}",p["architecture"]) is not None),
+        "native corpus manifest")
     g=verified(gate/"receipt.json",a.preflight_sha256)
     require(g.get("status") in ("PASS_NATIVE_CPU_ONLY","PASS_HOST_PREFLIGHT_ONLY") and
         g.get("gpu_executed") is False and g.get("device_created") is False,"host-only acceptance required")
@@ -98,6 +101,11 @@ def admitted(a):
 def invoke(a):
     p,b,prepared,g=admitted(a)
     identity=p["training_identity"];limits=[str(a.cells),str(a.work),str(a.scope)]
+    parallel=p["architecture"]!=ARCH
+    require(not parallel or a.command in ("train","evaluate"),
+        "parallel generation requires independently supplied causal source context; no silent lexical fallback")
+    if parallel:require(g.get("parallel_corpus_functional") is True,
+        "parallel native functional acceptance missing")
     out=a.output.resolve();out.mkdir(mode=0o700,parents=True,exist_ok=False)
     checkpoint=None
     if a.checkpoint:
@@ -106,12 +114,12 @@ def invoke(a):
     if a.command=="train":
         path=prepared/"train.tokens"
         require(digest(path)==p["splits"]["train"]["sha256"],"train stream changed")
-        cmd=[b,"train",path,identity,out,str(a.max_new),*limits,checkpoint or "-"]
+        cmd=[b,"parallel-train" if parallel else "train",path,identity,out,str(a.max_new),*limits,checkpoint or "-"]
     elif a.command=="evaluate":
         require(checkpoint is not None,"evaluation checkpoint required")
         path=prepared/(a.split+".tokens")
         require(digest(path)==p["splits"][a.split]["sha256"],"evaluation stream changed")
-        cmd=[b,"eval",path,identity,checkpoint,str(p["majority_train_token"]),*limits]
+        cmd=[b,"parallel-eval" if parallel else "eval",path,identity,checkpoint,str(p["majority_train_token"]),*limits]
     elif a.command=="audit":
         require(checkpoint is not None,"audit checkpoint required")
         for key in ("train","development"):
@@ -124,7 +132,7 @@ def invoke(a):
         preflight_sha256=a.preflight_sha256,prepared_sha256=a.prepared_sha256,training_identity=identity,
         binary_sha256=g["corpus_binary_sha256"],checkpoint_sha256=a.checkpoint_sha256,
         budget=dict(cells=a.cells,work=a.work,scope=a.scope),gpu_executed=False,
-        heldout_used_for_training=False,architecture=ARCH)
+        heldout_used_for_training=False,architecture=p['architecture'])
     if a.command=="evaluate":registration["split"]=a.split
     if a.command=="audit":registration["split"]="development"
     if a.command=="generate":registration.update(prompt=a.prompt,steps=a.steps)
