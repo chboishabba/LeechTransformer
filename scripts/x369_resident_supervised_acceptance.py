@@ -57,6 +57,12 @@ def preflight(a):
             if sha(d/filename)!=r[key]:raise ValueError("generation shader identity")
         if sha(d/"rust"/"release"/"x369_corpus")!=r["corpus_binary_sha256"]:
             raise ValueError("generation native binary identity")
+    if a.block_input is not None:
+        if not {"block-section-functional","block-shader-build","block-shader-validation"}<={s["name"] for s in r["steps"] if s["status"]=="PASS"}:
+            raise ValueError("block-section acceptance incomplete")
+        for filename,key in [("x369_block_section.spv","block_spv_sha256"),
+                             ("block-shader-receipt.json","block_shader_receipt_sha256")]:
+            if sha(d/filename)!=r[key]:raise ValueError("block shader identity")
     return core,d,r
 
 def credit_source(a):
@@ -80,10 +86,14 @@ def generation_source(a):
     m,stream=credit_source(src)
     cp=a.generation_checkpoint.resolve(strict=True)
     if sha(cp)!=a.generation_checkpoint_sha256:raise ValueError("generation checkpoint identity")
-    if not 1<=a.generation_steps<=64 or not a.generation_prompt or len(a.generation_prompt)+a.generation_steps-1>64:
-        raise ValueError("bounded resident generation length")
-    if any(not 0<=x<m["vocab"] for x in a.generation_prompt):
-        raise ValueError("prompt outside original vocabulary")
+    if a.block_input is not None:
+        if not a.block_input.is_file() or a.block_input.stat().st_size>8<<20 or sha(a.block_input)!=a.block_input_sha256:
+            raise ValueError("block anchor source identity")
+    else:
+        if not 1<=a.generation_steps<=64 or not a.generation_prompt or len(a.generation_prompt)+a.generation_steps-1>64:
+            raise ValueError("bounded resident generation length")
+        if any(not 0<=x<m["vocab"] for x in a.generation_prompt):
+            raise ValueError("prompt outside original vocabulary")
     return m,stream,cp
 
 def child(a):
@@ -100,7 +110,8 @@ def child(a):
     from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet
     from gpu_dashi_shader_build import build
     credit=a.credit_prepared is not None
-    generation=a.generation_prepared is not None
+    block=a.block_input is not None
+    generation=a.generation_prepared is not None and not block
     began=time.perf_counter()
     if credit:
         manifest,stream=credit_source(a)
@@ -111,6 +122,17 @@ def child(a):
         lease.write_atomic(a.output/"credit-dispatch.json",packet)
         packet_sha=sha(a.output/"credit-dispatch.json")
         kind="x369_ternary_credit_batch";shader_sha=r["credit_spv_sha256"]
+    elif block:
+        from gpu_dashi_x369_packet import validate_block_packet
+        manifest,stream,cp=generation_source(a)
+        binary=d/"rust"/"release"/"x369_corpus"
+        dispatch=a.output/"block-dispatch.json"
+        subprocess.run([str(binary),"parallel-block-plan",str(stream),manifest["training_identity"],
+            str(cp),str(a.block_input),str(dispatch),"10000000","1000000000","24"],check=True,timeout=45)
+        packet=json.loads(dispatch.read_text())
+        validate_block_packet(packet)
+        packet_sha=sha(dispatch)
+        kind="x369_ternary_block_section";shader_sha=r["block_spv_sha256"]
     elif generation:
         manifest,stream,cp=generation_source(a)
         binary=d/"rust"/"release"/"x369_corpus"
@@ -139,7 +161,7 @@ def child(a):
         handles=create_vulkan_handles(VulkanDispatchConfig(device_index=a.device_index,
             memory_mode="device_local",expected_pci_bdf=owner.device))
         owner.stage("resident_x369_build")
-        resident=ResidentX369(handles,packet,diagnostic=not credit,
+        resident=ResidentX369(handles,packet,diagnostic=not (credit or block),
             expected_shader_sha256=shader_sha)
         owner.stage("resident_x369_submit_retire")
         result=resident.run()
@@ -174,6 +196,29 @@ def child(a):
                 end_to_end_seconds=elapsed,actual_training_transitions_per_second=accepted["tokens"]/elapsed,
                 acceptance_includes_cpu_reference=True,**accepted,
                 **{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
+            return
+        if block:
+            if sha(dispatch)!=packet_sha:raise RuntimeError("block dispatch changed")
+            m2,s2,cp2=generation_source(a)
+            if m2!=manifest or s2!=stream or cp2!=cp:raise RuntimeError("block source changed")
+            values=result.pop("outputs");histories=result.pop("histories")
+            if len(values)!=1 or histories or values[0].shape!=(packet["blocks"],packet["digits"]):
+                raise RuntimeError("resident block root-mask extent")
+            table=a.output/"gpu-block-masks.u32"
+            with table.open("xb") as f:
+                f.write(values[0].astype("<u4",copy=False).tobytes());f.flush();os.fsync(f.fileno())
+            raw=subprocess.check_output([str(binary),"parallel-block-commit",str(stream),
+                manifest["training_identity"],str(cp),str(a.block_input),str(table),
+                "10000000","1000000000","24"],timeout=60)
+            accepted=json.loads(raw);elapsed=time.perf_counter()-began
+            lease.write_atomic(a.output/"block-diagnostic.json",dict(schema="x369.resident.block.v1",
+                preflight_sha256=a.preflight_sha256,prepared_sha256=a.generation_prepared_sha256,
+                checkpoint_sha256=a.generation_checkpoint_sha256,anchors_sha256=a.block_input_sha256,
+                packet_sha256=packet_sha,table_sha256=sha(table),source_head=a.core_head,
+                native_device_execution=True,root_mask_parity=True,physical_retirement_certified=False,
+                blocks=packet["blocks"],length=packet["length"],end_to_end_seconds=elapsed,
+                completed_unknown_tokens_per_second=accepted["completed_unknown_tokens"]/elapsed,
+                **accepted,**{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
             return
         if generation:
             if sha(plan/"oracle.json")!=oracle_sha or sha(plan/"dispatch.json")!=packet_sha:
@@ -251,17 +296,23 @@ def main():
     p.add_argument("--generation-checkpoint-sha256")
     p.add_argument("--generation-prompt",type=int,nargs="+")
     p.add_argument("--generation-steps",type=int)
+    p.add_argument("--block-input",type=Path)
+    p.add_argument("--block-input-sha256")
     p.add_argument("--child",action="store_true",help=argparse.SUPPRESS)
     p.add_argument("--guard-fd",type=int,help=argparse.SUPPRESS)
     a=p.parse_args()
     supplied=[a.credit_prepared is not None,a.credit_prepared_sha256 is not None,a.credit_windows is not None]
     if any(supplied) and not all(supplied):p.error('credit mode requires all three credit arguments')
     if a.credit_prepared is not None:a.credit_prepared=a.credit_prepared.resolve()
-    gen=[getattr(a,k) is not None for k in ('generation_prepared','generation_prepared_sha256',
-        'generation_checkpoint','generation_checkpoint_sha256','generation_prompt','generation_steps')]
-    if any(gen) and (not all(gen) or any(supplied)):p.error('generation requires all generation arguments, exclusive of credit mode')
-    if a.generation_prepared is not None:
+    common=[getattr(a,k) is not None for k in ('generation_prepared','generation_prepared_sha256',
+        'generation_checkpoint','generation_checkpoint_sha256')]
+    gen=[a.generation_prompt is not None,a.generation_steps is not None]
+    block=[a.block_input is not None,a.block_input_sha256 is not None]
+    if any(common+gen+block):
+        if not all(common) or any(supplied) or not ((all(gen) and not any(block)) or (all(block) and not any(gen))):
+            p.error('provide generation checkpoint/source plus either prompt/steps or block-input/hash, exclusive of credit mode')
         a.generation_prepared=a.generation_prepared.resolve();a.generation_checkpoint=a.generation_checkpoint.resolve()
+        if a.block_input is not None:a.block_input=a.block_input.resolve()
     for name in ("core","preflight","output","gfx803_observer_root"):
         setattr(a,name,getattr(a,name).resolve())
     if a.child:child(a)
