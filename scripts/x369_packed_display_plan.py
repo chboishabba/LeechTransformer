@@ -5,6 +5,7 @@ x369_queue_transition owner. This candidate is NOT admission. The old
 headless execution path is deliberately untouched. No Vulkan calls,
 lease mutations, driver loads or display service changes.
 """
+import ast
 import hashlib
 import json
 import os
@@ -71,6 +72,9 @@ def prepare(a):
     core,d,r=preflight(a)
     source_head=git(ROOT,"rev-parse","HEAD")
     exact_tree(ROOT,source_head);exact_tree(core,a.core_head)
+    tree=ast.parse((core/"gpu_vulkan_dispatcher.py").read_text())
+    require(any(isinstance(n,ast.FunctionDef) and n.name=="select_compute_family" for n in tree.body),
+        "restored explicit queue policy required")
     require(a.gfx803_observer_head==OBSERVER_HEAD,"existing exact observer owner")
     require(a.credit_windows==WINDOWS and a.generation_prepared is None,"first credit only")
     manifest,stream=credit_source(a)
@@ -79,10 +83,10 @@ def prepare(a):
     raw=subprocess.check_output([str(binary),"parallel-credit-plan",str(stream),str(WINDOWS)],timeout=30)
     packet=json.loads(raw);validate_packet_extent(packet)
     # Read-only snapshot; do not lock, recover or mutate the lease.
-    local=lease.local_lease();before=local.read()
+    local=lease.local_lease();before=local.check_current_cold_boot()
     require(isinstance(before,dict) and local.state.is_file(),"existing lease receipt required")
     lease_sha=sha(local.state)
-    require(local.read()==before and sha(local.state)==lease_sha,"lease changed during capture")
+    require(local.check_current_cold_boot()==before and sha(local.state)==lease_sha,"lease changed during capture")
     desktop=subprocess.check_output(["systemctl","show","display-manager.service",
         "--property=ActiveState","--value"],timeout=5,text=True).strip()
     require(desktop=="active","display continuity required for this candidate")
@@ -93,6 +97,8 @@ def prepare(a):
         "runtime changed during capture")
     exact_tree(ROOT,source_head);exact_tree(core,a.core_head)
     preflight(a);credit_source(a)
+    require(local.check_current_cold_boot()==before and sha(local.state)==lease_sha,
+        "lease changed before candidate publication")
     a.output.mkdir(parents=True,exist_ok=False)
     packet_path=a.output/"dispatch.json"
     with packet_path.open("xb") as f:f.write(raw)
