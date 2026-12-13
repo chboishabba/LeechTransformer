@@ -153,7 +153,7 @@ def child(a):
             # readback verify every GPU row with the original native
             # consumer reference before publishing a normal checkpoint.
             values=result.pop("outputs");histories=result.pop("histories")
-            if len(values)!=1 or histories or values[0].shape!=(packet["digits"],39366):
+            if len(values)!=1 or histories or values[0].shape!=(packet["digits"],81 if packet["schema"]=="x369.credit-batch.v2" else 39366):
                 raise RuntimeError("resident credit table extent")
             table=a.output/"gpu-credit.u32"
             with table.open("xb") as f:
@@ -170,7 +170,7 @@ def child(a):
                 preflight_sha256=a.preflight_sha256,prepared_sha256=a.credit_prepared_sha256,
                 source_head=a.core_head,packet_sha256=packet_sha,table_sha256=sha(table),
                 checkpoint_sha256=sha(cp),native_device_execution=True,
-                full_table_parity=True,physical_retirement_certified=False,
+                full_table_parity=True,credit_packet_schema=packet["schema"],physical_retirement_certified=False,
                 end_to_end_seconds=elapsed,actual_training_transitions_per_second=accepted["tokens"]/elapsed,
                 acceptance_includes_cpu_reference=True,**accepted,
                 **{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
