@@ -39,3 +39,5 @@ Preparation now binds the latest operator-reported failed plan 59602816, exact r
 No GPU retry is authorized by this source change. The last recorded physical lease is blocked. Source sealing does not confer operational admission; integrated local CPU/shader readiness and actual independent admission remain required.
 
 The exact native sign scratch is now explicitly shared between two disjoint port owners (288 additional LDS bytes); the host parallel2 resource contract charges 22,400 bytes. No additional buffer, descriptor, GPU submission or host readback was introduced. The correction is still uncompiled/unqualified on hardware.
+
+The separate source seal identifies the reviewed candidate implementation 6b5a027e513dc72f8a8688092f8e7780bf2cfc6c (14 added, 8 modified executable paths relative to the original checkpoint source). This removes stale source identity as a preparation blocker only. Integrated local test/shader readiness and independent operational admission are not asserted.
