@@ -50,6 +50,13 @@ def preflight(a):
         if sha(d/"rust"/"release"/"x369_corpus")!=r["corpus_binary_sha256"]:
             raise ValueError("credit native binary identity")
     if a.generation_prepared is not None:
+        if weld_requested(a):
+            required={"integrated-reference","credit-batch-functional","weld-generation-shader-build","weld-generation-shader-validation"}
+            if not required<={v["name"] for v in r["steps"] if v["status"]=="PASS"}:
+                raise ValueError("combined native generation acceptance incomplete")
+            for filename,key in (("x369_weld_generation.spv","weld_generation_spv_sha256"),
+                ("weld-generation-shader-receipt.json","weld_generation_shader_receipt_sha256")):
+                if sha(d/filename)!=r[key]:raise ValueError("combined shader identity")
         if not {"generation-packet-functional","generation-shader-build","generation-shader-validation"}<={s["name"] for s in r["steps"] if s["status"]=="PASS"}:
             raise ValueError("generation acceptance incomplete")
         for filename,key in [("x369_generation.spv","generation_spv_sha256"),
@@ -92,7 +99,54 @@ def credit_source(a):
                 raise ValueError("larger one-shot compact source header")
     return m,stream
 
+def weld_requested(a):
+    return getattr(a,"weld_qualification",None) is not None
+
+def weld_source(a):
+    from scripts.x369_native_corpus_run import verified, require
+    prepared=a.generation_prepared.resolve(strict=True)
+    m=verified(prepared/"manifest.json",a.generation_prepared_sha256)
+    require(m["schema"]=="x369.native-corpus.v1" and m["architecture"]=="history-v1" and
+        m["original_splits_unchanged"] is True,"weld requires admitted chronology")
+    root=a.weld_qualification.resolve(strict=True)
+    q=verified(root/"receipt.json",a.weld_qualification_sha256)
+    require(q["schema"]=="x369.integrated-host-qualification.v1" and
+        q["status"]=="PASS_HOST_INTEGRATED_ONLY" and q["gpu_executed"] is False and
+        q["heldout_read"] is False and q["core_head"]==a.core_head and
+        q["preflight_sha256"]==a.preflight_sha256 and q["prepared_sha256"]==a.generation_prepared_sha256 and
+        q["training_identity"]==m["training_identity"],"exact integrated host predecessor")
+    required={"persist-combined","reopen-combined","counted-continuation","resident-device-plan","identity"}
+    require(required=={x["name"] for x in q["stages"] if x["status"]=="PASS"} and
+        len(q["stages"])==len(required),"complete integrated host stage receipt")
+    cp=a.generation_checkpoint.resolve(strict=True)
+    require(cp==(root/"persist"/"weld-model.x369").resolve(strict=True) and
+        cp.is_relative_to(root/"persist") and sha(cp)==q["model_sha256"]==a.generation_checkpoint_sha256 and
+        sha(cp.with_suffix(".credit"))==q["credit_sha256"] and
+        sha(root/"persist"/"stdout.jsonl")==q["development_report_sha256"],
+        "combined checkpoint and retained credit identity")
+    stream=prepared/"train.tokens"
+    require(sha(stream)==m["splits"]["train"]["sha256"] and
+        sha(prepared/"development.tokens")==m["splits"]["development"]["sha256"],
+        "weld source identity")
+    require(a.block_input is None and a.repair_requests is None and
+        type(a.generation_steps) is int and 1<=a.generation_steps<=128 and
+        a.generation_prompt and len(a.generation_prompt)<=64 and
+        all(type(x) is int and 0<=x<m["vocab"] for x in a.generation_prompt),"bounded weld generation scope")
+    return m,stream,cp
+
+def generation_plan(a,binary,manifest,stream,cp,plan):
+    if weld_requested(a):
+        cmd=[binary,"history-weld-device-plan",manifest["training_identity"],cp,plan,
+            a.generation_steps,"10000000","1000000000","24",*a.generation_prompt]
+    else:
+        cmd=[binary,"parallel-generation-plan",stream,manifest["training_identity"],cp,
+            a.generation_steps,plan,"10000000","1000000000","24",*a.generation_prompt]
+    subprocess.run(list(map(str,cmd)),check=True,timeout=45)
+    if weld_requested(a):
+        (plan/"packet.json").rename(plan/"dispatch.json")
+
 def generation_source(a):
+    if weld_requested(a):return weld_source(a)
     src=SimpleNamespace(credit_prepared=a.generation_prepared,
         credit_prepared_sha256=a.generation_prepared_sha256,credit_windows=1)
     m,stream=credit_source(src)
@@ -131,7 +185,7 @@ def child(a):
         from scripts.x369_packed_credit_campaign import execute
         execute(a,core,d,r,display)
         return
-    from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet
+    from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet,validate_weld_generation_packet
     from gpu_dashi_shader_build import build
     credit=a.credit_prepared is not None
     block=a.block_input is not None
@@ -180,14 +234,17 @@ def child(a):
         manifest,stream,cp=generation_source(a)
         binary=d/"rust"/"release"/"x369_corpus"
         plan=a.output/"generation-plan"
-        subprocess.run([str(binary),"parallel-generation-plan",str(stream),manifest["training_identity"],
-            str(cp),str(a.generation_steps),str(plan),"10000000","1000000000","24",
-            *map(str,a.generation_prompt)],check=True,timeout=45)
+        generation_plan(a,binary,manifest,stream,cp,plan)
         packet=json.loads((plan/"dispatch.json").read_text())
-        validate_generation_packet(packet)
+        if weld_requested(a):
+            if display is None:raise ValueError("combined device generation requires supervised display registration")
+            validate_weld_generation_packet(packet)
+            kind="x369_ternary_weld_generation";shader_sha=r["weld_generation_spv_sha256"]
+        else:
+            validate_generation_packet(packet)
+            kind="x369_ternary_generation";shader_sha=r["generation_spv_sha256"]
         packet_sha=sha(plan/"dispatch.json")
         oracle_sha=sha(plan/"oracle.json")
-        kind="x369_ternary_generation";shader_sha=r["generation_spv_sha256"]
         if display is not None and (packet_sha!=display["packet_sha256"] or oracle_sha!=display["oracle_sha256"]):
             raise ValueError("actual generation plan differs from registered bytes")
     else:
@@ -322,7 +379,7 @@ def child(a):
             generated=[id for id,status in y[0] if status==1]
             gpu_seconds=result["submit_to_fence_ms"]/1000
             wall_seconds=result["wall_ms"]/1000
-            lease.write_atomic(a.output/"generation-diagnostic.json",dict(schema="x369.resident.generation.v1",
+            lease.write_atomic(a.output/"generation-diagnostic.json",dict(schema="x369.resident.weld-generation.v1" if weld_requested(a) else "x369.resident.generation.v1",
                 preflight_sha256=a.preflight_sha256,prepared_sha256=a.generation_prepared_sha256,
                 checkpoint_sha256=a.generation_checkpoint_sha256,packet_sha256=packet_sha,oracle_sha256=oracle_sha,
                 source_head=a.core_head,output_parity=True,history_parity=True,native_device_execution=True,
@@ -406,6 +463,8 @@ def main():
     p.add_argument("--generation-checkpoint-sha256")
     p.add_argument("--generation-prompt",type=int,nargs="+")
     p.add_argument("--generation-steps",type=int)
+    p.add_argument("--weld-qualification",type=Path)
+    p.add_argument("--weld-qualification-sha256")
     p.add_argument("--block-input",type=Path)
     p.add_argument("--block-input-sha256")
     p.add_argument("--repair-witness",type=Path)
@@ -454,6 +513,11 @@ def main():
         p.error("one-shot benchmark requires display credit only, no campaign/predecessor")
     display_credit=all(supplied) and (all(campaign) or a.credit_windows==256 or a.credit_one_shot) and not any(common+gen+block+repair)
     display_generation=all(common+gen) and not any(supplied+block+repair+campaign+bridge)
+    weld=[a.weld_qualification is not None,a.weld_qualification_sha256 is not None]
+    if any(weld):
+        if not all(weld) or not display_generation or not (a.prepare_display_plan or all(execution)):
+            p.error("combined generation requires exact host qualification and existing supervised display path")
+        a.weld_qualification=a.weld_qualification.resolve(strict=True)
     if any(execution) and (not all(execution) or a.prepare_display_plan or any(display)
             or not (display_credit or display_generation)):
         p.error("reviewed display credit/generation candidate, hash and explicit residual-risk consent required")

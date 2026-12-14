@@ -73,7 +73,7 @@ def validate_packet_extent(packet, windows=WINDOWS, *, one_shot=False):
 def prepare(a):
     # Import existing receipt/source admission owners. They do not load
     # Vulkan. Display execution is separately supervised and qualified.
-    from scripts.x369_resident_supervised_acceptance import preflight,credit_source,generation_source,ROOT
+    from scripts.x369_resident_supervised_acceptance import preflight,credit_source,generation_source,generation_plan,weld_requested,ROOT
     from scripts.x369_gfx803_observer import pinned_source
     from scripts import x369_device_lease as lease
     core,d,r=preflight(a)
@@ -103,14 +103,12 @@ def prepare(a):
         workload=generation_scope(a,local,source_head,cp)
         with tempfile.TemporaryDirectory(prefix="x369-display-generation-") as tmp:
             plan_dir=Path(tmp)/"plan"
-            subprocess.run([str(binary),"parallel-generation-plan",str(stream),manifest["training_identity"],
-                str(cp),str(a.generation_steps),str(plan_dir),"10000000","1000000000","24",
-                *map(str,a.generation_prompt)],check=True,timeout=45)
+            generation_plan(a,binary,manifest,stream,cp,plan_dir)
             raw=(plan_dir/"dispatch.json").read_bytes();oracle=(plan_dir/"oracle.json").read_bytes()
         packet=json.loads(raw)
-        require(packet["schema"]=="x369.generation.v1" and packet["steps"]==a.generation_steps,
+        require(packet["schema"]==("x369.weld-generation.v1" if weld_requested(a) else "x369.generation.v1") and packet["steps"]==a.generation_steps,
             "actual bounded generation plan")
-        prepared=a.generation_prepared_sha256;shader=r["generation_spv_sha256"]
+        prepared=a.generation_prepared_sha256;shader=r["weld_generation_spv_sha256" if weld_requested(a) else "generation_spv_sha256"]
         scope=dict(requested_steps=a.generation_steps,oracle_sha256=hashlib.sha256(oracle).hexdigest())
     else:
         workload=campaign_scope(a,local,source_head)

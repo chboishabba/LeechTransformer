@@ -199,6 +199,12 @@ def duration_disposition(minutes,active_seconds,cursor,max_windows):
 
 def generation_scope(a,local,source_head,cp):
     """Only a checkpoint from the current independently observed credit return."""
+    from scripts.x369_resident_supervised_acceptance import weld_requested,weld_source
+    if weld_requested(a):
+        _,_,actual=weld_source(a)
+        require(actual==cp,"exact combined generation checkpoint")
+        return dict(minutes=0,kind="weld-generation",qualification_sha256=a.weld_qualification_sha256,
+            checkpoint_sha256=sha(cp),prompt=list(a.generation_prompt),steps=a.generation_steps)
     prior=cp.parent.parent
     receipt=prior/"display-accepted.json"
     q=json.loads(receipt.read_bytes())
@@ -302,7 +308,7 @@ def campaign_scope(a,local,source_head):
 def validate_execution(a,core,d,r,root):
     from scripts import x369_device_lease as lease
     from scripts.x369_gfx803_observer import pinned_source
-    from scripts.x369_resident_supervised_acceptance import credit_source,generation_source
+    from scripts.x369_resident_supervised_acceptance import credit_source,generation_source,weld_requested
     require_new_host_gate(r)
     path=a.display_candidate.resolve(strict=True)
     require(not a.display_candidate.is_symlink() and sha(path)==a.display_candidate_sha256,
@@ -314,7 +320,7 @@ def validate_execution(a,core,d,r,root):
     if generation:
         manifest,stream,cp=generation_source(a)
         work=generation_scope(a,local,current,cp)
-        prepared=a.generation_prepared_sha256;shader=r["generation_spv_sha256"]
+        prepared=a.generation_prepared_sha256;shader=r["weld_generation_spv_sha256" if weld_requested(a) else "generation_spv_sha256"]
     else:
         manifest,stream=credit_source(a)
         work=campaign_scope(a,local,current)
@@ -339,7 +345,7 @@ def validate_execution(a,core,d,r,root):
     require(sha(packet)==p["packet_sha256"],"registered dispatch bytes")
     if generation:
         q=json.loads(packet.read_bytes())
-        require(q["schema"]=="x369.generation.v1" and q["steps"]==work["steps"] and
+        require(q["schema"]==("x369.weld-generation.v1" if weld_requested(a) else "x369.generation.v1") and q["steps"]==work["steps"] and
             sha(path.parent/"oracle.json")==p["oracle_sha256"],"registered generation dispatch and oracle")
     else:validate_packet_extent(json.loads(packet.read_bytes()),p["windows"],
         one_shot=work.get("kind")=="one-shot-benchmark")
@@ -363,7 +369,7 @@ def wait_observed(process,monitor,observer,timeout):
 def publish_acceptance(a,p,pid,observer_id):
     from scripts import x369_device_lease as lease
     local=lease.local_lease()
-    if p["workload"].get("kind")=="generation":
+    if p["workload"].get("kind") in ("generation","weld-generation"):
         return publish_generation_acceptance(a,p,pid,observer_id,local,lease)
     one_shot=p["workload"].get("kind")=="one-shot-benchmark"
     q=json.loads((a.output/"credit-diagnostic.json").read_bytes())
@@ -419,7 +425,9 @@ def publish_generation_acceptance(a,p,pid,observer_id,local,lease):
     display=out/"display-progress.json";v=json.loads(display.read_bytes())
     runtime=out/"display-runtime.json";x=json.loads(runtime.read_bytes())
     observer=out/"runtime"/("observer_"+observer_id)/"finish.json";o=json.loads(observer.read_bytes())
-    require(q["source_head"]==p["core_head"] and q["prepared_sha256"]==p["prepared_sha256"] and
+    weld=w["kind"]=="weld-generation"
+    require(q["schema"]==("x369.resident.weld-generation.v1" if weld else "x369.resident.generation.v1") and
+        q["source_head"]==p["core_head"] and q["prepared_sha256"]==p["prepared_sha256"] and
         q["checkpoint_sha256"]==w["checkpoint_sha256"]==sha(a.generation_checkpoint) and
         q["packet_sha256"]==p["packet_sha256"] and q["oracle_sha256"]==p["oracle_sha256"] and
         q["native_device_execution"] is True and q["output_parity"] is True and q["history_parity"] is True and
@@ -434,11 +442,13 @@ def publish_generation_acceptance(a,p,pid,observer_id,local,lease):
         require(state["status"]=="complete" and state["exit_returncode"]==0 and state["pid"]==pid and
             j["complete"] is True and not j["fault_lines"] and j["observer_session_id"]==observer_id,
             "actual independently observed generation return")
-        lease.write_atomic(out/"display-generation-accepted.json",dict(
-            schema="x369.packed-display-generation-accepted.v1",candidate_sha256=a.display_candidate_sha256,
+        lineage=dict(qualification_sha256=w["qualification_sha256"]) if weld else dict(
+            credit_prior=w["credit_prior"],credit_acceptance_sha256=w["credit_acceptance_sha256"])
+        lease.write_atomic(out/("display-weld-generation-accepted.json" if weld else "display-generation-accepted.json"),dict(
+            schema="x369.packed-display-weld-generation-accepted.v1" if weld else "x369.packed-display-generation-accepted.v1",
+            candidate_sha256=a.display_candidate_sha256,
             source_head=p["source_head"],core_head=p["core_head"],prepared_sha256=p["prepared_sha256"],
-            lease_sha256=sha(local.state),boot_id=local.boot_id,credit_prior=w["credit_prior"],
-            credit_acceptance_sha256=w["credit_acceptance_sha256"],checkpoint_sha256=w["checkpoint_sha256"],
+            lease_sha256=sha(local.state),boot_id=local.boot_id,checkpoint_sha256=w["checkpoint_sha256"],**lineage,
             diagnostic_sha256=sha(diag),display_sha256=sha(display),runtime_sha256=sha(runtime),
             observer_id=observer_id,observer_finish_sha256=sha(observer),generated_tokens=q["generated_tokens"],
             invalid_readout_stop=q["invalid_readout_stop"],physical_retirement_certified=False))
