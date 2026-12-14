@@ -14,6 +14,7 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import struct
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -50,6 +51,9 @@ def prepare(a):
     supplied=(a.alignment is not None,a.alignment_sha256 is not None,a.context_root is not None)
     require(all(supplied) or (a.ablate and not any(supplied)),
         "provide all alignment arguments, or explicitly ablate without any")
+    compact=getattr(a,"compact_missing",False)
+    require(not compact or (a.ablate and a.transported_history and not any(supplied)
+        and p["episode_steps"]==2),"compact transport requires all-missing two-step V2 source")
     alignment=a.alignment.resolve(strict=True) if all(supplied) else None
     root=a.context_root.resolve(strict=True) if alignment is not None else None
     if alignment is not None:
@@ -102,17 +106,24 @@ def prepare(a):
             transitions=0;present=0;authenticated=0;nonmissing=0
             split_alignment=hashlib.sha256()
             dst=out/(split+".tokens")
-            with src.open("r",encoding="ascii") as f,dst.open("x",encoding="ascii") as g:
+            with src.open("r",encoding="ascii") as f,dst.open("xb") as g:
                 fields=f.readline().split()
                 require(len(fields)==3 and fields[0]=="X369TOKENS1" and int(fields[1])==vocab,
                     "original token header")
                 count=int(fields[2]);require(count==p["splits"][split]["windows"],"window count")
-                g.write(f"X369PARALLEL{version} {vocab} {a.width} {count}\n")
+                carrier=f"X369PARALLEL{version}"+("M" if compact else "")
+                g.write(f"{carrier} {vocab} {a.width} {count}\n".encode("ascii"))
                 for row_index in range(count):
                     row=list(map(int,f.readline().split()))
                     require(row and row[0]==len(row)-1 and 2<=row[0]<=65 and
                         all(0<=t<vocab for t in row[1:]),"original token row")
-                    tokens=row[1:];parts=[str(len(tokens)-1)]
+                    tokens=row[1:]
+                    if compact:
+                        require(2<=len(tokens)<=3,"compact two-step episode scope")
+                        g.write(struct.pack("<B"+"H"*len(tokens),len(tokens)-1,*tokens))
+                        transitions+=len(tokens)-1
+                        continue
+                    parts=[str(len(tokens)-1)]
                     for step,(x,y) in enumerate(zip(tokens,tokens[1:])):
                         context=None
                         if stream is not None:
@@ -144,7 +155,7 @@ def prepare(a):
                         parts.extend([str(x),str(y)])
                         parts.extend(str(t) for v in values for t in v)
                         transitions+=1
-                    g.write(" ".join(parts)+"\n")
+                    g.write((" ".join(parts)+"\n").encode("ascii"))
                 require(not f.read().strip(),"original stream trailing data")
             require(transitions==p["splits"][split]["transitions"] and
                 digest(src)==p["splits"][split]["sha256"],"original transition coverage")
@@ -154,6 +165,7 @@ def prepare(a):
                 present_support_axes=present,authenticated_support_axes=authenticated)
         if stream is not None:require(not stream.read().strip(),"extra context alignment rows")
     if alignment is not None:require(digest(alignment)==a.alignment_sha256,"alignment changed during preparation")
+    if compact:manifest["source_wire_format"]="X369PARALLEL2M"
     manifest["training_identity"]=hashlib.sha256(canonical(dict(
         architecture=manifest["architecture"],vocab=vocab,axis_names=names,
         tokenizer_sha256=p["tokenizer_sha256"],episode_steps=p["episode_steps"],
@@ -173,5 +185,6 @@ def main():
     p.add_argument("--width",type=int,default=384)
     p.add_argument("--transported-history",action="store_true",help="version 2 sparse recurrent transport comparison")
     p.add_argument("--ablate",action="store_true",help="explicit matched missing-evidence comparison")
+    p.add_argument("--compact-missing",action="store_true",help="lossless binary transport for two-step all-missing V2 only")
     prepare(p.parse_args())
 if __name__=="__main__":main()

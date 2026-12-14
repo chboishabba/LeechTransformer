@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import struct
 import sys
 import tempfile
 import unittest
@@ -59,5 +60,24 @@ class MissingControlTest(unittest.TestCase):
             other=d/"other"
             subprocess.run([*base,"--ablate","--output",str(other)],check=True,capture_output=True)
             self.assertEqual((out/"manifest.json").read_bytes(),(other/"manifest.json").read_bytes())
+            compact=d/"compact"
+            subprocess.run([*base,"--ablate","--compact-missing","--output",str(compact)],check=True,capture_output=True)
+            cm=json.loads((compact/"manifest.json").read_text())
+            self.assertEqual(cm["source_wire_format"],"X369PARALLEL2M")
+            self.assertNotEqual(cm["training_identity"],m["training_identity"])
+            for split,rows in expected.items():
+                f=compact/(split+".tokens")
+                expected_bytes=b"X369PARALLEL2M 2048 384 2\n"+b"".join(
+                    struct.pack("<B"+"H"*len(r),len(r)-1,*r) for r in rows)
+                self.assertEqual(f.read_bytes(),expected_bytes)
+                self.assertEqual(cm["splits"][split]["sha256"],sha(f))
+                for key in ("windows","transitions","original_token_stream_sha256",
+                        "context_rows","present_support_axes","authenticated_support_axes"):
+                    self.assertEqual(cm["splits"][split][key],m["splits"][split][key])
+            denied_compact=d/"denied-compact"
+            cmd=[v for v in base if v!="--transported-history"]
+            p=subprocess.run([*cmd,"--ablate","--compact-missing","--output",str(denied_compact)],capture_output=True)
+            self.assertNotEqual(p.returncode,0)
+            self.assertFalse(denied_compact.exists())
 
 if __name__=="__main__":unittest.main()
