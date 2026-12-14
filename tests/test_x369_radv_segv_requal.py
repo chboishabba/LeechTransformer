@@ -52,7 +52,7 @@ class RadvSegvRequalTests(unittest.TestCase):
                 "fault_lines": list(fault_lines),
             },
         }
-        lease = lease_mod.DeviceLease(root, "0000:01:00.0", "boot-1")
+        lease = lease_mod.Lease(root, "0000:01:00.0", "boot-1")
         lease.state.write_text(json.dumps(state))
         return lease, tmp
 
