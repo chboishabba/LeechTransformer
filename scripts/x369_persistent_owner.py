@@ -13,7 +13,7 @@ import socket
 import subprocess
 import sys
 from multiprocessing.connection import Connection
-from scripts.x369_queue_transition import require,read,sha,RADV,CORE,CHECKPOINT,MODEL
+from scripts.x369_queue_transition import require,read,sha,RADV,CORE,CHECKPOINT,MODEL,STABILITY_BY_PLAN
 from scripts.x369_persistent_transition import phase_scope,phase_end,phase_order,STABILITY_SCHEMAS,STABILITY16_SCHEMA,STABILITY5M_SCHEMA,validate_live_predecessor,execution_boot
 from scripts.x369_group_supervision import group_identity
 from scripts.x369_device_lease import local_lease,write_atomic
@@ -33,8 +33,7 @@ def scope(root,phase):
     plan=read(root/"plan.json");spec,out,case,start=phase_scope(root,phase)
     label=spec.stem;s=read(spec)
     expected_schema={"x369.step8-persistent-plan.v1":"x369.step8-queue-transition.v1",
-        STABILITY_SCHEMAS[0]:"x369.step8-stability-transition.v1",STABILITY16_SCHEMA:"x369.step8-stability16-transition.v1",
-        STABILITY5M_SCHEMA:"x369.step8-stability5m-transition.v1"}
+        **{k:v["transition"] for k,v in STABILITY_BY_PLAN.items()}}
     require(plan["schema"] in expected_schema and phase in phase_order(plan)
             and s["queue_transition"]["schema"]==expected_schema[plan["schema"]]
             and plan["source_head"]==s["source_head"] and sha(spec)==plan["specs"][label]
@@ -224,7 +223,30 @@ def native_worker(root,phase,fd):
         require(not torch.cuda.is_initialized() and no_radv(),"no native runtime before sealed setup")
         with ResidentAR(m,hello["B"],hello["T"],p,initial_banks=snap,isolated_forward=True,
                 peer_hip_reserved=hello["hip_reserved"]) as b:
-            owner=NativeOwner(b,hello["session"],start+1,preflight=case is not None)
+            def save_failure(witness):
+                # One failure-only artifact in the existing local capture;
+                # not a checkpoint, not a release or retirement receipt.
+                import shutil
+                from scripts.x369_process_owner_learning import durable_publish
+                local=Path(read(root/"run-start.json")["local_capture"]).resolve(strict=True)
+                require(local.is_dir() and local.name=="persistent-"+sha(root/"plan.json")[:16]
+                        and not local.is_relative_to(root) and not root.is_relative_to(local),
+                        "exact separate diagnostic capture")
+                path=local/(phase+".failed-baseline-host.pt")
+                limit=256*1024*1024
+                require(shutil.disk_usage(local).free>=limit+256*1024*1024,"failure witness disk reserve")
+                witness.update(plan_sha256=sha(root/"plan.json"),source_head=src["head"],phase=phase,
+                    boot_id=lease.boot_id,native_pid=group["pid"],hip_pid=group["pgid"],
+                    input_checkpoint_sha256=cp_sha)
+                def write(f):
+                    torch.save(witness,f)
+                    require(f.tell()<=limit,"bounded failure witness bytes")
+                durable_publish(path,write)
+                from scripts.x369_stage_trace import mark
+                mark("isolated.baseline_witness","observed",absolute_step=witness["step"],
+                     path=str(path),sha256=sha(path),bytes=path.stat().st_size)
+            owner=NativeOwner(b,hello["session"],start+1,preflight=case is not None,
+                evidence_sink=save_failure)
             conn.send(dict(session=hello["session"],pid=group["pid"],pgid=group["pgid"],
                 seal=hello["seal"],hip_initialized=False))
             owner.serve(conn)

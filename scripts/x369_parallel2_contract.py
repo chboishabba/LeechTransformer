@@ -19,7 +19,7 @@ def parallel2_extents(push,groups):
         raise ValueError("parallel2 uint32 address domain")
     return words
 
-SHARED_BYTES=4*(16+2+2+2+2*1536+3*2*384+128+1+1)
+SHARED_BYTES=4*(16+2+2+2+2*1536+3*2*384+128+1+1+2*2*18)
 
 def validate_parallel2(stage,slots,limits):
     if len(stage.ports)!=8:raise ValueError("parallel2 eight binding ABI")

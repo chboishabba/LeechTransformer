@@ -35,6 +35,62 @@ float erf_approx(float x0){
 }
 float gelu(float v){return 0.5*v*(1.0+erf_approx(v*0.7071067811865475));}
 void sync_state(){memoryBarrierBuffer();barrier();}
+// Exact sign of a dot of at most 768 finite binary32 products.
+// Each product is an integer multiple of 2^-298. Separate positive and
+// negative unsigned accumulators avoid signed overflow. 18 limbs cover
+// the largest finite product (bit 553) plus ceil(log2(768)) carry bits.
+// Only opened on a small legacy orientation score; no source parity waiver.
+const uint ORIENT_WORDS=18u;
+// Each selected port's lane zero exclusively owns its own two arrays.
+// Keep the fixed scratch in LDS, not per-invocation private memory.
+shared uint orientation_accumulator[2][2][18];
+void orient_add(uint slot,uint sign_index,uint i,uint v){
+    while(v!=0u && i<ORIENT_WORDS){
+        uint before=orientation_accumulator[slot][sign_index][i];
+        uint after=before+v;
+        orientation_accumulator[slot][sign_index][i]=after;
+        v=uint(after<before);i++;
+    }
+}
+void orient_product(uint slot,uint sign_index,uint lo,uint hi,uint shift){
+    uint i=shift/32u,k=shift%32u;
+    if(k==0u){orient_add(slot,sign_index,i,lo);orient_add(slot,sign_index,i+1u,hi);}
+    else{
+        orient_add(slot,sign_index,i,lo<<k);
+        orient_add(slot,sign_index,i+1u,(hi<<k)|(lo>>(32u-k)));
+        orient_add(slot,sign_index,i+2u,hi>>(32u-k));
+    }
+}
+bool orient_term(uint slot,float a,float b){
+    uint u=floatBitsToUint(a),v=floatBitsToUint(b);
+    uint ea=(u>>23u)&255u,eb=(v>>23u)&255u;
+    if(ea==255u||eb==255u)return false;
+    uint ma=(u&0x7fffffu)|(ea==0u?0u:0x800000u);
+    uint mb=(v&0x7fffffu)|(eb==0u?0u:0x800000u);
+    if(ma==0u||mb==0u)return true;
+    uint hi,lo;umulExtended(ma,mb,hi,lo);
+    uint shift=max(ea,1u)+max(eb,1u)-2u;
+    orient_product(slot,(u^v)>>31u,lo,hi,shift);
+    return true;
+}
+float exact_native_orientation(uint slot,uint xi,uint hi,uint ob,float fallback,out bool valid){
+    for(uint i=0u;i<ORIENT_WORDS;i++){
+        orientation_accumulator[slot][0][i]=0u;
+        orientation_accumulator[slot][1][i]=0u;
+    }
+    valid=true;
+    for(uint j=0u;j<p.D;j++){
+        bool a=orient_term(slot,weights[ob+j],x[xi+j]);
+        bool b=orient_term(slot,weights[ob+p.D+j],h[hi+j]);
+        valid=valid&&a&&b;
+    }
+    for(int i=17;i>=0;i--){
+        uint a=orientation_accumulator[slot][0][i],b=orientation_accumulator[slot][1][i];
+        if(a>b)return 1.0;
+        if(a<b)return -1.0;
+    }
+    return fallback;
+}
 void main(){
     uint b=gl_WorkGroupID.x,l=gl_LocalInvocationID.x,slot=l/64u,lane=l%64u;
     if(b>=p.B)return;
@@ -84,6 +140,14 @@ void main(){
                 if(fallback==0.0&&h[hi+j]!=0.0)fallback=sign(h[hi+j]);
             }
             orient[slot]=z==0.0?fallback:sign(z);
+            // Narrow numerical correction, not an error-bound admission.
+            // Full original route/sign/objective comparison still controls
+            // acceptance, including propagated recurrent state differences.
+            if(!bad(z)&&abs(z)<=0.001){
+                bool valid;
+                orient[slot]=exact_native_orientation(slot,xi,hi,ob,fallback,valid);
+                if(!valid)atomicOr(fault,4u);
+            }
             if(bad(z))atomicOr(fault,4u);
             obs[oi+slot]=e;obs[oi+p.K+slot]=floatBitsToUint(orient[slot]);
             obs[oi+2*p.K+slot]=floatBitsToUint(mixture[slot]);
