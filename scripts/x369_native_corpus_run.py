@@ -289,6 +289,17 @@ def invoke(a):
             reports[1]["schema"]=="x369.history-recurrent-quality.v1" and
             reports[0]["tokens"]==reports[1]["tokens"]==reports[1]["packed_ft_parity_tokens"] and
             reports[0]["exact"]==reports[1]["exact"],"persistent native F/T report parity")
+        live=reports[1]
+        ages=live["last_live_lag_by_digit"]
+        require(type(ages) is list and ages and all(type(v) is int and 1<=v<8 for v in ages) and
+            max(ages)==live["last_live_presence_lag"] and
+            live["retained_history_sites"]==sum(v+1 for v in ages)+max(ages)+1 and
+            live["full_history_sites"]==8*(len(ages)+1) and
+            live["retained_history_sites"]<=live["full_history_sites"]<=live["carrier_width"]==384 and
+            live["projected_state_parity_tokens"]==live["tokens"],"consumer-relative recurrent T parity")
+        receipt["retained_transition"]=dict(retained_history_sites=live["retained_history_sites"],
+            full_history_sites=live["full_history_sites"],last_live_lag_by_digit=ages,
+            projected_state_parity_tokens=live["projected_state_parity_tokens"])
         model=out/"history-model.x369" if a.command=="history-persist-quality" else checkpoint
         require(model.is_file(),"history inference checkpoint missing")
         receipt["history_model"]=dict(path=model.name,sha256=digest(model),bytes=model.stat().st_size,
