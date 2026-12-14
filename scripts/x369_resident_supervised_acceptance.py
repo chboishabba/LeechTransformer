@@ -51,7 +51,9 @@ def preflight(a):
             raise ValueError("credit native binary identity")
     if a.generation_prepared is not None:
         if getattr(a,"weld_discovery",False):
-            required={"integrated-reference","weighted-discovery-reference","credit-batch-functional","history-discovery-shader-build","history-discovery-shader-validation"}
+            required={"integrated-reference","weighted-discovery-reference","local-fibre-reference",
+                "event-locality-reference","fusion-locality-reference","credit-batch-functional",
+                "history-discovery-shader-build","history-discovery-shader-validation"}
             if not required<={v["name"] for v in r["steps"] if v["status"]=="PASS"}:
                 raise ValueError("weighted discovery host acceptance incomplete")
             for filename,key in (("x369_history_discovery.spv","history_discovery_spv_sha256"),
