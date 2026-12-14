@@ -38,7 +38,15 @@ def plan(a,binary,m,stream,cp,path):
     if extension(a):
         cmd=[binary,"history-credit-discovery-plan",cp.with_suffix(".credit"),stream,
             m["extension"]["parent_training_identity"],path,*LIMITS]
-    else:cmd=[binary,"history-discovery-plan",stream,path,*LIMITS]
+    else:
+        from scripts.x369_native_corpus_run import verified
+        root=a.weld_qualification.resolve(strict=True)
+        q=verified(root/"receipt.json",a.weld_qualification_sha256)
+        source=root/"discovery-plan.json"
+        require(digest(source)==q["discovery_plan"]["sha256"],"exact qualified discovery packet")
+        raw=source.read_bytes()
+        with path.open("xb") as f:f.write(raw)
+        return raw
     subprocess.run(list(map(str,cmd)),check=True,timeout=75)
     return path.read_bytes()
 

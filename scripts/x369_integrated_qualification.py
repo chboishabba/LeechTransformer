@@ -75,6 +75,12 @@ def qualify(a):
     model=out/"persist"/persist["weld_model"]["path"]
     credit=out/"persist"/persist["weld_credit"]["path"]
     report=out/"persist"/"stdout.jsonl"
+    with credit.open("rb") as f:header=f.readline(161)
+    tag,pin,vocab,keys,mass=header.decode("ascii").split()
+    keys,mass=int(keys),int(mass)
+    require(tag=="X369ECREDIT1" and pin==identity and int(vocab)==p["vocab"] and
+        0<keys<=mass==p["splits"]["train"]["transitions"],"counted acquisition mass")
+    state["weighted_acquisition"]=dict(distinct_observations=keys,logical_observations=mass)
     def reopen():
         r=normal("history-weld-reopen",out/"reopen",model)
         require(r["stdout_sha256"]==persist["stdout_sha256"],"bit-identical combined reopen")
@@ -107,6 +113,11 @@ def qualify(a):
             "original native port oracle coverage")
         state["device_plan"]=dict(packet_sha256=digest(plan/"packet.json"),oracle_sha256=digest(plan/"oracle.json"),
             prompt=prompt,steps=128,physical_qualification="OPEN")
+        discovery=out/"discovery-plan.json"
+        native("discovery-plan",["history-discovery-plan",train,discovery,*limits])
+        packet=json.loads(discovery.read_text());mod.validate_history_discovery_packet(packet)
+        state["discovery_plan"]=dict(sha256=digest(discovery),candidates=len(packet["requests"]),
+            weighted_rows=len(packet["rows"]),physical_qualification="OPEN")
     stage("resident-device-plan",packet)
     def final():
         p2,b2,_,_=admitted(a)

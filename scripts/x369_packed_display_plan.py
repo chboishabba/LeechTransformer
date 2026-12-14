@@ -107,6 +107,10 @@ def prepare(a):
             raw=history_device.plan(a,binary,manifest,stream,cp,Path(tmp)/"dispatch.json")
         packet=json.loads(raw)
         require(packet["schema"]=="x369.history-discovery.v1" and packet["requests"],"actual weighted discovery plan")
+        import importlib.util
+        spec=importlib.util.spec_from_file_location("admitted_history_discovery_packet",core/"gpu_dashi_x369_packet.py")
+        mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+        mod.validate_history_discovery_packet(packet)
         prepared=a.generation_prepared_sha256;shader=r["history_discovery_spv_sha256"]
         scope=dict(candidate_count=len(packet["requests"]),weighted_rows=len(packet["rows"]))
     elif generation:

@@ -51,7 +51,7 @@ def preflight(a):
             raise ValueError("credit native binary identity")
     if a.generation_prepared is not None:
         if getattr(a,"weld_discovery",False):
-            required={"integrated-reference","credit-batch-functional","history-discovery-shader-build","history-discovery-shader-validation"}
+            required={"integrated-reference","weighted-discovery-reference","credit-batch-functional","history-discovery-shader-build","history-discovery-shader-validation"}
             if not required<={v["name"] for v in r["steps"] if v["status"]=="PASS"}:
                 raise ValueError("weighted discovery host acceptance incomplete")
             for filename,key in (("x369_history_discovery.spv","history_discovery_spv_sha256"),
@@ -139,6 +139,7 @@ def weld_source(a):
     require(a.block_input is None and a.repair_requests is None,"combined scope excludes other native owners")
     if requested(a):
         require(a.generation_steps is None and a.generation_prompt is None,"discovery does not generate")
+        require(sha(root/"discovery-plan.json")==q["discovery_plan"]["sha256"],"qualified weighted discovery packet identity")
     else:
         require(type(a.generation_steps) is int and 1<=a.generation_steps<=128 and
             a.generation_prompt and len(a.generation_prompt)<=64 and
