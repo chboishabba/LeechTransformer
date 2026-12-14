@@ -50,6 +50,13 @@ def preflight(a):
         if sha(d/"rust"/"release"/"x369_corpus")!=r["corpus_binary_sha256"]:
             raise ValueError("credit native binary identity")
     if a.generation_prepared is not None:
+        if getattr(a,"weld_discovery",False):
+            required={"integrated-reference","credit-batch-functional","history-discovery-shader-build","history-discovery-shader-validation"}
+            if not required<={v["name"] for v in r["steps"] if v["status"]=="PASS"}:
+                raise ValueError("weighted discovery host acceptance incomplete")
+            for filename,key in (("x369_history_discovery.spv","history_discovery_spv_sha256"),
+                ("history-discovery-shader-receipt.json","history_discovery_shader_receipt_sha256")):
+                if sha(d/filename)!=r[key]:raise ValueError("weighted discovery shader identity")
         if weld_requested(a):
             required={"integrated-reference","credit-batch-functional","weld-generation-shader-build","weld-generation-shader-validation"}
             if not required<={v["name"] for v in r["steps"] if v["status"]=="PASS"}:
@@ -128,10 +135,14 @@ def weld_source(a):
     require(sha(stream)==m["splits"]["train"]["sha256"] and
         sha(prepared/"development.tokens")==m["splits"]["development"]["sha256"],
         "weld source identity")
-    require(a.block_input is None and a.repair_requests is None and
-        type(a.generation_steps) is int and 1<=a.generation_steps<=128 and
-        a.generation_prompt and len(a.generation_prompt)<=64 and
-        all(type(x) is int and 0<=x<m["vocab"] for x in a.generation_prompt),"bounded weld generation scope")
+    from scripts.x369_history_device_discovery import requested
+    require(a.block_input is None and a.repair_requests is None,"combined scope excludes other native owners")
+    if requested(a):
+        require(a.generation_steps is None and a.generation_prompt is None,"discovery does not generate")
+    else:
+        require(type(a.generation_steps) is int and 1<=a.generation_steps<=128 and
+            a.generation_prompt and len(a.generation_prompt)<=64 and
+            all(type(x) is int and 0<=x<m["vocab"] for x in a.generation_prompt),"bounded weld generation scope")
     return m,stream,cp
 
 def generation_plan(a,binary,manifest,stream,cp,plan):
@@ -146,6 +157,8 @@ def generation_plan(a,binary,manifest,stream,cp,plan):
         (plan/"packet.json").rename(plan/"dispatch.json")
 
 def generation_source(a):
+    from scripts.x369_history_device_discovery import requested,source
+    if requested(a):return source(a)
     if weld_requested(a):return weld_source(a)
     src=SimpleNamespace(credit_prepared=a.generation_prepared,
         credit_prepared_sha256=a.generation_prepared_sha256,credit_windows=1)
@@ -185,12 +198,14 @@ def child(a):
         from scripts.x369_packed_credit_campaign import execute
         execute(a,core,d,r,display)
         return
-    from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet,validate_weld_generation_packet
+    from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet,validate_weld_generation_packet,validate_history_discovery_packet
     from gpu_dashi_shader_build import build
     credit=a.credit_prepared is not None
     block=a.block_input is not None
     repair=a.repair_requests is not None
-    generation=a.generation_prepared is not None and not block
+    from scripts import x369_history_device_discovery as history_device
+    discovery=history_device.requested(a)
+    generation=a.generation_prepared is not None and not block and not discovery
     began=time.perf_counter()
     one_shot=display is not None and display["workload"].get("kind")=="one-shot-benchmark"
     if credit:
@@ -230,6 +245,16 @@ def child(a):
         validate_block_packet(packet)
         packet_sha=sha(dispatch)
         kind="x369_ternary_block_section";shader_sha=r["block_spv_sha256"]
+    elif discovery:
+        if display is None or display["workload"]["kind"]!="history-discovery":
+            raise ValueError("weighted discovery requires reviewed display candidate")
+        manifest,stream,cp=generation_source(a)
+        binary=d/"rust"/"release"/"x369_corpus"
+        raw=(a.display_candidate.parent/"dispatch.json").read_bytes()
+        packet_sha=hashlib.sha256(raw).hexdigest()
+        if packet_sha!=display["packet_sha256"]:raise ValueError("weighted discovery dispatch identity")
+        packet=json.loads(raw);validate_history_discovery_packet(packet)
+        kind="x369_ternary_history_discovery";shader_sha=r["history_discovery_spv_sha256"]
     elif generation:
         manifest,stream,cp=generation_source(a)
         binary=d/"rust"/"release"/"x369_corpus"
@@ -274,7 +299,7 @@ def child(a):
             lease.write_atomic(a.output/"display-runtime.json",identity)
         owner.stage("resident_x369_build")
         resident_start=time.perf_counter()
-        resident=ResidentX369(handles,packet,diagnostic=not (credit or block),
+        resident=ResidentX369(handles,packet,diagnostic=not (credit or block or discovery),
             expected_shader_sha256=shader_sha,
             **({"fence_timeout_ns":display["queue_policy"]["fence_timeout_ns"]} if display is not None else {}))
         owner.stage("resident_x369_submit_retire")
@@ -285,6 +310,25 @@ def child(a):
         handles.close()
         resident_seconds=time.perf_counter()-resident_start
         owner.stage("resident_x369_independent_oracle")
+        if discovery:
+            # Real readback only. The native receiver checks each score
+            # and publishes the new learned checkpoint from that table.
+            y=result.pop("outputs");h=result.pop("histories")
+            if len(y)!=1 or h or y[0].shape!=(len(packet["requests"]),3):
+                raise RuntimeError("weighted discovery device table extent")
+            table=a.output/"gpu-history-discovery.u32"
+            with table.open("xb") as f:
+                f.write(y[0].astype("<u4",copy=False).tobytes());f.flush();os.fsync(f.fileno())
+            verified=history_device.commit(a,binary,manifest,stream,cp,table,a.output)
+            lease.write_atomic(a.output/"history-discovery-diagnostic.json",dict(
+                schema="x369.resident.history-discovery.v1",source_head=a.core_head,
+                prepared_sha256=a.generation_prepared_sha256,training_identity=manifest["training_identity"],
+                preflight_sha256=a.preflight_sha256,packet_sha256=packet_sha,table_sha256=sha(table),
+                candidate_count=len(packet["requests"]),weighted_rows=len(packet["rows"]),
+                native_device_execution=True,physical_retirement_certified=False,
+                end_to_end_seconds=time.perf_counter()-began,**verified,
+                **{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
+            return
         if credit:
             verify_start=time.perf_counter()
             # No CPU-computed values enter the shader. After physical
@@ -465,6 +509,8 @@ def main():
     p.add_argument("--generation-steps",type=int)
     p.add_argument("--weld-qualification",type=Path)
     p.add_argument("--weld-qualification-sha256")
+    p.add_argument("--weld-discovery",action="store_true")
+    p.add_argument("--weld-parent-prepared",type=Path)
     p.add_argument("--block-input",type=Path)
     p.add_argument("--block-input-sha256")
     p.add_argument("--repair-witness",type=Path)
@@ -489,7 +535,8 @@ def main():
     gen=[a.generation_prompt is not None,a.generation_steps is not None]
     block=[a.block_input is not None,a.block_input_sha256 is not None]
     if any(common+gen+block):
-        if not all(common) or any(supplied) or not ((all(gen) and not any(block)) or (all(block) and not any(gen))):
+        if not all(common) or any(supplied) or not ((all(gen) and not any(block) and not a.weld_discovery) or (all(block) and not any(gen) and not a.weld_discovery) or
+            (a.weld_discovery and not any(gen+block))):
             p.error('provide generation checkpoint/source plus either prompt/steps or block-input/hash, exclusive of credit mode')
         a.generation_prepared=a.generation_prepared.resolve();a.generation_checkpoint=a.generation_checkpoint.resolve()
         if a.block_input is not None:a.block_input=a.block_input.resolve()
@@ -512,8 +559,12 @@ def main():
             or not (a.prepare_display_plan or all(execution))):
         p.error("one-shot benchmark requires display credit only, no campaign/predecessor")
     display_credit=all(supplied) and (all(campaign) or a.credit_windows==256 or a.credit_one_shot) and not any(common+gen+block+repair)
-    display_generation=all(common+gen) and not any(supplied+block+repair+campaign+bridge)
+    display_generation=all(common) and (all(gen) or a.weld_discovery) and not any(supplied+block+repair+campaign+bridge)
     weld=[a.weld_qualification is not None,a.weld_qualification_sha256 is not None]
+    if a.weld_discovery and not all(weld):p.error("weighted discovery requires exact combined predecessor")
+    if a.weld_parent_prepared is not None:
+        if not a.weld_discovery:p.error("parent source is device continuation only")
+        a.weld_parent_prepared=a.weld_parent_prepared.resolve(strict=True)
     if any(weld):
         if not all(weld) or not display_generation or not (a.prepare_display_plan or all(execution)):
             p.error("combined generation requires exact host qualification and existing supervised display path")

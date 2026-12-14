@@ -200,6 +200,11 @@ def duration_disposition(minutes,active_seconds,cursor,max_windows):
 def generation_scope(a,local,source_head,cp):
     """Only a checkpoint from the current independently observed credit return."""
     from scripts.x369_resident_supervised_acceptance import weld_requested,weld_source
+    from scripts import x369_history_device_discovery as history_device
+    if history_device.requested(a):
+        m,_,actual=history_device.source(a)
+        require(actual==cp,"actual weighted discovery predecessor")
+        return history_device.scope(a,m,cp)
     if weld_requested(a):
         _,_,actual=weld_source(a)
         require(actual==cp,"exact combined generation checkpoint")
@@ -316,11 +321,13 @@ def validate_execution(a,core,d,r,root):
     p=json.loads(path.read_bytes())
     current=git(root,"rev-parse","HEAD");exact_tree(root,current);exact_tree(core,a.core_head)
     generation=a.generation_prepared is not None
+    from scripts import x369_history_device_discovery as history_device
+    discovery=history_device.requested(a)
     runtime=p["runtime"];local=lease.local_lease();state=local.check_current_cold_boot()
     if generation:
         manifest,stream,cp=generation_source(a)
         work=generation_scope(a,local,current,cp)
-        prepared=a.generation_prepared_sha256;shader=r["weld_generation_spv_sha256" if weld_requested(a) else "generation_spv_sha256"]
+        prepared=a.generation_prepared_sha256;shader=r["history_discovery_spv_sha256" if discovery else "weld_generation_spv_sha256" if weld_requested(a) else "generation_spv_sha256"]
     else:
         manifest,stream=credit_source(a)
         work=campaign_scope(a,local,current)
@@ -329,7 +336,7 @@ def validate_execution(a,core,d,r,root):
         and p["core_head"]==a.core_head and p["preflight_sha256"]==a.preflight_sha256
         and p["prepared_sha256"]==prepared and p["training_identity"]==manifest["training_identity"]
         and p["workload"]==work
-        and (p["requested_steps"]==work["steps"] if generation else p["windows"]==work["first_end"]-work["start"])
+        and (p["candidate_count"]>0 if discovery else p["requested_steps"]==work["steps"] if generation else p["windows"]==work["first_end"]-work["start"])
         and p["queue_policy"]==QUEUE_POLICY
         and p["device"]==local.device and p["boot_id"]==local.boot_id and p["lease_sha256"]==sha(local.state)
         and p["lease_status"]==state["status"]=="complete"
@@ -343,7 +350,11 @@ def validate_execution(a,core,d,r,root):
             "current exact isolated ICD/RADV identity")
     packet=path.parent/"dispatch.json"
     require(sha(packet)==p["packet_sha256"],"registered dispatch bytes")
-    if generation:
+    if discovery:
+        q=json.loads(packet.read_bytes())
+        require(q["schema"]=="x369.history-discovery.v1" and len(q["requests"])==p["candidate_count"] and
+            len(q["rows"])==p["weighted_rows"],"registered weighted discovery scope")
+    elif generation:
         q=json.loads(packet.read_bytes())
         require(q["schema"]==("x369.weld-generation.v1" if weld_requested(a) else "x369.generation.v1") and q["steps"]==work["steps"] and
             sha(path.parent/"oracle.json")==p["oracle_sha256"],"registered generation dispatch and oracle")
@@ -369,6 +380,8 @@ def wait_observed(process,monitor,observer,timeout):
 def publish_acceptance(a,p,pid,observer_id):
     from scripts import x369_device_lease as lease
     local=lease.local_lease()
+    if p["workload"].get("kind")=="history-discovery":
+        return publish_history_discovery(a,p,pid,observer_id,local,lease)
     if p["workload"].get("kind") in ("generation","weld-generation"):
         return publish_generation_acceptance(a,p,pid,observer_id,local,lease)
     one_shot=p["workload"].get("kind")=="one-shot-benchmark"
@@ -452,3 +465,45 @@ def publish_generation_acceptance(a,p,pid,observer_id,local,lease):
             diagnostic_sha256=sha(diag),display_sha256=sha(display),runtime_sha256=sha(runtime),
             observer_id=observer_id,observer_finish_sha256=sha(observer),generated_tokens=q["generated_tokens"],
             invalid_readout_stop=q["invalid_readout_stop"],physical_retirement_certified=False))
+
+def publish_history_discovery(a,p,pid,observer_id,local,lease):
+    from scripts import x369_history_device_discovery as owner
+    out=a.output;w=p["workload"]
+    diag=out/"history-discovery-diagnostic.json";q=json.loads(diag.read_bytes())
+    display=out/"display-progress.json";v=json.loads(display.read_bytes())
+    runtime=out/"display-runtime.json";x=json.loads(runtime.read_bytes())
+    observer=out/"runtime"/("observer_"+observer_id)/"finish.json";o=json.loads(observer.read_bytes())
+    m,_,cp=owner.source(a)
+    require(owner.scope(a,m,cp)==w and q["schema"]=="x369.resident.history-discovery.v1" and
+        q["source_head"]==p["core_head"] and q["prepared_sha256"]==p["prepared_sha256"] and
+        q["preflight_sha256"]==p["preflight_sha256"] and q["training_identity"]==m["training_identity"] and
+        q["packet_sha256"]==p["packet_sha256"] and q["candidate_count"]==p["candidate_count"] and
+        q["weighted_rows"]==p["weighted_rows"] and q["native_device_execution"] is True and
+        q["full_score_parity"] is True and q["submissions"]==1 and
+        q["counts_as_new_training"] is w["counts_as_new_training"] and
+        q["table_sha256"]==sha(out/"gpu-history-discovery.u32") and
+        q["model_sha256"]==sha(out/"weld-model.x369") and q["credit_sha256"]==sha(out/"weld-model.credit") and
+        q["stdout_sha256"]==sha(out/"discovery-quality.jsonl") and
+        v["positive_during"] is True and v["positive_after"] is True and
+        x["graphics_compute_verified"] is True and x["driver_sha256"]==p["runtime"]["driver_sha256"] and
+        x["driver"]==p["runtime"]["driver"] and o["session_id"]==observer_id and o["boot_id"]==local.boot_id and
+        o["host_observation_complete"] is True and not o["errors"],"actual weighted discovery parity and observed runtime required")
+    with local.lock():
+        state=local.read();j=state["kernel_observation"]
+        require(state["status"]=="complete" and state["exit_returncode"]==0 and state["pid"]==pid and
+            j["complete"] is True and not j["fault_lines"] and j["observer_session_id"]==observer_id,
+            "actual independently observed weighted discovery return")
+        # Distinct receipt: cannot serve as old parallel credit or
+        # generation bridge. Only exact history-extension owner reopens.
+        lease.write_atomic(out/"receipt.json",dict(schema="x369.history-device-discovery.v1",
+            status="PASS_DEVICE_HISTORY_DISCOVERY",core_head=p["core_head"],source_head=p["source_head"],
+            prepared_sha256=p["prepared_sha256"],preflight_sha256=p["preflight_sha256"],
+            training_identity=m["training_identity"],parent_receipt_sha256=w["qualification_sha256"],
+            candidate_sha256=a.display_candidate_sha256,packet_sha256=q["packet_sha256"],
+            table_sha256=q["table_sha256"],model_sha256=q["model_sha256"],credit_sha256=q["credit_sha256"],
+            stdout_sha256=q["stdout_sha256"],counts_as_new_training=q["counts_as_new_training"],
+            new_transitions=q["new_transitions"],new_asset_groups=q["new_asset_groups"],
+            full_score_parity=True,native_device_execution=True,heldout_used_for_training=False,
+            diagnostic_sha256=sha(diag),display_sha256=sha(display),runtime_sha256=sha(runtime),
+            lease_sha256=sha(local.state),boot_id=local.boot_id,observer_id=observer_id,
+            observer_finish_sha256=sha(observer),physical_retirement_certified=False))

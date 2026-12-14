@@ -121,7 +121,7 @@ def prepare(a):
     print(json.dumps(dict(prepared_sha256=digest(out/"manifest.json"),training_identity=manifest["training_identity"],
         extension=extension,splits=splits)))
 
-def extend(a):
+def admit_extension(a):
     p,b,prepared,g=admitted(a)
     require(p["architecture"]=="history-v1" and "extension" in p,"admitted source extension required")
     e=p["extension"];parent=verified(a.parent_prepared/"manifest.json",e["parent_prepared_sha256"])
@@ -137,7 +137,9 @@ def extend(a):
         model=owner/m["weld_model"]["path"];credit=owner/m["weld_credit"]["path"]
         require(digest(model)==r["model_sha256"] and digest(credit)==r["credit_sha256"],"prior integrated checkpoint")
     else:
-        require(r.get("schema")=="x369.history-credit-extension.v1" and r.get("status")=="PASS_HOST_CONTINUATION_ONLY",
+        require((r.get("schema")=="x369.history-credit-extension.v1" and r.get("status")=="PASS_HOST_CONTINUATION_ONLY") or
+            (r.get("schema")=="x369.history-device-discovery.v1" and r.get("status")=="PASS_DEVICE_HISTORY_DISCOVERY" and
+            r.get("native_device_execution") is True and r.get("full_score_parity") is True),
             "accepted continuation predecessor")
         model=prior/"weld-model.x369";credit=prior/"weld-model.credit"
         require(digest(model)==r["model_sha256"] and digest(credit)==r["credit_sha256"],"prior continuation checkpoint")
@@ -155,6 +157,10 @@ def extend(a):
     require((v,l)==(v2,l2) and not {group(r) for r in old}.intersection(group(r) for r in new)
         and hashlib.sha256(encode(v,l,old+new)).hexdigest()==p["splits"]["train"]["sha256"],
         "actual disjoint source union")
+    return p,b,prepared,g,e,parent,r,model,credit,delta,dev
+
+def extend(a):
+    p,b,prepared,g,e,parent,r,model,credit,delta,dev=admit_extension(a)
     out=a.output.resolve();out.mkdir(mode=0o700,parents=True,exist_ok=False)
     checkpoint=out/"weld-model.x369";limits=[str(a.cells),str(a.work),str(a.scope)]
     require(0<a.timeout_seconds<=90,"native stage budget")

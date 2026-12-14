@@ -98,7 +98,18 @@ def prepare(a):
     local=lease.local_lease();before=local.check_current_cold_boot()
     require(isinstance(before,dict) and local.state.is_file(),"existing lease receipt required")
     lease_sha=sha(local.state)
-    if generation:
+    from scripts import x369_history_device_discovery as history_device
+    discovery=history_device.requested(a)
+    if discovery:
+        import tempfile
+        workload=generation_scope(a,local,source_head,cp)
+        with tempfile.TemporaryDirectory(prefix="x369-history-discovery-") as tmp:
+            raw=history_device.plan(a,binary,manifest,stream,cp,Path(tmp)/"dispatch.json")
+        packet=json.loads(raw)
+        require(packet["schema"]=="x369.history-discovery.v1" and packet["requests"],"actual weighted discovery plan")
+        prepared=a.generation_prepared_sha256;shader=r["history_discovery_spv_sha256"]
+        scope=dict(candidate_count=len(packet["requests"]),weighted_rows=len(packet["rows"]))
+    elif generation:
         import tempfile
         workload=generation_scope(a,local,source_head,cp)
         with tempfile.TemporaryDirectory(prefix="x369-display-generation-") as tmp:
@@ -140,7 +151,7 @@ def prepare(a):
     a.output.mkdir(parents=True,exist_ok=False)
     packet_path=a.output/"dispatch.json"
     with packet_path.open("xb") as f:f.write(raw)
-    if generation:
+    if generation and not discovery:
         with (a.output/"oracle.json").open("xb") as f:f.write(oracle)
     plan=dict(schema="x369.packed-display-candidate.v2",source_head=source_head,core_head=a.core_head,
         preflight_sha256=a.preflight_sha256,prepared_sha256=prepared,
