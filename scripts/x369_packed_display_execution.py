@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import stat
 import time
 from scripts.x369_packed_display_plan import (
     QUEUE_POLICY,OBSERVER_HEAD,WINDOWS,require,sha,git,exact_tree,runtime_identity,
@@ -41,6 +42,45 @@ def engine_rows(text,device):
     if not client.isdecimal() or m is None:return None
     return client,int(m.group(1))
 
+KWIN_HELPER=Path("/usr/local/libexec/x369-kwin-fdinfo")
+KWIN_HELPER_SOURCE=Path(__file__).with_name("x369_kwin_fdinfo_helper.py")
+
+def validate_counter_reply(q,pid,generation,device,uid):
+    require(isinstance(q,dict) and q.get("schema")=="x369.kwin-counter-read.v1"
+        and q.get("pid")==pid and q.get("generation")==generation and q.get("device")==device
+        and type(q.get("uid")) is int and q["uid"]==uid and isinstance(q.get("counters"),dict),
+        "privileged KWin counter identity mismatch")
+    require(all(isinstance(k,str) and re.fullmatch(r"[0-9]+",k) and type(v) is int and v>=0
+        for k,v in q["counters"].items()),"invalid privileged KWin counter values")
+    return q["counters"]
+
+def privileged_counters(pid,generation,device):
+    require(os.getuid()!=0 and os.geteuid()==os.getuid(),"normal user required")
+    for p in (KWIN_HELPER,*KWIN_HELPER.parents):
+        require(not p.is_symlink(),"symlink in installed KWin helper path")
+        try:s=p.stat()
+        except FileNotFoundError as exc:
+            raise ValueError("KWin fdinfo access denied; install pinned read-only helper") from exc
+        require(s.st_uid==0 and not s.st_mode&0o022,"KWin helper path ownership")
+    mode=KWIN_HELPER.stat().st_mode
+    require(stat.S_ISREG(mode) and not mode&(stat.S_ISUID|stat.S_ISGID)
+        and sha(KWIN_HELPER)==sha(KWIN_HELPER_SOURCE),"installed helper differs from pinned source")
+    try:
+        raw=subprocess.check_output(["/usr/bin/sudo","-n","--",str(KWIN_HELPER),
+            pid,generation,device],text=True,timeout=2,stderr=subprocess.PIPE)
+    except (OSError,subprocess.SubprocessError) as exc:
+        raise ValueError("KWin counter helper refused; authenticate sudo in operator terminal") from exc
+    return validate_counter_reply(json.loads(raw),pid,generation,device,os.getuid())
+
+def direct_counters(p,device):
+    counters={}
+    for fd in (p/"fdinfo").iterdir():
+        try:row=engine_rows(fd.read_text(),device)
+        except FileNotFoundError:continue
+        if row is not None:
+            k,n=row;counters[k]=max(counters.get(k,0),n)
+    return counters
+
 def snapshot(device,proc=Path("/proc")):
     require(query("systemctl","show","display-manager.service","--property=ActiveState","--value")=="active",
             "display manager is not active")
@@ -60,21 +100,22 @@ def snapshot(device,proc=Path("/proc")):
             uid=next(x for x in (p/"status").read_text().splitlines() if x.startswith("Uid:")).split()[1]
             if uid!=str(os.getuid()):continue
             generation=(p/"stat").read_text().rsplit(")",1)[1].split()[19]
-            counters={}
-            for fd in (p/"fdinfo").iterdir():
-                try:row=engine_rows(fd.read_text(),device)
-                except FileNotFoundError:continue
-                if row is not None:
-                    k,n=row;counters[k]=max(counters.get(k,0),n)
-            if counters:clients.append((p.name,generation,counters))
+            reader="direct"
+            try:counters=direct_counters(p,device)
+            except PermissionError:
+                require(proc==Path("/proc"),"fixture fdinfo access denied")
+                counters=privileged_counters(p.name,generation,device)
+                reader="sudo:"+sha(KWIN_HELPER_SOURCE)
+            if counters:clients.append((p.name,generation,counters,reader))
         except (FileNotFoundError,ProcessLookupError,PermissionError):continue
     require(len(clients)==1,"observable KWin graphics-engine client required")
-    pid,generation,counters=clients[0]
+    pid,generation,counters,reader=clients[0]
     return dict(session=sessions[0],pid=pid,generation=generation,device=device,
-        counters=counters,monotonic_ns=time.monotonic_ns())
+        counters=counters,counter_reader=reader,monotonic_ns=time.monotonic_ns())
 
 def delta(a,b):
     require(all(a[k]==b[k] for k in ("session","pid","generation","device")) and
+        a.get("counter_reader","direct")==b.get("counter_reader","direct") and
         set(a["counters"])==set(b["counters"]) and b["monotonic_ns"]>=a["monotonic_ns"],
         "desktop owner changed or clock reversed")
     require(all(b["counters"][k]>=v for k,v in a["counters"].items()),
