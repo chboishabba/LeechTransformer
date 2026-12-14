@@ -1,4 +1,4 @@
-"""Exact weighted device-discovery and confirmation bridge, no device creation here.
+"""Exact weighted device fitting, discovery and confirmation bridge, no device creation here.
 
 The existing supervisor owns device creation, fence, observer, display
 continuity and publication. Native commit verifies the complete actual

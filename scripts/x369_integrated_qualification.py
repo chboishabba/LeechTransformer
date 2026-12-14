@@ -125,7 +125,7 @@ def qualify(a):
         discovery=out/"discovery-plan.json"
         native("discovery-plan",["history-discovery-plan",train,discovery,*limits])
         packet=json.loads(discovery.read_text());mod.validate_history_discovery_packet(packet)
-        state["discovery_plan"]=dict(sha256=digest(discovery),candidates=len(packet["requests"]),
+        state["discovery_plan"]=dict(sha256=digest(discovery),packet_schema=packet["schema"],candidates=len(packet["requests"]),
             weighted_rows=len(packet["rows"]),physical_qualification="OPEN")
     stage("resident-device-plan",packet)
     def final():
