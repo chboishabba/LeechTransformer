@@ -124,7 +124,7 @@ def weld_source(a):
         q["heldout_read"] is False and q["core_head"]==a.core_head and
         q["preflight_sha256"]==a.preflight_sha256 and q["prepared_sha256"]==a.generation_prepared_sha256 and
         q["training_identity"]==m["training_identity"],"exact integrated host predecessor")
-    required={"persist-combined","reopen-combined","counted-continuation","resident-device-plan","identity"}
+    required={"resident-discovery-capacity","persist-combined","reopen-combined","counted-continuation","resident-device-plan","identity"}
     require(required=={x["name"] for x in q["stages"] if x["status"]=="PASS"} and
         len(q["stages"])==len(required),"complete integrated host stage receipt")
     cp=a.generation_checkpoint.resolve(strict=True)

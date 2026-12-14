@@ -71,6 +71,23 @@ def qualify(a):
         invoke(v);return json.loads((dir/"receipt.json").read_text())
     train=prepared/"train.tokens";dev=prepared/"development.tokens"
     require(digest(train)==p["splits"]["train"]["sha256"] and digest(dev)==p["splits"]["development"]["sha256"],"source identity")
+    # Test the actual full-source discovery capacity first. The former
+    # late refusal wasted a completed persistence and continuation run.
+    # This stage still uses the exact admitted binary and source, never
+    # an old preflight receipt or a development/heldout-derived plan.
+    import importlib.util
+    spec=importlib.util.spec_from_file_location("admitted_x369_packet",a.core/"gpu_dashi_x369_packet.py")
+    mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+    def discovery_capacity():
+        discovery=out/"discovery-plan.json"
+        native("discovery-plan",["history-discovery-plan",train,discovery,*limits])
+        packet=json.loads(discovery.read_text());_,extent=mod.history_discovery_shards(packet)
+        state["discovery_plan"]=dict(sha256=digest(discovery),packet_schema=packet["schema"],
+            candidates=extent["candidate_count"],weighted_rows=extent["weighted_rows"],
+            discovery_pages=extent["discovery_pages"],discovery_shards=extent["discovery_shards"],
+            score_rows=extent["score_rows"],
+            decision_rows=extent["decision_rows"],physical_qualification="OPEN")
+    stage("resident-discovery-capacity",discovery_capacity)
     persist=stage("persist-combined",lambda:normal("history-weld-persist",out/"persist"))
     model=out/"persist"/persist["weld_model"]["path"]
     credit=out/"persist"/persist["weld_credit"]["path"]
@@ -111,30 +128,19 @@ def qualify(a):
         prompt=list(struct.unpack_from("<"+"H"*min(4,length-1),rows[0],4))
         plan=out/"device-plan"
         native("device-plan",["history-weld-device-plan",identity,model,plan,128,*limits,*prompt])
-        # Only the content-bound host packet validator is imported, no
-        # Vulkan module or device admission. Preflight owns its bytes.
-        import importlib.util
-        spec=importlib.util.spec_from_file_location("admitted_x369_packet",a.core/"gpu_dashi_x369_packet.py")
-        mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+        # Use the same content-bound packet validator as the capacity stage.
         packet=json.loads((plan/"packet.json").read_text());oracle=json.loads((plan/"oracle.json").read_text())
         mod.validate_weld_generation_packet(packet)
         require(len(oracle["outputs"])==1 and len(oracle["outputs"][0])==128 and len(oracle["histories"][0])==12,
             "original native port oracle coverage")
         state["device_plan"]=dict(packet_sha256=digest(plan/"packet.json"),oracle_sha256=digest(plan/"oracle.json"),
             prompt=prompt,steps=128,physical_qualification="OPEN")
-        discovery=out/"discovery-plan.json"
-        native("discovery-plan",["history-discovery-plan",train,discovery,*limits])
-        packet=json.loads(discovery.read_text());_,extent=mod.history_discovery_shards(packet)
-        state["discovery_plan"]=dict(sha256=digest(discovery),packet_schema=packet["schema"],
-            candidates=extent["candidate_count"],weighted_rows=extent["weighted_rows"],
-            discovery_pages=extent["discovery_pages"],discovery_shards=extent["discovery_shards"],
-            score_rows=extent["score_rows"],
-            decision_rows=extent["decision_rows"],physical_qualification="OPEN")
     stage("resident-device-plan",packet)
     def final():
         p2,b2,_,_=admitted(a)
         require(p2==p and b2==b and digest(train)==p["splits"]["train"]["sha256"] and
-            digest(dev)==p["splits"]["development"]["sha256"],"admitted input changed")
+            digest(dev)==p["splits"]["development"]["sha256"] and
+            digest(out/"discovery-plan.json")==state["discovery_plan"]["sha256"],"admitted input or discovery plan changed")
         require(digest(model)==persist["weld_model"]["sha256"] and digest(credit)==persist["weld_credit"]["sha256"],
             "published model/credit changed")
     stage("identity",final)
