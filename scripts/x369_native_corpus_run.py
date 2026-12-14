@@ -18,7 +18,7 @@ sys.path.insert(0,str(ROOT))
 from scripts.x369_corpus_admission import require,strict_json
 ARCH="radix-local-v1"
 SPLITS=("train","development","heldout")
-HISTORY_COMMANDS=("history-quality","history-fusion-quality","history-persist-quality","history-reopen-quality","history-event-quality","history-event-confirmed-quality")
+HISTORY_COMMANDS=("history-quality","history-fusion-quality","history-persist-quality","history-reopen-quality","history-event-quality","history-event-confirmed-quality","history-weld-quality")
 
 def digest(path):
     with Path(path).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
@@ -170,9 +170,9 @@ def decode_quality_reports(reports,tokenizer,vocab):
     result=[]
     for report in reports:
         schema=report.get("schema")
-        if schema not in ("x369.context-quality.v1","x369.joint-quality.v1","x369.projected-quality.v1","x369.history-quality.v1","x369.history-fusion-quality.v1","x369.history-recurrent-quality.v1","x369.history-event-quality.v1","x369.history-event-confirmed-quality.v1"):continue
+        if schema not in ("x369.context-quality.v1","x369.joint-quality.v1","x369.projected-quality.v1","x369.history-quality.v1","x369.history-fusion-quality.v1","x369.history-recurrent-quality.v1","x369.history-event-quality.v1","x369.history-event-confirmed-quality.v1","x369.history-weld-quality.v1"):continue
         for row in report["samples"]:
-            ids=row["prompt_ids"] if schema in ("x369.history-quality.v1","x369.history-fusion-quality.v1","x369.history-recurrent-quality.v1","x369.history-event-quality.v1","x369.history-event-confirmed-quality.v1") else [row["prompt"]]
+            ids=row["prompt_ids"] if schema in ("x369.history-quality.v1","x369.history-fusion-quality.v1","x369.history-recurrent-quality.v1","x369.history-event-quality.v1","x369.history-event-confirmed-quality.v1","x369.history-weld-quality.v1") else [row["prompt"]]
             item=dict(schema=schema,prompt_ids=ids,prompt=decode(ids))
             if len(ids)==1:item["prompt_id"]=ids[0]
             for key in ("native","candidate","tokens"):
@@ -284,7 +284,7 @@ def invoke(a):
         decoded=decode_quality_reports(reports,tokenizer,p["vocab"])
         publish(out/"decoded-samples.json",decoded)
         receipt["decoded_samples_sha256"]=digest(out/"decoded-samples.json")
-    if a.command in ("history-event-quality","history-event-confirmed-quality") and status=="PASS":
+    if a.command in ("history-event-quality","history-event-confirmed-quality","history-weld-quality") and status=="PASS":
         require(len(reports)==1 and reports[0]["schema"]=="x369."+a.command+".v1","event report schema")
         q=reports[0]
         require(q["tokens"]==p["splits"]["development"]["transitions"]==q["packed_ft_parity_tokens"] and
@@ -294,13 +294,22 @@ def invoke(a):
             q["repeated_state_prompts_32"]<=q["repeated_state_prompts_128"] and
             len(q["active_event_banks"])==3 and all(type(v) is bool for v in q["active_event_banks"]),
             "event signed parity and recurrent cycle accounting")
-        if a.command=="history-event-confirmed-quality":
+        if a.command in ("history-event-confirmed-quality","history-weld-quality"):
             require(len(q["confirmation_asset_counts"])==3 and min(q["confirmation_asset_counts"])>=2 and
                 q["confirmed_leaves"]<=q["proposed_leaves"] and q["selected_fibres"]<=q["discovered_fibres"] and
                 q["confirmation_gain"]>=q["confirmation_loss"],"disjoint event confirmation accounting")
             receipt["event_confirmation"]=dict(asset_counts=q["confirmation_asset_counts"],
                 proposed_leaves=q["proposed_leaves"],confirmed_leaves=q["confirmed_leaves"],
                 gain=q["confirmation_gain"],loss=q["confirmation_loss"])
+        if a.command=="history-weld-quality":
+            require(q["exact"]+q["weld_vs_event_loss"]==q["confirmed_event_exact"]+q["weld_vs_event_gain"] and
+                q["exact"]+q["weld_vs_fusion_loss"]==q["fusion_exact"]+q["weld_vs_fusion_gain"] and
+                q["weld_vs_event_gain"]+q["weld_vs_event_loss"]<=q["fusion_on_event_idle"] and
+                q["intervention_conflicts"]<=q["intervention_overlap"]<=q["tokens"],
+                "weld disjoint intervention accounting")
+            receipt["history_weld"]=dict(confirmed_event_exact=q["confirmed_event_exact"],fusion_exact=q["fusion_exact"],
+                exact=q["exact"],intervention_overlap=q["intervention_overlap"],intervention_conflicts=q["intervention_conflicts"],
+                fusion_on_event_idle=q["fusion_on_event_idle"])
         receipt["event_memory"]=dict(selected_fibres=q["selected_fibres"],active_event_banks=q["active_event_banks"],
             consumer_event_digits=q["consumer_event_digits"],packed_ft_parity_tokens=q["packed_ft_parity_tokens"],
             repeated_state_prompts_128=q["repeated_state_prompts_128"],geometry_exact=q["geometry_exact"],
@@ -354,7 +363,7 @@ def main():
         for k in ("core-head","preflight-sha256","prepared-sha256"):q.add_argument("--"+k,required=True)
         q.add_argument("--checkpoint",type=Path);q.add_argument("--checkpoint-sha256")
         q.add_argument("--timeout-seconds",type=float,default=90.0)
-        defaults=(("cells",4000000),("work",300000000),("scope",16)) if name in HISTORY_COMMANDS else (("cells",2000000),("work",100000000),("scope",16))
+        defaults=(("cells",4000000),("work",600000000 if name=="history-weld-quality" else 300000000),("scope",16)) if name in HISTORY_COMMANDS else (("cells",2000000),("work",100000000),("scope",16))
         for k,v in defaults:q.add_argument("--"+k,type=int,default=v)
         if name=="train":q.add_argument("--max-new",type=int,default=8)
         elif name=="evaluate":q.add_argument("--split",choices=SPLITS,required=True)
