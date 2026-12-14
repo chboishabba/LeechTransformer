@@ -12,6 +12,7 @@ import subprocess
 import time
 from scripts.x369_packed_display_plan import require,sha,validate_packet_extent,WINDOWS
 from scripts.x369_packed_display_execution import loaded_runtime,duration_disposition
+from scripts.x369_credit_session import CreditSession
 
 def save_table(path,raw):
     with path.open("xb") as f:
@@ -38,7 +39,10 @@ def execute(a,core,d,r,display):
     require(hashlib.sha256(code).hexdigest()==shader_sha,"runtime credit shader identity")
     began=time.perf_counter();new_transitions=0;gpu_ms=0.;count=0
     batch_root=a.output/"ranges";batch_root.mkdir(exist_ok=False)
-    with lease.device_session() as owner:
+    timings={k:0.0 for k in ("native_plan","packet_validation_io","resident_create","resident_run","resident_close","delta_io","native_merge","receipt_io")}
+    session_start=time.perf_counter()
+    with CreditSession([binary,"parallel-credit-session",stream,batch_root,start,w["max_windows"],prior],start,w["max_windows"]) as session, lease.device_session() as owner:
+        session_setup_seconds=time.perf_counter()-session_start
         owner.arm(stage="resident_x369_campaign_create",packet_sha256=display["packet_sha256"],
             shader_sha256=shader_sha,source_head=a.core_head)
         handles=create_vulkan_handles(VulkanDispatchConfig(device_index=a.device_index,
@@ -53,29 +57,40 @@ def execute(a,core,d,r,display):
             end=min(cursor+WINDOWS,w["max_windows"])
             sub=batch_root/f"{cursor:08d}-{end:08d}";sub.mkdir(exist_ok=False)
             t=time.perf_counter()
-            raw=subprocess.check_output([str(binary),"parallel-credit-range-plan",str(stream),
-                str(cursor),str(end)],timeout=30)
+            raw=session.request("plan")
+            phase=time.perf_counter();timings["native_plan"]+=phase-t
             if count==0:
                 require(hashlib.sha256(raw).hexdigest()==display["packet_sha256"],
                     "first actual range differs from registered bytes")
             packet=json.loads(raw);validate_packet_extent(packet,end-cursor);validate_credit_packet(packet)
             save_table(sub/"dispatch.json",raw)
+            timings["packet_validation_io"]+=time.perf_counter()-phase
             owner.stage("resident_x369_campaign_submit")
+            phase=time.perf_counter()
             resident=ResidentX369(handles,packet,diagnostic=False,
                 expected_shader_sha256=shader_sha,
                 fence_timeout_ns=display["queue_policy"]["fence_timeout_ns"])
+            timings["resident_create"]+=time.perf_counter()-phase
+            phase=time.perf_counter()
             result=resident.run()
+            timings["resident_run"]+=time.perf_counter()-phase
             owner.stage("resident_x369_campaign_retire")
+            phase=time.perf_counter()
             resident.close()
+            timings["resident_close"]+=time.perf_counter()-phase
+            phase=time.perf_counter()
             values=result.pop("outputs");histories=result.pop("histories")
             require(len(values)==1 and not histories and values[0].shape==(7,81),"actual GPU range table extent")
             delta_path=sub/"delta.u32";save_table(delta_path,values[0].astype("<u4",copy=False).tobytes())
             require(sha(cumulative)==digest,"previous cumulative table changed")
             merged=sub/"cumulative.u32"
+            timings["delta_io"]+=time.perf_counter()-phase
             owner.stage("resident_x369_campaign_native_merge")
-            raw=subprocess.check_output([str(binary),"parallel-credit-merge-range",str(stream),
-                str(cursor),str(end),str(cumulative),str(delta_path),str(merged)],timeout=30)
+            phase=time.perf_counter()
+            raw=session.request("merge")
             verified=json.loads(raw)
+            timings["native_merge"]+=time.perf_counter()-phase
+            phase=time.perf_counter()
             require(verified["start"]==cursor and verified["end"]==end and
                 verified["new_windows"]==end-cursor and verified["new_transitions"]==packet["transitions"] and
                 verified["verified_gpu_rows"]==567 and merged.stat().st_size==2268,
@@ -87,10 +102,14 @@ def execute(a,core,d,r,display):
                 new_transitions=packet["transitions"],seconds=time.perf_counter()-t,
                 device_submit_to_fence_ms=result["submit_to_fence_ms"],
                 physical_retirement_certified=False))
+            timings["receipt_io"]+=time.perf_counter()-phase
             cursor=end;new_transitions+=packet["transitions"];count+=1
             gpu_ms+=result["submit_to_fence_ms"]
         active_seconds=time.perf_counter()-active_start
         outcome=duration_disposition(w["minutes"],active_seconds,cursor,w["max_windows"])
+        finish_start=time.perf_counter()
+        session.finish(cursor)
+        session_finish_seconds=time.perf_counter()-finish_start
         owner.stage("resident_x369_campaign_close")
         handles.close()
         require(count>0 and cursor>start and sha(cumulative)==digest,"nonempty new training evidence")
@@ -115,6 +134,10 @@ def execute(a,core,d,r,display):
             actual_training_transitions_per_second=new_transitions/elapsed,
             active_training_transitions_per_second=new_transitions/active_seconds,
             device_submit_to_fence_ms=gpu_ms,
+            native_credit_session="x369.credit-session.v1",
+            session_setup_seconds=session_setup_seconds,session_finish_seconds=session_finish_seconds,
+            active_phase_seconds=timings,
+            active_unattributed_seconds=active_seconds-sum(timings.values()),
             max_windows=w["max_windows"],**outcome,
             acceptance_includes_cpu_reference=True,physical_retirement_certified=False,
             **accepted))

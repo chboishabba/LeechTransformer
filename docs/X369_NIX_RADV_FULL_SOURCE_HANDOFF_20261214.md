@@ -24,3 +24,7 @@ Example CPU evaluation, from the accepted LILA checkout (CORE, HOST, PREPARED ar
     done
 
 Verify CP256/CPFULL against the accepted checkpoint hashes before invoking. No new source implementation or execution claimed by this ledger update.
+
+### Performance candidate (not the accepted stack)
+
+The companion dashiCORE candidate 16952fd14153597523491dc96c5861659d78d046 adds a persistent host-only source session. The campaign now uses it for both planning and native parity/merge, keeping original packet bytes, original GPU owner, cumulative artifacts, and independent terminal replay. Per-phase monotonic timing separates native planning, packet validation/write, resident construction, execution, close, delta write, native merge and receipt publication. Setup/finish are separately charged. No new GPU behavior, no source replay and no checkpoint format change. The accepted revisions and original correctness lane remain intact; new local native build and host/physical qualification needed on fresh source only.
