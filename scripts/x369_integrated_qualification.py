@@ -47,7 +47,7 @@ def qualify(a):
     identity=p["training_identity"];limits=[str(a.cells),str(a.work),str(a.scope)]
     state=dict(schema="x369.integrated-host-qualification.v1",status="INCOMPLETE",
         core_head=a.core_head,preflight_sha256=a.preflight_sha256,prepared_sha256=a.prepared_sha256,
-        training_identity=identity,stages=[],gpu_executed=False,heldout_read=False,
+        training_identity=identity,budget=dict(cells=a.cells,work=a.work,scope=a.scope),stages=[],gpu_executed=False,heldout_read=False,
         continuation="partition of existing admitted train; not additional training data")
     # Existing publish is create-only; use an atomic local replacement
     # for this progress receipt, never an accepted native checkpoint.
