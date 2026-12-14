@@ -18,7 +18,8 @@ sys.path.insert(0,str(ROOT))
 from scripts.x369_corpus_admission import require,strict_json
 ARCH="radix-local-v1"
 SPLITS=("train","development","heldout")
-HISTORY_COMMANDS=("history-quality","history-fusion-quality","history-persist-quality","history-reopen-quality","history-event-quality","history-event-confirmed-quality","history-weld-quality")
+HISTORY_COMMANDS=("history-quality","history-fusion-quality","history-persist-quality","history-reopen-quality","history-event-quality","history-event-confirmed-quality","history-weld-quality","history-weld-persist","history-weld-reopen")
+REOPEN_COMMANDS=("history-reopen-quality","history-weld-reopen")
 
 def digest(path):
     with Path(path).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
@@ -204,16 +205,17 @@ def invoke(a):
         checkpoint=a.checkpoint.resolve(strict=True)
         require(a.checkpoint_sha256 and digest(checkpoint)==a.checkpoint_sha256,"explicit checkpoint identity")
     if a.command in HISTORY_COMMANDS:
-        keys=("development",) if a.command=="history-reopen-quality" else ("train","development")
+        keys=("development",) if a.command in REOPEN_COMMANDS else ("train","development")
         for key in keys:
             require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"history source changed")
-        if a.command=="history-reopen-quality":
+        if a.command in REOPEN_COMMANDS:
             require(checkpoint is not None,"explicit history inference checkpoint required")
             cmd=[b,a.command,"-",prepared/"development.tokens",identity,checkpoint,*limits]
         else:
             require(checkpoint is None and a.checkpoint_sha256 is None,"history assay does not migrate an old checkpoint")
-            if a.command=="history-persist-quality":
-                cmd=[b,a.command,prepared/"train.tokens",prepared/"development.tokens",identity,out/"history-model.x369",*limits]
+            if a.command in ("history-persist-quality","history-weld-persist"):
+                model_name="weld-model.x369" if a.command=="history-weld-persist" else "history-model.x369"
+                cmd=[b,a.command,prepared/"train.tokens",prepared/"development.tokens",identity,out/model_name,*limits]
             else:
                 cmd=[b,a.command,prepared/"train.tokens",prepared/"development.tokens",*limits]
     elif a.command=="train":
@@ -268,7 +270,7 @@ def invoke(a):
         key="train" if a.command=="train" else a.split
         require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"token stream changed")
     if a.command in ("audit","quality",*HISTORY_COMMANDS):
-        for key in (("development",) if a.command=="history-reopen-quality" else ("train","development")):
+        for key in (("development",) if a.command in REOPEN_COMMANDS else ("train","development")):
             require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"audit stream changed")
     reports=[]
     for line in (out/"stdout.jsonl").read_bytes().splitlines():
@@ -284,8 +286,9 @@ def invoke(a):
         decoded=decode_quality_reports(reports,tokenizer,p["vocab"])
         publish(out/"decoded-samples.json",decoded)
         receipt["decoded_samples_sha256"]=digest(out/"decoded-samples.json")
-    if a.command in ("history-event-quality","history-event-confirmed-quality","history-weld-quality") and status=="PASS":
-        require(len(reports)==1 and reports[0]["schema"]=="x369."+a.command+".v1","event report schema")
+    if a.command in ("history-event-quality","history-event-confirmed-quality","history-weld-quality","history-weld-persist","history-weld-reopen") and status=="PASS":
+        schema="x369.history-weld-quality.v1" if a.command in ("history-weld-persist","history-weld-reopen") else "x369."+a.command+".v1"
+        require(len(reports)==1 and reports[0]["schema"]==schema,"event report schema")
         q=reports[0]
         require(q["tokens"]==p["splits"]["development"]["transitions"]==q["packed_ft_parity_tokens"] and
             q["exact"]+q["geometry_loss"]==q["geometry_exact"]+q["geometry_gain"] and
@@ -294,22 +297,37 @@ def invoke(a):
             q["repeated_state_prompts_32"]<=q["repeated_state_prompts_128"] and
             len(q["active_event_banks"])==3 and all(type(v) is bool for v in q["active_event_banks"]),
             "event signed parity and recurrent cycle accounting")
-        if a.command in ("history-event-confirmed-quality","history-weld-quality"):
+        if a.command in ("history-event-confirmed-quality","history-weld-quality","history-weld-persist","history-weld-reopen"):
             require(len(q["confirmation_asset_counts"])==3 and min(q["confirmation_asset_counts"])>=2 and
                 q["confirmed_leaves"]<=q["proposed_leaves"] and q["selected_fibres"]<=q["discovered_fibres"] and
                 q["confirmation_gain"]>=q["confirmation_loss"],"disjoint event confirmation accounting")
             receipt["event_confirmation"]=dict(asset_counts=q["confirmation_asset_counts"],
                 proposed_leaves=q["proposed_leaves"],confirmed_leaves=q["confirmed_leaves"],
                 gain=q["confirmation_gain"],loss=q["confirmation_loss"])
-        if a.command=="history-weld-quality":
+        if a.command in ("history-weld-quality","history-weld-persist","history-weld-reopen"):
             require(q["exact"]+q["weld_vs_event_loss"]==q["confirmed_event_exact"]+q["weld_vs_event_gain"] and
                 q["exact"]+q["weld_vs_fusion_loss"]==q["fusion_exact"]+q["weld_vs_fusion_gain"] and
-                q["weld_vs_event_gain"]+q["weld_vs_event_loss"]<=q["fusion_on_event_idle"] and
+                q["base_weld_exact"]+q["base_weld_vs_event_loss"]==q["confirmed_event_exact"]+q["base_weld_vs_event_gain"] and
+                q["base_weld_vs_event_gain"]+q["base_weld_vs_event_loss"]<=q["fusion_on_event_idle"] and
+                q["exact"]+q["recursive_loss"]==q["base_weld_exact"]+q["recursive_gain"] and
+                q["recursive_confirmed_leaves"]<=q["recursive_proposed_leaves"] and
+                q["recursive_confirmation_gain"]>=q["recursive_confirmation_loss"] and
                 q["intervention_conflicts"]<=q["intervention_overlap"]<=q["tokens"],
                 "weld disjoint intervention accounting")
             receipt["history_weld"]=dict(confirmed_event_exact=q["confirmed_event_exact"],fusion_exact=q["fusion_exact"],
                 exact=q["exact"],intervention_overlap=q["intervention_overlap"],intervention_conflicts=q["intervention_conflicts"],
                 fusion_on_event_idle=q["fusion_on_event_idle"])
+        if a.command in ("history-weld-persist","history-weld-reopen"):
+            model=out/"weld-model.x369" if a.command=="history-weld-persist" else checkpoint
+            require(model.is_file(),"combined inference checkpoint missing")
+            receipt["weld_model"]=dict(path=model.name,sha256=digest(model),bytes=model.stat().st_size,
+                kind="combined-inference-v2",training_identity=identity)
+            if a.command=="history-weld-persist":
+                evidence=model.with_suffix(".evidence");credit=model.with_suffix(".credit")
+                require(evidence.is_file() and credit.is_file() and digest(evidence)==p["splits"]["train"]["sha256"],
+                    "combined acquisition evidence identity")
+                receipt["weld_credit"]=dict(path=credit.name,sha256=digest(credit),bytes=credit.stat().st_size,
+                    evidence_sha256=digest(evidence),kind="exact-causal-counts-v1")
         receipt["event_memory"]=dict(selected_fibres=q["selected_fibres"],active_event_banks=q["active_event_banks"],
             consumer_event_digits=q["consumer_event_digits"],packed_ft_parity_tokens=q["packed_ft_parity_tokens"],
             repeated_state_prompts_128=q["repeated_state_prompts_128"],geometry_exact=q["geometry_exact"],
@@ -363,7 +381,7 @@ def main():
         for k in ("core-head","preflight-sha256","prepared-sha256"):q.add_argument("--"+k,required=True)
         q.add_argument("--checkpoint",type=Path);q.add_argument("--checkpoint-sha256")
         q.add_argument("--timeout-seconds",type=float,default=90.0)
-        defaults=(("cells",4000000),("work",600000000 if name=="history-weld-quality" else 300000000),("scope",16)) if name in HISTORY_COMMANDS else (("cells",2000000),("work",100000000),("scope",16))
+        defaults=(("cells",4000000),("work",800000000 if name in ("history-weld-quality","history-weld-persist","history-weld-reopen") else 300000000),("scope",16)) if name in HISTORY_COMMANDS else (("cells",2000000),("work",100000000),("scope",16))
         for k,v in defaults:q.add_argument("--"+k,type=int,default=v)
         if name=="train":q.add_argument("--max-new",type=int,default=8)
         elif name=="evaluate":q.add_argument("--split",choices=SPLITS,required=True)
