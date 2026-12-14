@@ -78,7 +78,7 @@ def prepare(a):
     from scripts.x369_packed_display_execution import require_new_host_gate,campaign_scope,generation_scope,snapshot
     require_new_host_gate(r)
     subprocess.run([__import__("sys").executable,"-m","unittest",
-        "tests.test_x369_packed_display_plan","tests.test_x369_packed_display_execution","tests.test_x369_kwin_fdinfo_helper","tests.test_x369_nix_radv_runtime"],
+        "tests.test_x369_packed_display_plan","tests.test_x369_packed_display_execution","tests.test_x369_kwin_fdinfo_helper","tests.test_x369_nix_radv_runtime","tests.test_x369_credit_session"],
         cwd=ROOT,check=True,timeout=90)
     source_head=git(ROOT,"rev-parse","HEAD")
     exact_tree(ROOT,source_head);exact_tree(core,a.core_head)
