@@ -328,6 +328,11 @@ def child(a):
                 raise RuntimeError("weighted discovery retained table coverage")
             table=a.output/"gpu-history-discovery.u32"
             with table.open("xb") as f:
+                if discovery_extent["decision_rows"]:
+                    import struct
+                    # Transport-only count header. Every score and
+                    # nonlinear result following it is actual GPU readback.
+                    f.write(struct.pack("<III",0x58334450,discovery_extent["score_rows"],discovery_extent["decision_rows"]))
                 f.write(y[0].astype("<u4",copy=False).tobytes());f.flush();os.fsync(f.fileno())
             verified=history_device.commit(a,binary,manifest,stream,cp,table,a.output)
             lease.write_atomic(a.output/"history-discovery-diagnostic.json",dict(

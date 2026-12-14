@@ -127,7 +127,8 @@ def qualify(a):
         packet=json.loads(discovery.read_text());_,extent=mod.history_discovery_pages(packet)
         state["discovery_plan"]=dict(sha256=digest(discovery),packet_schema=packet["schema"],
             candidates=extent["candidate_count"],weighted_rows=extent["weighted_rows"],
-            discovery_pages=extent["discovery_pages"],physical_qualification="OPEN")
+            discovery_pages=extent["discovery_pages"],score_rows=extent["score_rows"],
+            decision_rows=extent["decision_rows"],physical_qualification="OPEN")
     stage("resident-device-plan",packet)
     def final():
         p2,b2,_,_=admitted(a)
