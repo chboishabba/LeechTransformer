@@ -25,10 +25,11 @@ class CreditSessionTest(unittest.TestCase):
             with self.session("import sys\nprint("+repr(READY)+")\nsys.stdin.readline()\nprint('{}')") as s:s.finish(3)
 
     def test_timeout_eof_and_extent(self):
-        for body,error in [("import time;time.sleep(5)",TimeoutError),("pass",EOFError),("print('x'*65536)",ValueError)]:
-            with self.assertRaises(error):
-                with self.session("import sys\nprint("+repr(READY)+")\nsys.stdin.readline()\n"+body,timeout=.5) as s:
-                    s.request("plan")
+        for body,error in [("import time;time.sleep(10)",TimeoutError),("pass",EOFError),("print('x'*65536)",ValueError)]:
+            s=self.session("import sys\nprint("+repr(READY)+")\nsys.stdin.readline()\n"+body,timeout=5)
+            with s:
+                s.timeout=1
+                with self.assertRaises(error):s.request("plan")
             self.assertIsNotNone(s.proc.poll())
 
 if __name__=="__main__":unittest.main()
