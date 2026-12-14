@@ -18,7 +18,7 @@ sys.path.insert(0,str(ROOT))
 from scripts.x369_corpus_admission import require,strict_json
 ARCH="radix-local-v1"
 SPLITS=("train","development","heldout")
-HISTORY_COMMANDS=("history-quality","history-fusion-quality","history-persist-quality","history-reopen-quality")
+HISTORY_COMMANDS=("history-quality","history-fusion-quality","history-persist-quality","history-reopen-quality","history-event-quality")
 
 def digest(path):
     with Path(path).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
@@ -170,9 +170,9 @@ def decode_quality_reports(reports,tokenizer,vocab):
     result=[]
     for report in reports:
         schema=report.get("schema")
-        if schema not in ("x369.context-quality.v1","x369.joint-quality.v1","x369.projected-quality.v1","x369.history-quality.v1","x369.history-fusion-quality.v1","x369.history-recurrent-quality.v1"):continue
+        if schema not in ("x369.context-quality.v1","x369.joint-quality.v1","x369.projected-quality.v1","x369.history-quality.v1","x369.history-fusion-quality.v1","x369.history-recurrent-quality.v1","x369.history-event-quality.v1"):continue
         for row in report["samples"]:
-            ids=row["prompt_ids"] if schema in ("x369.history-quality.v1","x369.history-fusion-quality.v1","x369.history-recurrent-quality.v1") else [row["prompt"]]
+            ids=row["prompt_ids"] if schema in ("x369.history-quality.v1","x369.history-fusion-quality.v1","x369.history-recurrent-quality.v1","x369.history-event-quality.v1") else [row["prompt"]]
             item=dict(schema=schema,prompt_ids=ids,prompt=decode(ids))
             if len(ids)==1:item["prompt_id"]=ids[0]
             for key in ("native","candidate","tokens"):
@@ -284,6 +284,20 @@ def invoke(a):
         decoded=decode_quality_reports(reports,tokenizer,p["vocab"])
         publish(out/"decoded-samples.json",decoded)
         receipt["decoded_samples_sha256"]=digest(out/"decoded-samples.json")
+    if a.command=="history-event-quality" and status=="PASS":
+        require(len(reports)==1 and reports[0]["schema"]=="x369.history-event-quality.v1","event report schema")
+        q=reports[0]
+        require(q["tokens"]==p["splits"]["development"]["transitions"]==q["packed_ft_parity_tokens"] and
+            q["exact"]+q["geometry_loss"]==q["geometry_exact"]+q["geometry_gain"] and
+            q["exact"]+q["suffix_loss"]==q["long_suffix_exact"]+q["suffix_gain"] and
+            q["physical_repeated_state_prompts_128"]<=q["repeated_state_prompts_128"]<=q["prompt_count"] and
+            q["repeated_state_prompts_32"]<=q["repeated_state_prompts_128"] and
+            len(q["active_event_banks"])==3 and all(type(v) is bool for v in q["active_event_banks"]),
+            "event signed parity and recurrent cycle accounting")
+        receipt["event_memory"]=dict(selected_fibres=q["selected_fibres"],active_event_banks=q["active_event_banks"],
+            consumer_event_digits=q["consumer_event_digits"],packed_ft_parity_tokens=q["packed_ft_parity_tokens"],
+            repeated_state_prompts_128=q["repeated_state_prompts_128"],geometry_exact=q["geometry_exact"],
+            long_suffix_exact=q["long_suffix_exact"],exact=q["exact"])
     if a.command in ("history-persist-quality","history-reopen-quality") and status=="PASS":
         require(len(reports)==2 and reports[0]["schema"]=="x369.history-quality.v1" and
             reports[1]["schema"]=="x369.history-recurrent-quality.v1" and
