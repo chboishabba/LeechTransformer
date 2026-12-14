@@ -96,6 +96,15 @@ def qualify(a):
         require(digest(joined)==digest(model) and digest(joined.with_suffix(".credit"))==digest(credit)
             and digest(result)==digest(report),"one-shot versus counted continuation parity")
         state["continuation_checkpoint_sha256"]=digest(joined)
+        local=out/"local-continued.x369"
+        result=native("local-continued",["history-credit-extend-local",prefix.with_suffix(".credit"),prefix,
+            new,dev,prior_id,identity,local,*limits,"admitted-prior-disjoint-assets"])
+        require(digest(local)==digest(model) and digest(local.with_suffix(".credit"))==digest(credit)
+            and digest(result)==digest(report),"local versus one-shot counted continuation parity")
+        local_audit=json.loads((out/"local-continued.stderr.log").read_text())
+        require(local_audit["schema"]=="x369.local-fibre-reuse.v1" and
+            local_audit["affected_fibres"]>0 and local_audit["unchanged_fibres"]>=0,"local reuse audit")
+        state["local_continuation"]=dict(checkpoint_sha256=digest(local),**local_audit)
     stage("counted-continuation",continuation)
     def packet():
         _,length,rows=wire(dev.read_bytes())

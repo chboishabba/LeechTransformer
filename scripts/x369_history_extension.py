@@ -164,7 +164,10 @@ def extend(a):
     out=a.output.resolve();out.mkdir(mode=0o700,parents=True,exist_ok=False)
     checkpoint=out/"weld-model.x369";limits=[str(a.cells),str(a.work),str(a.scope)]
     require(0<a.timeout_seconds<=90,"native stage budget")
-    cmd=[b,"history-credit-extend",credit,delta,dev,parent["training_identity"],p["training_identity"],checkpoint,*limits,"disjoint-assets"]
+    # The predecessor's model and credit hashes have been admitted
+    # above. Native local reuse is conditional on that exact binding.
+    cmd=[b,"history-credit-extend-local",credit,model,delta,dev,parent["training_identity"],p["training_identity"],
+        checkpoint,*limits,"admitted-prior-disjoint-assets"]
     with (out/"stdout.jsonl").open("xb") as f,(out/"stderr.log").open("xb") as err:
         subprocess.run(list(map(str,cmd)),check=True,timeout=a.timeout_seconds,stdout=f,stderr=err)
     with (out/"reopen.jsonl").open("xb") as f:
@@ -177,7 +180,11 @@ def extend(a):
     p2,b2,_,_=admitted(a)
     require(p2==p and b2==b and digest(delta)==e["delta_sha256"] and digest(dev)==p["splits"]["development"]["sha256"]
         and digest(credit)==r["credit_sha256"] and digest(model)==r["model_sha256"],"continuation inputs changed")
+    audit=json.loads((out/"stderr.log").read_text())
+    require(audit["schema"]=="x369.local-fibre-reuse.v1" and audit["affected_fibres"]>0 and
+        audit["unchanged_fibres"]>=0,"local continuation audit")
     receipt=dict(schema="x369.history-credit-extension.v1",status="PASS_HOST_CONTINUATION_ONLY",core_head=a.core_head,
+        local_fibre_reuse=audit,
         prepared_sha256=a.prepared_sha256,training_identity=p["training_identity"],parent_receipt_sha256=a.prior_sha256,
         model_sha256=digest(checkpoint),credit_sha256=digest(checkpoint.with_suffix(".credit")),
         new_transitions=e["new_transitions"],new_asset_groups=e["new_asset_groups"],gpu_executed=False,
