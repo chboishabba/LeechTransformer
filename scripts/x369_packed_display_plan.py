@@ -34,7 +34,7 @@ def exact_tree(root,head):
     require(not git(root,"status","--porcelain","--untracked-files=no"),"tracked source modified")
     return head
 
-def runtime_identity(icd,driver,driver_sha,env):
+def runtime_identity(icd,driver,driver_sha,env,*,require_nix=True):
     """Bind explicit on-disk runtime, not a claim about loaded libraries."""
     icd=Path(icd).resolve(strict=True);driver=Path(driver).resolve(strict=True)
     require(not env.get("RADV_QUEUE_DISABLE"),"queue override is not the donor policy")
@@ -46,9 +46,13 @@ def runtime_identity(icd,driver,driver_sha,env):
     library=Path(manifest["ICD"]["library_path"])
     require(library.is_absolute() and library.resolve(strict=True)==driver,"ICD driver identity")
     require(sha(driver)==driver_sha,"RADV bytes differ from requested runtime")
-    return dict(icd=str(icd),icd_sha256=sha(icd),driver=str(driver),driver_sha256=driver_sha,
+    runtime=dict(icd=str(icd),icd_sha256=sha(icd),driver=str(driver),driver_sha256=driver_sha,
                 env={k:env.get(k) for k in ENV_KEYS},kernel=os.uname().release,
                 loaded_library_verified=False)
+    if require_nix:
+        from scripts.x369_nix_radv_runtime import read_runtime
+        runtime["nix_closure"]=read_runtime(env,icd,driver)
+    return runtime
 
 def validate_packet_extent(packet, windows=WINDOWS):
     require(packet.get("schema")=="x369.credit-batch.v2" and
@@ -74,7 +78,7 @@ def prepare(a):
     from scripts.x369_packed_display_execution import require_new_host_gate,campaign_scope,generation_scope,snapshot
     require_new_host_gate(r)
     subprocess.run([__import__("sys").executable,"-m","unittest",
-        "tests.test_x369_packed_display_plan","tests.test_x369_packed_display_execution","tests.test_x369_kwin_fdinfo_helper"],
+        "tests.test_x369_packed_display_plan","tests.test_x369_packed_display_execution","tests.test_x369_kwin_fdinfo_helper","tests.test_x369_nix_radv_runtime"],
         cwd=ROOT,check=True,timeout=90)
     source_head=git(ROOT,"rev-parse","HEAD")
     exact_tree(ROOT,source_head);exact_tree(core,a.core_head)

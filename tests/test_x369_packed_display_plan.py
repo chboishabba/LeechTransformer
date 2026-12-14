@@ -23,11 +23,12 @@ class CandidatePlan(unittest.TestCase):
             digest=hashlib.sha256(driver.read_bytes()).hexdigest()
             icd.write_text(json.dumps({"ICD":{"library_path":str(driver)}}))
             env={"VK_DRIVER_FILES":str(icd)}
-            self.assertFalse(runtime_identity(icd,driver,digest,env)["loaded_library_verified"])
+            self.assertFalse(runtime_identity(icd,driver,digest,env,require_nix=False)["loaded_library_verified"])
+            with self.assertRaises(ValueError):runtime_identity(icd,driver,digest,env)
             for bad in ({},dict(env,RADV_QUEUE_DISABLE="1"),dict(env,LD_PRELOAD="x"),
                         dict(env,VK_ICD_FILENAMES="different")):
-                with self.assertRaises(ValueError):runtime_identity(icd,driver,digest,bad)
+                with self.assertRaises(ValueError):runtime_identity(icd,driver,digest,bad,require_nix=False)
             driver.write_bytes(b"changed")
-            with self.assertRaises(ValueError):runtime_identity(icd,driver,digest,env)
+            with self.assertRaises(ValueError):runtime_identity(icd,driver,digest,env,require_nix=False)
 
 if __name__=="__main__":unittest.main()

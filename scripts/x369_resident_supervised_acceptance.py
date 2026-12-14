@@ -189,6 +189,9 @@ def child(a):
     # No oracle values enter the production dispatch object or shader.
     from gpu_vulkan_dispatcher import create_vulkan_handles,VulkanDispatchConfig
     from gpu_dashi_x369_resident import ResidentX369
+    if display is not None:
+        from scripts.x369_nix_radv_runtime import loaded_identity
+        loaded_identity(display["runtime"],driver_required=False)
     with lease.device_session() as owner:
         owner.arm(stage="resident_x369_device_create",packet_sha256=packet_sha,
                   shader_sha256=shader_sha,source_head=a.core_head)

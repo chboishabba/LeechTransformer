@@ -178,11 +178,13 @@ def loaded_runtime(handles,runtime):
             maps.append(Path(parts[5]).resolve(strict=True))
     require(maps and set(maps)=={driver} and sha(driver)==runtime["driver_sha256"],
             "actual mapped RADV differs from registration")
+    from scripts.x369_nix_radv_runtime import loaded_identity
+    closure=loaded_identity(runtime,driver_required=True)
     q=vk.vkGetPhysicalDeviceQueueFamilyProperties(handles.physical_device)[handles.queue_family_index]
     require(q.queueCount>0 and (q.queueFlags & vk.VK_QUEUE_GRAPHICS_BIT) and
             (q.queueFlags & vk.VK_QUEUE_COMPUTE_BIT),"actual graphics+compute family required")
     return dict(driver=str(driver),driver_sha256=sha(driver),queue_family=handles.queue_family_index,
-        graphics_compute_verified=True)
+        graphics_compute_verified=True,nix_closure_verified=True,closure_mappings=closure)
 
 def duration_disposition(minutes,active_seconds,cursor,max_windows):
     import math

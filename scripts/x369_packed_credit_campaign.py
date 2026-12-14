@@ -24,6 +24,8 @@ def execute(a,core,d,r,display):
     from gpu_dashi_x369_resident import ResidentX369
     from gpu_dashi_shader_build import build
     from gpu_vulkan_dispatcher import create_vulkan_handles,VulkanDispatchConfig
+    from scripts.x369_nix_radv_runtime import loaded_identity
+    loaded_identity(display["runtime"],driver_required=False)
 
     manifest,stream=credit_source(a)
     w=display["workload"];start=w["start"];cursor=start
