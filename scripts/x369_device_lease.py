@@ -213,6 +213,72 @@ class Lease:
         self.persist()
         return self.row
 
+    def requalify_userspace_radv_segv(self,*,accept_userspace_radv_segv_risk=False,
+            proc_root=Path("/proc"),kfd_proc_root=Path("/sys/class/kfd/kfd/proc"),
+            pci_root=Path("/sys/bus/pci/devices")):
+        """Scoped same-boot readmission after a userspace RADV SIGSEGV (-11)
+        during pipeline build (stage=='resident_x369_build') with zero kernel
+        GPU faults, reaped PID, and empty KFD process inventory.
+
+        Preserves original blocked state bytes; never certifies physical retirement.
+        """
+        if accept_userspace_radv_segv_risk is not True:
+            raise ValueError("explicit userspace RADV SIGSEGV risk acknowledgement required")
+        if any(self.root.glob("supervisor-fault-*.json")):
+            raise ValueError("unresolved supervisor fault cannot be requalified")
+        old=self.read()
+        if (old is None or old.get("status")!="blocked"
+                or old.get("device")!=self.device or old.get("boot_id")!=self.boot_id
+                or old.get("physical_retirement_certified") is not False):
+            raise ValueError("same-boot blocked userspace RADV SIGSEGV required")
+        self._verify_boot_receipt(old)
+        if (old.get("exit_returncode")!=-11
+                or old.get("stage")!="resident_x369_build"
+                or not old.get("exit_observed_ns")):
+            raise ValueError("prior exit is not a pre-submission resident_x369_build SIGSEGV")
+        pid=old.get("pid")
+        if type(pid) is not int or pid<=0 or (Path(proc_root)/str(pid)).exists():
+            raise ValueError("prior child process is not confirmed reaped")
+        ko=old.get("kernel_observation") or {}
+        if (ko.get("complete") is not True or ko.get("fault_lines")
+                or not ko.get("observer_session_id") or not ko.get("end_cursor")):
+            raise ValueError("prior kernel observation does not support fault-free userspace crash")
+        kfd_root=Path(kfd_proc_root)
+        if kfd_root.exists() and any(kfd_root.iterdir()):
+            raise ValueError("active KFD process ownership remains; refuse requalification")
+        dev_dir=Path(pci_root)/self.device
+        if (dev_dir/"devcoredump").exists() or any((dev_dir/"drm").glob("card*/device/devcoredump")):
+            raise ValueError("AMDGPU devcoredump present; refuse requalification")
+        full_boot=kernel_full_boot(self.device,self.boot_id)
+        if full_boot.get("fault_lines"):
+            raise ValueError("full-boot kernel fault prevents same-boot RADV SIGSEGV requalification")
+        gap=kernel_since(ko["end_cursor"])
+        if gap.get("complete") is not True or gap.get("fault_lines"):
+            raise ValueError("intervening kernel fault prevents requalification")
+        prior_sha=sha(self.state)
+        archive=self.root/("same-boot-radv-segv-requal-"+uuid.uuid4().hex+".json")
+        receipt=dict(schema="x369.same-boot-radv-segv-requal.v1",device=self.device,
+            boot_id=self.boot_id,prior_attempt_id=old.get("attempt_id"),prior_pid=pid,
+            prior_state_sha256=prior_sha,prior_stage=old.get("stage"),
+            prior_exit_returncode=old.get("exit_returncode"),
+            pid_reaped=True,kfd_active_procs=0,devcoredump_present=False,
+            full_boot_kernel_rows=full_boot["rows"],full_boot_kernel_faults=0,
+            operator_userspace_radv_segv_risk_accepted=True,
+            physical_retirement_certified=False,real_recovery_admitted=False,
+            gpu_commands=0,realtime_ns=time.time_ns(),
+            scope="same-boot operational readmission after resident_x369_build userspace RADV SIGSEGV with zero observed GPU faults; not physical retirement")
+        write_atomic(archive,receipt)
+        self.row=dict(schema="x369.device-lease.v1",status="complete",device=self.device,
+            boot_id=self.boot_id,pid=None,attempt_id=uuid.uuid4().hex,reset_generation=None,
+            stage="same_boot_userspace_radv_segv_requalified",
+            physical_retirement_certified=False,requires_passive_observer=True,
+            real_recovery_admitted=False,
+            cold_boot_receipt=old["cold_boot_receipt"],
+            same_boot_radv_segv_requal_receipt=dict(path=str(archive),sha256=sha(archive)),
+            kernel_observation=gap,realtime_ns=time.time_ns())
+        self.persist()
+        return self.row
+
     def admit_cold_boot(self,gfx_root,evidence,incident_boot_id,*,new_boot=False):
         """New OS lifetime only; never clear same-boot recovery or invent proof.
 
@@ -561,14 +627,25 @@ def device_session():
 if __name__=="__main__":
     import argparse
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=("status","adopt-fault","recover","admit-cold-boot","admit-new-boot","check-cold-boot","requalify-software-refusal"))
+    p.add_argument("action",choices=("status","adopt-fault","recover","admit-cold-boot","admit-new-boot","check-cold-boot","requalify-software-refusal","requalify-userspace-radv-segv"))
     p.add_argument("--receipt",type=Path);p.add_argument("--evidence",type=Path)
     p.add_argument("--incident-boot-id")
     p.add_argument("--gfx803-root",type=Path)
     p.add_argument("--cold-power-cycle-confirmed",action="store_true")
     p.add_argument("--accept-residual-state-risk",action="store_true")
     p.add_argument("--accept-missing-teardown-risk",action="store_true")
+    p.add_argument("--accept-userspace-radv-segv-risk",action="store_true")
     a=p.parse_args();lease=local_lease()
+    if a.action=="requalify-userspace-radv-segv":
+        if not a.accept_userspace_radv_segv_risk:
+            p.error("explicit userspace RADV SIGSEGV risk acknowledgement (--accept-userspace-radv-segv-risk) required")
+        lease.root.mkdir(parents=True,exist_ok=True,mode=0o700)
+        with (lease.root/"supervisor.lock").open("a") as guard:
+            fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with lease.lock(check=False):
+                lease.requalify_userspace_radv_segv(accept_userspace_radv_segv_risk=True)
+        print(json.dumps(dict(state_path=str(lease.state),state=lease.read()),indent=2))
+        raise SystemExit(0)
     if a.action=="requalify-software-refusal":
         if not a.accept_missing_teardown_risk:
             p.error("explicit missing-teardown risk acknowledgement (--accept-missing-teardown-risk) required")
