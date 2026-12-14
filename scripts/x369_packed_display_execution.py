@@ -485,6 +485,8 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease):
         q["weighted_rows"]==p["weighted_rows"] and q["native_device_execution"] is True and
         q["full_score_parity"] is True and q["submissions"]==q["fence_waits"]==p["discovery_pages"] and
         q["discovery_pages"]==p["discovery_pages"] and
+        q["discovery_workspace_builds"]==q["discovery_full_table_readbacks"]==1 and
+        q["host_readback_copy_bytes"]==12*p["candidate_count"] and
         q["counts_as_new_training"] is w["counts_as_new_training"] and
         q["table_sha256"]==sha(out/"gpu-history-discovery.u32") and
         q["model_sha256"]==sha(out/"weld-model.x369") and q["credit_sha256"]==sha(out/"weld-model.credit") and
