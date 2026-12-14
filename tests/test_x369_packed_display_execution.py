@@ -33,3 +33,13 @@ class CampaignDuration(unittest.TestCase):
             with self.assertRaises(ValueError):duration_disposition(minutes,sec-1,512,1024)
         for seconds in (float("nan"),float("inf"),-1):
             with self.assertRaises(ValueError):duration_disposition(5,seconds,512,1024)
+
+
+class GenerationBridgeControls(unittest.TestCase):
+    def test_requires_paired_explicit_generation_receipt(self):
+        from types import SimpleNamespace
+        from scripts.x369_packed_display_execution import generation_bridge
+        a=SimpleNamespace(credit_campaign_generation_prior=None,credit_campaign_generation_prior_sha256=None)
+        self.assertIsNone(generation_bridge(a,None,'source',None,'credit'))
+        a.credit_campaign_generation_prior_sha256='not-paired'
+        with self.assertRaises(ValueError):generation_bridge(a,None,'source',None,'credit')

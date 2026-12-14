@@ -19,11 +19,13 @@ from scripts.x369_packed_display_plan import (
 
 def require_new_host_gate(r):
     passed={s["name"] for s in r["steps"] if s["status"]=="PASS"}
-    require({"packed-queue-policy","resident-fence-policy","credit-batch-functional"}<=passed,
+    require({"packed-queue-policy","resident-fence-policy","credit-batch-functional","x369-integer-carrier-policy"}<=passed
+            and r.get("x369_integer_spirv") is True,
             "new exact packed queue/fence host acceptance required")
     require({"gpu_dashi_fourier_resident.py","gpu_dashi_x369_resident.py",
         "gpu_vulkan_dispatcher.py","native_fourier/src/bin/x369_corpus.rs",
-        "native_fourier/src/x369_credit_batch.rs"}<=set(r["owners"]),
+        "native_fourier/src/x369_credit_batch.rs","gpu_dashi_shader_build.py",
+        "tests/test_x369_integer_spirv.py"}<=set(r["owners"]),
         "complete packed execution owner identity")
 
 def query(*args):
@@ -193,6 +195,52 @@ def duration_disposition(minutes,active_seconds,cursor,max_windows):
     return dict(duration_completed=completed,
         stop_reason="duration_budget" if completed else "source_prefix_limit")
 
+def generation_scope(a,local,source_head,cp):
+    """Only a checkpoint from the current independently observed credit return."""
+    prior=cp.parent.parent
+    receipt=prior/"display-accepted.json"
+    q=json.loads(receipt.read_bytes())
+    diag=prior/"credit-diagnostic.json";v=json.loads(diag.read_bytes())
+    require(q["schema"]=="x369.packed-display-accepted.v1" and
+        q["source_head"]==source_head and q["core_head"]==a.core_head and
+        q["prepared_sha256"]==a.generation_prepared_sha256 and q["boot_id"]==local.boot_id and
+        q["lease_sha256"]==sha(local.state) and q["diagnostic_sha256"]==sha(diag) and
+        q["checkpoint_sha256"]==v["checkpoint_sha256"]==a.generation_checkpoint_sha256==sha(cp) and
+        cp==(prior/"checkpoint"/v["checkpoint"]).resolve(strict=True) and
+        cp.is_relative_to(prior/"checkpoint") and v["full_table_parity"] is True and
+        v["native_device_execution"] is True and q["table_sha256"]==sha(prior/"gpu-credit.u32"),
+        "generation requires actual currently observed native credit checkpoint")
+    return dict(minutes=0,kind="generation",credit_prior=str(prior),credit_acceptance_sha256=sha(receipt),
+        checkpoint_sha256=sha(cp),prompt=list(a.generation_prompt),steps=a.generation_steps)
+
+def generation_bridge(a,local,source_head,prior,credit_digest):
+    """Generation is a separately observed read-only checkpoint consumer.
+    Permit its exact return between training profiles without treating an
+    arbitrary intervening GPU job as an accepted credit predecessor.
+    """
+    path=getattr(a,"credit_campaign_generation_prior",None)
+    pin=getattr(a,"credit_campaign_generation_prior_sha256",None)
+    if path is None:
+        require(pin is None,"paired generation bridge")
+        return None
+    path=path.resolve(strict=True)
+    f=path/"display-generation-accepted.json"
+    require(sha(f)==pin,"exact generation bridge receipt")
+    q=json.loads(f.read_bytes())
+    diag=path/"generation-diagnostic.json";v=json.loads(diag.read_bytes())
+    require(q["schema"]=="x369.packed-display-generation-accepted.v1" and
+        q["source_head"]==source_head and q["core_head"]==a.core_head and
+        q["prepared_sha256"]==a.credit_prepared_sha256 and q["boot_id"]==local.boot_id and
+        q["lease_sha256"]==sha(local.state) and q["credit_prior"]==str(prior) and
+        q["credit_acceptance_sha256"]==credit_digest and q["diagnostic_sha256"]==sha(diag) and
+        q["checkpoint_sha256"]==v["checkpoint_sha256"] and
+        v["native_device_execution"] is True and v["output_parity"] is True and v["history_parity"] is True and
+        q["display_sha256"]==sha(path/"display-progress.json") and
+        q["runtime_sha256"]==sha(path/"display-runtime.json") and
+        q["observer_finish_sha256"]==sha(path/"runtime"/("observer_"+q["observer_id"])/"finish.json"),
+        "current observed generation must consume the same accepted credit")
+    return dict(path=str(path),sha256=pin,checkpoint_sha256=q["checkpoint_sha256"])
+
 def campaign_scope(a,local,source_head):
     """Successive measured scopes, with an immutable prior cumulative prefix.
     No automatic retry, epoch replay or promotion of incomplete diagnostics."""
@@ -200,7 +248,8 @@ def campaign_scope(a,local,source_head):
     prior=getattr(a,"credit_campaign_prior",None)
     digest=getattr(a,"credit_campaign_prior_sha256",None)
     if minutes is None:
-        require(prior is None and digest is None and a.credit_windows==WINDOWS,
+        require(prior is None and digest is None and a.credit_windows==WINDOWS and
+            getattr(a,"credit_campaign_generation_prior",None) is None,
             "first qualification is exactly credit256")
         return dict(minutes=0,start=0,max_windows=WINDOWS,first_end=WINDOWS,prior=None)
     require(minutes in (5,10,30) and prior is not None and digest is not None,
@@ -208,6 +257,7 @@ def campaign_scope(a,local,source_head):
     prior=prior.resolve(strict=True);receipt=prior/"display-accepted.json"
     require(sha(receipt)==digest,"exact previous accepted display receipt")
     p=json.loads(receipt.read_bytes())
+    bridge=generation_bridge(a,local,source_head,prior,digest)
     q=json.loads((prior/"credit-diagnostic.json").read_bytes())
     display=json.loads((prior/"display-progress.json").read_bytes())
     expected={5:0,10:5,30:10}[minutes]
@@ -216,7 +266,7 @@ def campaign_scope(a,local,source_head):
     require(p["schema"]=="x369.packed-display-accepted.v1" and p["campaign_minutes"]==expected and
         p["source_head"]==source_head and p["core_head"]==a.core_head and
         p["prepared_sha256"]==a.credit_prepared_sha256 and p["boot_id"]==local.boot_id and
-        p["lease_sha256"]==sha(local.state) and
+        (p["lease_sha256"]==sha(local.state) if bridge is None else bridge["checkpoint_sha256"]==p["checkpoint_sha256"]) and
         p["diagnostic_sha256"]==sha(prior/"credit-diagnostic.json") and
         p["display_sha256"]==sha(prior/"display-progress.json") and
         p["runtime_sha256"]==sha(prior/"display-runtime.json") and
@@ -234,30 +284,39 @@ def campaign_scope(a,local,source_head):
     start=p["windows"]
     return dict(minutes=minutes,start=start,max_windows=a.credit_windows,
         first_end=min(start+WINDOWS,a.credit_windows),prior=str(prior),
-        prior_acceptance_sha256=digest,prior_table_sha256=p["table_sha256"])
+        prior_acceptance_sha256=digest,prior_table_sha256=p["table_sha256"],generation_bridge=bridge)
 
 def validate_execution(a,core,d,r,root):
     from scripts import x369_device_lease as lease
     from scripts.x369_gfx803_observer import pinned_source
-    from scripts.x369_resident_supervised_acceptance import credit_source
+    from scripts.x369_resident_supervised_acceptance import credit_source,generation_source
     require_new_host_gate(r)
     path=a.display_candidate.resolve(strict=True)
     require(not a.display_candidate.is_symlink() and sha(path)==a.display_candidate_sha256,
         "exact reviewed candidate bytes")
     p=json.loads(path.read_bytes())
     current=git(root,"rev-parse","HEAD");exact_tree(root,current);exact_tree(core,a.core_head)
-    manifest,stream=credit_source(a)
+    generation=a.generation_prepared is not None
     runtime=p["runtime"];local=lease.local_lease();state=local.check_current_cold_boot()
+    if generation:
+        manifest,stream,cp=generation_source(a)
+        work=generation_scope(a,local,current,cp)
+        prepared=a.generation_prepared_sha256;shader=r["generation_spv_sha256"]
+    else:
+        manifest,stream=credit_source(a)
+        work=campaign_scope(a,local,current)
+        prepared=a.credit_prepared_sha256;shader=r["credit_spv_sha256"]
     require(p["schema"]=="x369.packed-display-candidate.v2" and p["source_head"]==current
         and p["core_head"]==a.core_head and p["preflight_sha256"]==a.preflight_sha256
-        and p["prepared_sha256"]==a.credit_prepared_sha256 and p["training_identity"]==manifest["training_identity"]
-        and p["workload"]==campaign_scope(a,local,current)
-        and p["windows"]==p["workload"]["first_end"]-p["workload"]["start"] and p["queue_policy"]==QUEUE_POLICY
+        and p["prepared_sha256"]==prepared and p["training_identity"]==manifest["training_identity"]
+        and p["workload"]==work
+        and (p["requested_steps"]==work["steps"] if generation else p["windows"]==work["first_end"]-work["start"])
+        and p["queue_policy"]==QUEUE_POLICY
         and p["device"]==local.device and p["boot_id"]==local.boot_id and p["lease_sha256"]==sha(local.state)
         and p["lease_status"]==state["status"]=="complete"
         and p["observer_head"]==a.gfx803_observer_head==OBSERVER_HEAD
         and p["observer_sha256"]==hashlib.sha256(pinned_source(a.gfx803_observer_root,OBSERVER_HEAD)).hexdigest()
-        and p["shader_sha256"]==r["credit_spv_sha256"] and p["binary_sha256"]==sha(d/"rust"/"release"/"x369_corpus")
+        and p["shader_sha256"]==shader and p["binary_sha256"]==sha(d/"rust"/"release"/"x369_corpus")
         and p["display_manager"]=="active" and p["gpu_run_admitted"] is False
         and p["device_created"] is False and p["gpu_executed"] is False,
         "packed candidate source, runtime, lease or workload mismatch")
@@ -265,7 +324,11 @@ def validate_execution(a,core,d,r,root):
             "current exact isolated ICD/RADV identity")
     packet=path.parent/"dispatch.json"
     require(sha(packet)==p["packet_sha256"],"registered dispatch bytes")
-    validate_packet_extent(json.loads(packet.read_bytes()),p["windows"])
+    if generation:
+        q=json.loads(packet.read_bytes())
+        require(q["schema"]=="x369.generation.v1" and q["steps"]==work["steps"] and
+            sha(path.parent/"oracle.json")==p["oracle_sha256"],"registered generation dispatch and oracle")
+    else:validate_packet_extent(json.loads(packet.read_bytes()),p["windows"])
     require(os.environ.get("X369_REQUIRE_HEADLESS")!="1","explicit headless policy cannot be overridden")
     live=snapshot(local.device)
     delta(p["display_client"],live)  # same compositor/client lifetime, read-only
@@ -285,7 +348,10 @@ def wait_observed(process,monitor,observer,timeout):
 
 def publish_acceptance(a,p,pid,observer_id):
     from scripts import x369_device_lease as lease
-    local=lease.local_lease();q=json.loads((a.output/"credit-diagnostic.json").read_bytes())
+    local=lease.local_lease()
+    if p["workload"].get("kind")=="generation":
+        return publish_generation_acceptance(a,p,pid,observer_id,local,lease)
+    q=json.loads((a.output/"credit-diagnostic.json").read_bytes())
     display=json.loads((a.output/"display-progress.json").read_bytes())
     cp=(a.output/"checkpoint"/q["checkpoint"]).resolve(strict=True)
     require(cp.is_relative_to(a.output/"checkpoint") and sha(cp)==q["checkpoint_sha256"] and
@@ -327,3 +393,34 @@ def publish_acceptance(a,p,pid,observer_id):
             table_sha256=q["table_sha256"],windows=q["windows"],campaign_minutes=minutes,
             duration_completed=duration_completed,observer_id=observer_id,observer_finish_sha256=sha(observer_path),
             physical_retirement_certified=False))
+
+
+def publish_generation_acceptance(a,p,pid,observer_id,local,lease):
+    w=p["workload"];out=a.output
+    diag=out/"generation-diagnostic.json";q=json.loads(diag.read_bytes())
+    display=out/"display-progress.json";v=json.loads(display.read_bytes())
+    runtime=out/"display-runtime.json";x=json.loads(runtime.read_bytes())
+    observer=out/"runtime"/("observer_"+observer_id)/"finish.json";o=json.loads(observer.read_bytes())
+    require(q["source_head"]==p["core_head"] and q["prepared_sha256"]==p["prepared_sha256"] and
+        q["checkpoint_sha256"]==w["checkpoint_sha256"]==sha(a.generation_checkpoint) and
+        q["packet_sha256"]==p["packet_sha256"] and q["oracle_sha256"]==p["oracle_sha256"] and
+        q["native_device_execution"] is True and q["output_parity"] is True and q["history_parity"] is True and
+        q["prompt"]==w["prompt"] and q["requested_steps"]==w["steps"] and
+        v["positive_during"] is True and v["positive_after"] is True and
+        x["graphics_compute_verified"] is True and x["driver_sha256"]==p["runtime"]["driver_sha256"] and
+        x["driver"]==p["runtime"]["driver"] and o["session_id"]==observer_id and o["boot_id"]==local.boot_id and
+        o["host_observation_complete"] is True and not o["errors"],
+        "actual generation parity and observed runtime required")
+    with local.lock():
+        state=local.read();j=state["kernel_observation"]
+        require(state["status"]=="complete" and state["exit_returncode"]==0 and state["pid"]==pid and
+            j["complete"] is True and not j["fault_lines"] and j["observer_session_id"]==observer_id,
+            "actual independently observed generation return")
+        lease.write_atomic(out/"display-generation-accepted.json",dict(
+            schema="x369.packed-display-generation-accepted.v1",candidate_sha256=a.display_candidate_sha256,
+            source_head=p["source_head"],core_head=p["core_head"],prepared_sha256=p["prepared_sha256"],
+            lease_sha256=sha(local.state),boot_id=local.boot_id,credit_prior=w["credit_prior"],
+            credit_acceptance_sha256=w["credit_acceptance_sha256"],checkpoint_sha256=w["checkpoint_sha256"],
+            diagnostic_sha256=sha(diag),display_sha256=sha(display),runtime_sha256=sha(runtime),
+            observer_id=observer_id,observer_finish_sha256=sha(observer),generated_tokens=q["generated_tokens"],
+            invalid_readout_stop=q["invalid_readout_stop"],physical_retirement_certified=False))

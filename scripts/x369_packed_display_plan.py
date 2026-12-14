@@ -67,14 +67,14 @@ def validate_packet_extent(packet, windows=WINDOWS):
 def prepare(a):
     # Import existing receipt/source admission owners. They do not load
     # Vulkan. Display execution is separately supervised and qualified.
-    from scripts.x369_resident_supervised_acceptance import preflight,credit_source,ROOT
+    from scripts.x369_resident_supervised_acceptance import preflight,credit_source,generation_source,ROOT
     from scripts.x369_gfx803_observer import pinned_source
     from scripts import x369_device_lease as lease
     core,d,r=preflight(a)
-    from scripts.x369_packed_display_execution import require_new_host_gate,campaign_scope,snapshot
+    from scripts.x369_packed_display_execution import require_new_host_gate,campaign_scope,generation_scope,snapshot
     require_new_host_gate(r)
     subprocess.run([__import__("sys").executable,"-m","unittest",
-        "tests.test_x369_packed_display_plan","tests.test_x369_packed_display_execution"],
+        "tests.test_x369_packed_display_plan","tests.test_x369_packed_display_execution","tests.test_x369_kwin_fdinfo_helper"],
         cwd=ROOT,check=True,timeout=90)
     source_head=git(ROOT,"rev-parse","HEAD")
     exact_tree(ROOT,source_head);exact_tree(core,a.core_head)
@@ -82,20 +82,39 @@ def prepare(a):
     require(any(isinstance(n,ast.FunctionDef) and n.name=="select_compute_family" for n in tree.body),
         "restored explicit queue policy required")
     require(a.gfx803_observer_head==OBSERVER_HEAD,"existing exact observer owner")
-    require(a.generation_prepared is None,"credit only")
-    manifest,stream=credit_source(a)
+    generation=a.generation_prepared is not None
+    require(not generation or (a.block_input is None and a.repair_requests is None),"generation, not block repair")
+    if generation:manifest,stream,cp=generation_source(a)
+    else:manifest,stream=credit_source(a)
     runtime=runtime_identity(a.display_icd,a.display_driver,a.display_driver_sha256,os.environ)
     binary=d/"rust"/"release"/"x369_corpus"
     # Read-only snapshot; do not lock, recover or mutate the lease.
     local=lease.local_lease();before=local.check_current_cold_boot()
     require(isinstance(before,dict) and local.state.is_file(),"existing lease receipt required")
     lease_sha=sha(local.state)
-    workload=campaign_scope(a,local,source_head)
-    first=workload["first_end"]-workload["start"]
-    cmd=[str(binary),"parallel-credit-range-plan",str(stream),str(workload["start"]),str(workload["first_end"])] if workload["minutes"] else [
-        str(binary),"parallel-credit-plan",str(stream),str(WINDOWS)]
-    raw=subprocess.check_output(cmd,timeout=30)
-    packet=json.loads(raw);validate_packet_extent(packet,first)
+    if generation:
+        import tempfile
+        workload=generation_scope(a,local,source_head,cp)
+        with tempfile.TemporaryDirectory(prefix="x369-display-generation-") as tmp:
+            plan_dir=Path(tmp)/"plan"
+            subprocess.run([str(binary),"parallel-generation-plan",str(stream),manifest["training_identity"],
+                str(cp),str(a.generation_steps),str(plan_dir),"10000000","1000000000","24",
+                *map(str,a.generation_prompt)],check=True,timeout=45)
+            raw=(plan_dir/"dispatch.json").read_bytes();oracle=(plan_dir/"oracle.json").read_bytes()
+        packet=json.loads(raw)
+        require(packet["schema"]=="x369.generation.v1" and packet["steps"]==a.generation_steps,
+            "actual bounded generation plan")
+        prepared=a.generation_prepared_sha256;shader=r["generation_spv_sha256"]
+        scope=dict(requested_steps=a.generation_steps,oracle_sha256=hashlib.sha256(oracle).hexdigest())
+    else:
+        workload=campaign_scope(a,local,source_head)
+        first=workload["first_end"]-workload["start"]
+        cmd=[str(binary),"parallel-credit-range-plan",str(stream),str(workload["start"]),str(workload["first_end"])] if workload["minutes"] else [
+            str(binary),"parallel-credit-plan",str(stream),str(WINDOWS)]
+        raw=subprocess.check_output(cmd,timeout=30)
+        packet=json.loads(raw);validate_packet_extent(packet,first)
+        prepared=a.credit_prepared_sha256;shader=r["credit_spv_sha256"]
+        scope=dict(windows=first,transitions=packet["transitions"],input_bytes=1008,output_bytes=2268)
     require(local.check_current_cold_boot()==before and sha(local.state)==lease_sha,"lease changed during capture")
     desktop=subprocess.check_output(["systemctl","show","display-manager.service",
         "--property=ActiveState","--value"],timeout=5,text=True).strip()
@@ -107,21 +126,25 @@ def prepare(a):
     require(runtime_identity(a.display_icd,a.display_driver,a.display_driver_sha256,os.environ)==runtime,
         "runtime changed during capture")
     exact_tree(ROOT,source_head);exact_tree(core,a.core_head)
-    preflight(a);credit_source(a)
+    preflight(a)
+    if generation:generation_source(a)
+    else:credit_source(a)
     require(local.check_current_cold_boot()==before and sha(local.state)==lease_sha,
         "lease changed before candidate publication")
     a.output.mkdir(parents=True,exist_ok=False)
     packet_path=a.output/"dispatch.json"
     with packet_path.open("xb") as f:f.write(raw)
+    if generation:
+        with (a.output/"oracle.json").open("xb") as f:f.write(oracle)
     plan=dict(schema="x369.packed-display-candidate.v2",source_head=source_head,core_head=a.core_head,
-        preflight_sha256=a.preflight_sha256,prepared_sha256=a.credit_prepared_sha256,
+        preflight_sha256=a.preflight_sha256,prepared_sha256=prepared,
         training_identity=manifest["training_identity"],packet_sha256=sha(packet_path),
-        shader_sha256=r["credit_spv_sha256"],binary_sha256=sha(binary),
+        shader_sha256=shader,binary_sha256=sha(binary),
         queue_policy=QUEUE_POLICY,device=local.device,boot_id=local.boot_id,
         lease_sha256=lease_sha,lease_status=before.get("status"),runtime=runtime,
         observer_head=OBSERVER_HEAD,observer_sha256=hashlib.sha256(observer).hexdigest(),
         display_manager=desktop,display_client=display_client,captured_monotonic_ns=time.monotonic_ns(),
-        windows=first,transitions=packet["transitions"],input_bytes=1008,output_bytes=2268,workload=workload,
+        workload=workload,**scope,
         gpu_executed=False,device_created=False,gpu_run_admitted=False,
         physical_retirement_certified=False,desktop_progress_verified=False,
         scope="registration only; needs independent current operational review")

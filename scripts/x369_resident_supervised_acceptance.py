@@ -177,6 +177,8 @@ def child(a):
         packet_sha=sha(plan/"dispatch.json")
         oracle_sha=sha(plan/"oracle.json")
         kind="x369_ternary_generation";shader_sha=r["generation_spv_sha256"]
+        if display is not None and (packet_sha!=display["packet_sha256"] or oracle_sha!=display["oracle_sha256"]):
+            raise ValueError("actual generation plan differs from registered bytes")
     else:
         packet=json.loads((d/"dispatch.json").read_text())
         validate_packet(packet)
@@ -373,6 +375,8 @@ def main():
     p.add_argument("--credit-campaign-minutes",type=int,choices=(5,10,30))
     p.add_argument("--credit-campaign-prior",type=Path)
     p.add_argument("--credit-campaign-prior-sha256")
+    p.add_argument("--credit-campaign-generation-prior",type=Path)
+    p.add_argument("--credit-campaign-generation-prior-sha256")
     p.add_argument("--generation-prepared",type=Path)
     p.add_argument("--generation-prepared-sha256")
     p.add_argument("--generation-checkpoint",type=Path)
@@ -385,7 +389,7 @@ def main():
     p.add_argument("--repair-witness-sha256")
     p.add_argument("--repair-requests",type=Path)
     p.add_argument("--repair-requests-sha256")
-    p.add_argument("--prepare-display-plan",action="store_true",help="register credit256 candidate only; no GPU or lease mutation")
+    p.add_argument("--prepare-display-plan",action="store_true",help="register bounded credit or actual-checkpoint generation; no GPU or lease mutation")
     p.add_argument("--display-candidate",type=Path)
     p.add_argument("--display-candidate-sha256")
     p.add_argument("--accept-residual-gpu-risk",action="store_true")
@@ -419,12 +423,17 @@ def main():
     campaign=[a.credit_campaign_minutes is not None,a.credit_campaign_prior is not None,a.credit_campaign_prior_sha256 is not None]
     if any(campaign) and (not all(campaign) or not (a.prepare_display_plan or all(execution)) or not all(supplied)):
         p.error("campaign requires exact preceding accepted output and display plan")
+    bridge=[a.credit_campaign_generation_prior is not None,a.credit_campaign_generation_prior_sha256 is not None]
+    if any(bridge) and (not all(bridge) or not all(campaign)):
+        p.error("generation bridge requires accepted campaign predecessor")
+    display_credit=all(supplied) and (all(campaign) or a.credit_windows==256) and not any(common+gen+block+repair)
+    display_generation=all(common+gen) and not any(supplied+block+repair+campaign+bridge)
     if any(execution) and (not all(execution) or a.prepare_display_plan or any(display)
-            or not all(supplied) or (not all(campaign) and a.credit_windows!=256) or any(common+gen+block+repair)):
-        p.error("reviewed display credit candidate, hash and explicit residual-risk consent required")
+            or not (display_credit or display_generation)):
+        p.error("reviewed display credit/generation candidate, hash and explicit residual-risk consent required")
     if a.prepare_display_plan:
-        if not all(display) or a.child or a.guard_fd is not None or not all(supplied) or (not all(campaign) and a.credit_windows!=256):
-            p.error("display registration requires bounded credit, explicit ICD/driver/hash, no child or guard")
+        if not all(display) or a.child or a.guard_fd is not None or not (display_credit or display_generation):
+            p.error("display registration requires bounded credit or generation, explicit ICD/driver/hash, no child or guard")
         from scripts.x369_packed_display_plan import prepare
         print(json.dumps(prepare(a),sort_keys=True))
         return
