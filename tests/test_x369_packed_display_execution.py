@@ -43,3 +43,61 @@ class GenerationBridgeControls(unittest.TestCase):
         self.assertIsNone(generation_bridge(a,None,'source',None,'credit'))
         a.credit_campaign_generation_prior_sha256='not-paired'
         with self.assertRaises(ValueError):generation_bridge(a,None,'source',None,'credit')
+
+
+class GenerationLineage(unittest.TestCase):
+    """Exercise actual registration and campaign-scope owners without a GPU."""
+    def test_credit_generation_campaign_chain(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from scripts.x369_packed_display_execution import generation_scope, campaign_scope
+        from scripts.x369_packed_display_plan import sha
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);credit=root/"credit";credit.mkdir();(credit/"checkpoint").mkdir()
+            cp=credit/"checkpoint"/"credit_00000256.x369";cp.write_bytes(b"fixture")
+            table=credit/"gpu-credit.u32";table.write_bytes(bytes(2268))
+            state=root/"state.json";state.write_bytes(b"credit-return")
+            local=SimpleNamespace(state=state,boot_id="boot")
+            def write(path,q):
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_text(json.dumps(q,sort_keys=True))
+                return sha(path)
+            def evidence(out):
+                return dict(display_sha256=write(out/"display-progress.json",dict(positive_during=True,positive_after=True)),
+                    runtime_sha256=write(out/"display-runtime.json",{}),observer_id="obs",
+                    observer_finish_sha256=write(out/"runtime/observer_obs/finish.json",{}))
+            identity=dict(source_head="source",core_head="core",prepared_sha256="prepared",boot_id="boot")
+            diag=dict(checkpoint=cp.name,checkpoint_sha256=sha(cp),table_sha256=sha(table),
+                windows=256,full_table_parity=True,native_device_execution=True)
+            c=dict(schema="x369.packed-display-accepted.v1",**identity,**evidence(credit),
+                lease_sha256=sha(state),diagnostic_sha256=write(credit/"credit-diagnostic.json",diag),
+                checkpoint_sha256=sha(cp),table_sha256=sha(table),windows=256,campaign_minutes=0)
+            credit_pin=write(credit/"display-accepted.json",c)
+            a=SimpleNamespace(core_head="core",generation_prepared_sha256="prepared",
+                generation_checkpoint_sha256=sha(cp),generation_prompt=[1,2],generation_steps=32,
+                credit_prepared_sha256="prepared",credit_windows=1024,credit_campaign_minutes=5,
+                credit_campaign_prior=credit,credit_campaign_prior_sha256=credit_pin,
+                credit_campaign_generation_prior=None,credit_campaign_generation_prior_sha256=None)
+            self.assertEqual(generation_scope(a,local,"source",cp)["credit_acceptance_sha256"],credit_pin)
+            self.assertEqual(campaign_scope(a,local,"source")["start"],256)
+            state.write_bytes(b"generation-return")
+            with self.assertRaises(ValueError):generation_scope(a,local,"source",cp)
+            with self.assertRaises(ValueError):campaign_scope(a,local,"source")
+            generation=root/"generation";generation.mkdir()
+            d=dict(checkpoint_sha256=sha(cp),native_device_execution=True,output_parity=True,history_parity=True)
+            g=dict(schema="x369.packed-display-generation-accepted.v1",**identity,**evidence(generation),
+                lease_sha256=sha(state),credit_prior=str(credit),credit_acceptance_sha256=credit_pin,
+                checkpoint_sha256=sha(cp),diagnostic_sha256=write(generation/"generation-diagnostic.json",d))
+            receipt=generation/"display-generation-accepted.json"
+            a.credit_campaign_generation_prior=generation
+            a.credit_campaign_generation_prior_sha256=write(receipt,g)
+            scope=campaign_scope(a,local,"source")
+            self.assertEqual((scope["start"],scope["first_end"],scope["max_windows"]),(256,512,1024))
+            self.assertEqual(scope["generation_bridge"]["checkpoint_sha256"],sha(cp))
+            a.credit_campaign_generation_prior_sha256=write(receipt,dict(g,credit_acceptance_sha256="wrong"))
+            with self.assertRaises(ValueError):campaign_scope(a,local,"source")
+            a.credit_campaign_generation_prior_sha256=write(receipt,g)
+            cp.write_bytes(b"changed")
+            with self.assertRaises(ValueError):campaign_scope(a,local,"source")

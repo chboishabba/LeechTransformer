@@ -205,6 +205,9 @@ def generation_scope(a,local,source_head,cp):
         q["source_head"]==source_head and q["core_head"]==a.core_head and
         q["prepared_sha256"]==a.generation_prepared_sha256 and q["boot_id"]==local.boot_id and
         q["lease_sha256"]==sha(local.state) and q["diagnostic_sha256"]==sha(diag) and
+        q["display_sha256"]==sha(prior/"display-progress.json") and
+        q["runtime_sha256"]==sha(prior/"display-runtime.json") and
+        q["observer_finish_sha256"]==sha(prior/"runtime"/("observer_"+q["observer_id"])/"finish.json") and
         q["checkpoint_sha256"]==v["checkpoint_sha256"]==a.generation_checkpoint_sha256==sha(cp) and
         cp==(prior/"checkpoint"/v["checkpoint"]).resolve(strict=True) and
         cp.is_relative_to(prior/"checkpoint") and v["full_table_parity"] is True and
