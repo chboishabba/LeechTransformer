@@ -107,7 +107,7 @@ def decode_quality_reports(reports,tokenizer,vocab):
     result=[]
     for report in reports:
         schema=report.get("schema")
-        if schema not in ("x369.context-quality.v1","x369.joint-quality.v1"):continue
+        if schema not in ("x369.context-quality.v1","x369.joint-quality.v1","x369.projected-quality.v1"):continue
         for row in report["samples"]:
             item=dict(schema=schema,prompt_id=row["prompt"],prompt=decode([row["prompt"]]))
             for key in ("native","candidate","tokens"):
