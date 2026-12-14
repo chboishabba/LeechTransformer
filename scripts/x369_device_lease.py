@@ -167,7 +167,7 @@ class Lease:
             raise ValueError("same-boot blocked software refusal required for requalification")
         self._verify_boot_receipt(old)
         if (old.get("exit_returncode")!=1
-                or old.get("error_type") not in ("ValueError","RetainedRouteBaselineRefusal")
+                or old.get("error_type") not in ("ValueError","TypeError","RetainedRouteBaselineRefusal")
                 or not old.get("finished_ns") or not old.get("exit_observed_ns")):
             raise ValueError("prior exit is not an ordinary Python software refusal")
         pid=old.get("pid")
