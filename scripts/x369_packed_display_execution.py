@@ -13,7 +13,7 @@ import subprocess
 import stat
 import time
 from scripts.x369_packed_display_plan import (
-    QUEUE_POLICY,OBSERVER_HEAD,WINDOWS,require,sha,git,exact_tree,runtime_identity,
+    QUEUE_POLICY,OBSERVER_HEAD,WINDOWS,ONE_SHOT_LIMIT,require,sha,git,exact_tree,runtime_identity,
     validate_packet_extent,
 )
 
@@ -252,6 +252,14 @@ def campaign_scope(a,local,source_head):
     minutes=getattr(a,"credit_campaign_minutes",None)
     prior=getattr(a,"credit_campaign_prior",None)
     digest=getattr(a,"credit_campaign_prior_sha256",None)
+    if getattr(a,"credit_one_shot",False):
+        require(minutes is None and prior is None and digest is None and
+            getattr(a,"credit_campaign_generation_prior",None) is None and
+            getattr(a,"credit_campaign_generation_prior_sha256",None) is None and
+            type(a.credit_windows) is int and 1<=a.credit_windows<=ONE_SHOT_LIMIT,
+            "explicit bounded one-shot benchmark, not continuation")
+        return dict(minutes=0,kind="one-shot-benchmark",start=0,max_windows=a.credit_windows,
+            first_end=a.credit_windows,prior=None)
     if minutes is None:
         require(prior is None and digest is None and a.credit_windows==WINDOWS and
             getattr(a,"credit_campaign_generation_prior",None) is None,
@@ -333,7 +341,8 @@ def validate_execution(a,core,d,r,root):
         q=json.loads(packet.read_bytes())
         require(q["schema"]=="x369.generation.v1" and q["steps"]==work["steps"] and
             sha(path.parent/"oracle.json")==p["oracle_sha256"],"registered generation dispatch and oracle")
-    else:validate_packet_extent(json.loads(packet.read_bytes()),p["windows"])
+    else:validate_packet_extent(json.loads(packet.read_bytes()),p["windows"],
+        one_shot=work.get("kind")=="one-shot-benchmark")
     require(os.environ.get("X369_REQUIRE_HEADLESS")!="1","explicit headless policy cannot be overridden")
     live=snapshot(local.device)
     delta(p["display_client"],live)  # same compositor/client lifetime, read-only
@@ -356,6 +365,7 @@ def publish_acceptance(a,p,pid,observer_id):
     local=lease.local_lease()
     if p["workload"].get("kind")=="generation":
         return publish_generation_acceptance(a,p,pid,observer_id,local,lease)
+    one_shot=p["workload"].get("kind")=="one-shot-benchmark"
     q=json.loads((a.output/"credit-diagnostic.json").read_bytes())
     display=json.loads((a.output/"display-progress.json").read_bytes())
     cp=(a.output/"checkpoint"/q["checkpoint"]).resolve(strict=True)
@@ -363,7 +373,9 @@ def publish_acceptance(a,p,pid,observer_id):
         sha(a.output/"gpu-credit.u32")==q["table_sha256"] and q["native_device_execution"] is True and
         q["full_table_parity"] is True and q["source_head"]==p["core_head"] and
         q["prepared_sha256"]==p["prepared_sha256"] and
-        (p["workload"]["minutes"]!=0 or q["windows"]==WINDOWS) and
+        (q["windows"]==p["windows"] and q.get("one_shot_benchmark") is True and
+            q.get("submissions")==1 if one_shot else
+            (p["workload"]["minutes"]!=0 or q["windows"]==WINDOWS)) and
         p["workload"]["start"]<q["windows"]<=p["workload"]["max_windows"] and
         q.get("campaign_minutes",0)==p["workload"]["minutes"] and
         q.get("prior_windows",0)==p["workload"]["start"] and
@@ -390,7 +402,8 @@ def publish_acceptance(a,p,pid,observer_id):
         require(state["status"]=="complete" and state["exit_returncode"]==0 and state["pid"]==pid and
             j["complete"] is True and not j["fault_lines"] and j["observer_session_id"]==observer_id,
             "actual independent observed process return")
-        lease.write_atomic(a.output/"display-accepted.json",dict(schema="x369.packed-display-accepted.v1",
+        lease.write_atomic(a.output/("display-benchmark-accepted.json" if one_shot else "display-accepted.json"),
+            dict(schema="x369.packed-display-benchmark-accepted.v1" if one_shot else "x369.packed-display-accepted.v1",
             candidate_sha256=a.display_candidate_sha256,source_head=p["source_head"],core_head=p["core_head"],
             prepared_sha256=p["prepared_sha256"],lease_sha256=sha(local.state),boot_id=local.boot_id,
             diagnostic_sha256=sha(a.output/"credit-diagnostic.json"),

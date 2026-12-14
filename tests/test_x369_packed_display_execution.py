@@ -101,3 +101,19 @@ class GenerationLineage(unittest.TestCase):
             a.credit_campaign_generation_prior_sha256=write(receipt,g)
             cp.write_bytes(b"changed")
             with self.assertRaises(ValueError):campaign_scope(a,local,"source")
+
+
+class OneShotBenchmarkScope(unittest.TestCase):
+    def test_no_campaign_or_new_lineage(self):
+        from types import SimpleNamespace
+        from scripts.x369_packed_display_execution import campaign_scope
+        a=SimpleNamespace(credit_one_shot=True,credit_windows=131072)
+        self.assertEqual(campaign_scope(a,None,"source"),dict(minutes=0,kind="one-shot-benchmark",
+            start=0,max_windows=131072,first_end=131072,prior=None))
+        a.credit_one_shot=False
+        with self.assertRaises(ValueError):campaign_scope(a,None,"source")
+        a.credit_one_shot=True
+        for field,value in (("credit_windows",131073),("credit_campaign_minutes",5),
+                ("credit_campaign_prior","old"),("credit_campaign_generation_prior_sha256","old")):
+            b=SimpleNamespace(**dict(vars(a),**{field:value}))
+            with self.assertRaises(ValueError):campaign_scope(b,None,"source")

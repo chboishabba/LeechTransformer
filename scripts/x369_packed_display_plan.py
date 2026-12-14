@@ -54,11 +54,13 @@ def runtime_identity(icd,driver,driver_sha,env,*,require_nix=True):
         runtime["nix_closure"]=read_runtime(env,icd,driver)
     return runtime
 
-def validate_packet_extent(packet, windows=WINDOWS):
+ONE_SHOT_LIMIT=131072  # previously physically acquired source extent
+
+def validate_packet_extent(packet, windows=WINDOWS, *, one_shot=False):
     require(packet.get("schema")=="x369.credit-batch.v2" and
         packet.get("vocab")==2048 and packet.get("width")==384 and
         packet.get("digits")==7 and packet.get("windows")==windows and
-        type(windows) is int and 1<=windows<=WINDOWS and
+        type(windows) is int and 1<=windows<=(ONE_SHOT_LIMIT if one_shot else WINDOWS) and
         type(packet.get("transitions")) is int and windows<=packet["transitions"]<=2*windows,
         "bounded original ablated credit range")
     counts=packet.get("counts")
@@ -114,11 +116,13 @@ def prepare(a):
         workload=campaign_scope(a,local,source_head)
         first=workload["first_end"]-workload["start"]
         cmd=[str(binary),"parallel-credit-range-plan",str(stream),str(workload["start"]),str(workload["first_end"])] if workload["minutes"] else [
-            str(binary),"parallel-credit-plan",str(stream),str(WINDOWS)]
+            str(binary),"parallel-credit-plan",str(stream),str(first)]
+        plan_start=time.perf_counter()
         raw=subprocess.check_output(cmd,timeout=30)
-        packet=json.loads(raw);validate_packet_extent(packet,first)
+        plan_seconds=time.perf_counter()-plan_start
+        packet=json.loads(raw);validate_packet_extent(packet,first,one_shot=workload.get("kind")=="one-shot-benchmark")
         prepared=a.credit_prepared_sha256;shader=r["credit_spv_sha256"]
-        scope=dict(windows=first,transitions=packet["transitions"],input_bytes=1008,output_bytes=2268)
+        scope=dict(windows=first,transitions=packet["transitions"],input_bytes=1008,output_bytes=2268,source_plan_seconds=plan_seconds)
     require(local.check_current_cold_boot()==before and sha(local.state)==lease_sha,"lease changed during capture")
     desktop=subprocess.check_output(["systemctl","show","display-manager.service",
         "--property=ActiveState","--value"],timeout=5,text=True).strip()

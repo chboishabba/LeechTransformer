@@ -132,10 +132,15 @@ def child(a):
     repair=a.repair_requests is not None
     generation=a.generation_prepared is not None and not block
     began=time.perf_counter()
+    one_shot=display is not None and display["workload"].get("kind")=="one-shot-benchmark"
     if credit:
         manifest,stream=credit_source(a)
         binary=d/"rust"/"release"/"x369_corpus"
-        raw=subprocess.check_output([str(binary),"parallel-credit-plan",str(stream),str(a.credit_windows)],timeout=30)
+        # A one-shot benchmark consumes the already sealed histogram. The
+        # independent terminal full-source reference below remains mandatory.
+        # No repeated source planning in the timed GPU execution path.
+        raw=(a.display_candidate.parent/"dispatch.json").read_bytes() if one_shot else subprocess.check_output(
+            [str(binary),"parallel-credit-plan",str(stream),str(a.credit_windows)],timeout=30)
         if display is not None and hashlib.sha256(raw).hexdigest()!=display["packet_sha256"]:
             raise ValueError("actual credit dispatch differs from registered bytes")
         packet=json.loads(raw)
@@ -205,6 +210,7 @@ def child(a):
                 handles.close();raise
             lease.write_atomic(a.output/"display-runtime.json",identity)
         owner.stage("resident_x369_build")
+        resident_start=time.perf_counter()
         resident=ResidentX369(handles,packet,diagnostic=not (credit or block),
             expected_shader_sha256=shader_sha,
             **({"fence_timeout_ns":display["queue_policy"]["fence_timeout_ns"]} if display is not None else {}))
@@ -214,8 +220,10 @@ def child(a):
         # If close refuses, retain resources; never force a destroy/reset.
         resident.close()
         handles.close()
+        resident_seconds=time.perf_counter()-resident_start
         owner.stage("resident_x369_independent_oracle")
         if credit:
+            verify_start=time.perf_counter()
             # No CPU-computed values enter the shader. After physical
             # readback verify every GPU row with the original native
             # consumer reference before publishing a normal checkpoint.
@@ -239,6 +247,11 @@ def child(a):
                 checkpoint_sha256=sha(cp),native_device_execution=True,
                 full_table_parity=True,credit_packet_schema=packet["schema"],physical_retirement_certified=False,
                 end_to_end_seconds=elapsed,actual_training_transitions_per_second=accepted["tokens"]/elapsed,
+                one_shot_benchmark=one_shot,counts_as_new_training=False if one_shot else None,
+                source_plan_seconds=display.get("source_plan_seconds") if display is not None else None,
+                resident_create_run_close_seconds=resident_seconds,
+                terminal_verification_seconds=time.perf_counter()-verify_start,
+                preparation_plus_child_seconds=elapsed+display["source_plan_seconds"] if one_shot else None,
                 acceptance_includes_cpu_reference=True,**accepted,
                 **{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
             return
@@ -375,6 +388,7 @@ def main():
     p.add_argument("--credit-prepared",type=Path)
     p.add_argument("--credit-prepared-sha256")
     p.add_argument("--credit-windows",type=int)
+    p.add_argument("--credit-one-shot",action="store_true",help="explicit single-dispatch fixed-source benchmark; never new credit lineage")
     p.add_argument("--credit-campaign-minutes",type=int,choices=(5,10,30))
     p.add_argument("--credit-campaign-prior",type=Path)
     p.add_argument("--credit-campaign-prior-sha256")
@@ -429,7 +443,10 @@ def main():
     bridge=[a.credit_campaign_generation_prior is not None,a.credit_campaign_generation_prior_sha256 is not None]
     if any(bridge) and (not all(bridge) or not all(campaign)):
         p.error("generation bridge requires accepted campaign predecessor")
-    display_credit=all(supplied) and (all(campaign) or a.credit_windows==256) and not any(common+gen+block+repair)
+    if a.credit_one_shot and (not all(supplied) or any(campaign+bridge+common+gen+block+repair)
+            or not (a.prepare_display_plan or all(execution))):
+        p.error("one-shot benchmark requires display credit only, no campaign/predecessor")
+    display_credit=all(supplied) and (all(campaign) or a.credit_windows==256 or a.credit_one_shot) and not any(common+gen+block+repair)
     display_generation=all(common+gen) and not any(supplied+block+repair+campaign+bridge)
     if any(execution) and (not all(execution) or a.prepare_display_plan or any(display)
             or not (display_credit or display_generation)):
