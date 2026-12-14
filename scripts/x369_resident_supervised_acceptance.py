@@ -84,6 +84,12 @@ def credit_source(a):
         raise ValueError("credit batch requires admitted 384-wide all-missing transported source")
     stream=path/"train.tokens"
     if sha(stream)!=m["splits"]["train"]["sha256"]:raise ValueError("credit source stream changed")
+    if a.credit_windows>131072 and getattr(a,"credit_one_shot",False):
+        if m.get("source_wire_format")!="X369PARALLEL2M":
+            raise ValueError("larger one-shot source requires compact missing-support transport")
+        with stream.open("rb") as f:
+            if not f.readline(129).startswith(b"X369PARALLEL2M "):
+                raise ValueError("larger one-shot compact source header")
     return m,stream
 
 def generation_source(a):

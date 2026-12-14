@@ -54,7 +54,7 @@ def runtime_identity(icd,driver,driver_sha,env,*,require_nix=True):
         runtime["nix_closure"]=read_runtime(env,icd,driver)
     return runtime
 
-ONE_SHOT_LIMIT=131072  # previously physically acquired source extent
+ONE_SHOT_LIMIT=1_000_000  # same exact native packet and credit bound; larger source not yet qualified
 
 def validate_packet_extent(packet, windows=WINDOWS, *, one_shot=False):
     require(packet.get("schema")=="x369.credit-batch.v2" and

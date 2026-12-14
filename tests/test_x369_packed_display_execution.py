@@ -113,7 +113,7 @@ class OneShotBenchmarkScope(unittest.TestCase):
         a.credit_one_shot=False
         with self.assertRaises(ValueError):campaign_scope(a,None,"source")
         a.credit_one_shot=True
-        for field,value in (("credit_windows",131073),("credit_campaign_minutes",5),
+        for field,value in (("credit_windows",1_000_001),("credit_campaign_minutes",5),
                 ("credit_campaign_prior","old"),("credit_campaign_generation_prior_sha256","old")):
             b=SimpleNamespace(**dict(vars(a),**{field:value}))
             with self.assertRaises(ValueError):campaign_scope(b,None,"source")

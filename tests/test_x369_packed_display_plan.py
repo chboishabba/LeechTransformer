@@ -17,7 +17,7 @@ class CandidatePlan(unittest.TestCase):
         q=dict(p,counts=p["counts"][:]);q["counts"][0]-=1
         with self.assertRaises(ValueError):validate_packet_extent(q)
     def test_one_shot_mass_and_scope(self):
-        for n in (256,131072):
+        for n in (256,131072,1_000_000):
             p=dict(schema="x369.credit-batch.v2",vocab=2048,width=384,digits=7,windows=n,
                 transitions=2*n,counts=([n]+[0]*8+[n]+[0]*26)*7)
             validate_packet_extent(p,n,one_shot=True)
@@ -25,7 +25,7 @@ class CandidatePlan(unittest.TestCase):
                 with self.assertRaises(ValueError):validate_packet_extent(p,n)
             p["counts"][0]-=1
             with self.assertRaises(ValueError):validate_packet_extent(p,n,one_shot=True)
-        n=131073
+        n=1_000_001
         p=dict(schema="x369.credit-batch.v2",vocab=2048,width=384,digits=7,windows=n,
             transitions=2*n,counts=([n]+[0]*8+[n]+[0]*26)*7)
         with self.assertRaises(ValueError):validate_packet_extent(p,n,one_shot=True)

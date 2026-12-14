@@ -102,7 +102,7 @@ def invoke(a):
     p,b,prepared,g=admitted(a)
     identity=p["training_identity"];limits=[str(a.cells),str(a.work),str(a.scope)]
     parallel=p["architecture"]!=ARCH
-    require(not parallel or a.command in ("train","evaluate"),
+    require(not parallel or a.command in ("train","evaluate","quality"),
         "parallel generation requires independently supplied causal source context; no silent lexical fallback")
     if parallel:require(g.get("parallel_corpus_functional") is True,
         "parallel native functional acceptance missing")
@@ -120,6 +120,12 @@ def invoke(a):
         path=prepared/(a.split+".tokens")
         require(digest(path)==p["splits"][a.split]["sha256"],"evaluation stream changed")
         cmd=[b,"parallel-eval" if parallel else "eval",path,identity,checkpoint,str(p["majority_train_token"]),*limits]
+    elif a.command=="quality":
+        require(checkpoint is not None and parallel and p["architecture"].startswith("parallel-panel-v2-")
+            and p.get("evidence_ablation") is True,"quality requires actual all-missing V2 checkpoint")
+        for key in ("train","development"):
+            require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"quality stream changed")
+        cmd=[b,"parallel-quality",prepared/"train.tokens",prepared/"development.tokens",identity,checkpoint,*limits]
     elif a.command=="audit":
         require(checkpoint is not None,"audit checkpoint required")
         for key in ("train","development"):
@@ -134,7 +140,7 @@ def invoke(a):
         budget=dict(cells=a.cells,work=a.work,scope=a.scope),gpu_executed=False,
         heldout_used_for_training=False,architecture=p['architecture'])
     if a.command=="evaluate":registration["split"]=a.split
-    if a.command=="audit":registration["split"]="development"
+    if a.command in ("audit","quality"):registration["split"]="development"
     if a.command=="generate":registration.update(prompt=a.prompt,steps=a.steps)
     if a.command=="train":registration["max_new"]=a.max_new
     # The existing native owner checkpoints after each complete window.
@@ -155,7 +161,7 @@ def invoke(a):
     if a.command in ("train","evaluate"):
         key="train" if a.command=="train" else a.split
         require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"token stream changed")
-    if a.command=="audit":
+    if a.command in ("audit","quality"):
         for key in ("train","development"):
             require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"audit stream changed")
     reports=[]
@@ -187,7 +193,7 @@ def main():
     for name in ("windows","output"):q.add_argument("--"+name,type=Path,required=True)
     q.add_argument("--provenance-sha256",required=True)
     q.add_argument("--episode-steps",type=int,default=2)
-    for name in ("train","evaluate","generate","audit"):
+    for name in ("train","evaluate","generate","audit","quality"):
         q=sub.add_parser(name)
         for k in ("core","preflight","prepared","output"):q.add_argument("--"+k,type=Path,required=True)
         for k in ("core-head","preflight-sha256","prepared-sha256"):q.add_argument("--"+k,required=True)
