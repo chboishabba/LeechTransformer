@@ -201,7 +201,7 @@ def child(a):
         from scripts.x369_packed_credit_campaign import execute
         execute(a,core,d,r,display)
         return
-    from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet,validate_weld_generation_packet,history_discovery_pages
+    from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet,validate_weld_generation_packet,history_discovery_shards
     from gpu_dashi_shader_build import build
     credit=a.credit_prepared is not None
     block=a.block_input is not None
@@ -256,7 +256,7 @@ def child(a):
         raw=(a.display_candidate.parent/"dispatch.json").read_bytes()
         packet_sha=hashlib.sha256(raw).hexdigest()
         if packet_sha!=display["packet_sha256"]:raise ValueError("weighted discovery dispatch identity")
-        packet=json.loads(raw);pages,discovery_extent=history_discovery_pages(packet)
+        packet=json.loads(raw);shards,discovery_extent=history_discovery_shards(packet)
         if any(display.get(k)!=v for k,v in discovery_extent.items()):
             raise ValueError("registered weighted discovery page extent")
         kind="x369_ternary_history_discovery";shader_sha=r["history_discovery_spv_sha256"]
@@ -304,14 +304,54 @@ def child(a):
             lease.write_atomic(a.output/"display-runtime.json",identity)
         owner.stage("resident_x369_build")
         resident_start=time.perf_counter()
-        resident=ResidentX369(handles,packet,diagnostic=not (credit or block or discovery),
-            expected_shader_sha256=shader_sha,
-            **({"fence_timeout_ns":display["queue_policy"]["fence_timeout_ns"]} if display is not None else {}))
-        owner.stage("resident_x369_submit_retire")
-        result=resident.run()
-        owner.stage("resident_x369_close")
-        # If close refuses, retain resources; never force a destroy/reset.
-        resident.close()
+        if discovery:
+            # Every shard is validated before the lease is armed. The
+            # complete original score and decision intervals are assembled
+            # from actual readbacks only; no partial model publication.
+            import numpy as np
+            score_rows=discovery_extent["score_rows"]
+            decision_rows=discovery_extent["decision_rows"]
+            values=np.empty((score_rows+decision_rows,3),dtype="<u4")
+            submissions=waits=readback=uploads=builds=reads=0
+            allocated=0;submit_ms=wall_ms=0
+            for shard,extent in shards:
+                owner.stage("resident_x369_build")
+                resident=ResidentX369(handles,shard["packet"],diagnostic=False,
+                    expected_shader_sha256=shader_sha,
+                    fence_timeout_ns=display["queue_policy"]["fence_timeout_ns"])
+                owner.stage("resident_x369_submit_retire")
+                part=resident.run()
+                owner.stage("resident_x369_close")
+                resident.close()
+                y=part["outputs"];h=part["histories"];n=extent["score_rows"];m=extent["decision_rows"]
+                if (len(y)!=1 or h or y[0].shape!=(n+m,3) or
+                    part["submissions"]!=extent["discovery_pages"] or
+                    part["fence_waits"]!=part["submissions"] or
+                    part["discovery_workspace_builds"]!=1 or part["discovery_full_table_readbacks"]!=1 or
+                    part["host_readback_copy_bytes"]!=12*(n+m)):
+                    raise RuntimeError("discovery shard physical coverage")
+                i=shard["score_start"];j=score_rows+shard["decision_start"]
+                values[i:i+n]=y[0][:n];values[j:j+m]=y[0][n:]
+                submissions+=part["submissions"];waits+=part["fence_waits"]
+                readback+=part["host_readback_copy_bytes"];uploads+=part["host_upload_copy_bytes"]
+                builds+=part["discovery_workspace_builds"];reads+=part["discovery_full_table_readbacks"]
+                allocated=max(allocated,part["allocated_payload_bytes"])
+                submit_ms+=part["submit_to_fence_ms"];wall_ms+=part["wall_ms"]
+            result=dict(outputs=[values],histories=[],submissions=submissions,fence_waits=waits,
+                discovery_workspace_builds=builds,discovery_full_table_readbacks=reads,
+                host_upload_copy_bytes=uploads,host_readback_copy_bytes=readback,
+                allocated_payload_bytes=allocated,submit_to_fence_ms=submit_ms,wall_ms=wall_ms,
+                fence_timeout_ns=display["queue_policy"]["fence_timeout_ns"],diagnostic=False,
+                physical_retirement_certified=False)
+        else:
+            resident=ResidentX369(handles,packet,diagnostic=not (credit or block),
+                expected_shader_sha256=shader_sha,
+                **({"fence_timeout_ns":display["queue_policy"]["fence_timeout_ns"]} if display is not None else {}))
+            owner.stage("resident_x369_submit_retire")
+            result=resident.run()
+            owner.stage("resident_x369_close")
+            # If close refuses, retain resources; never force a destroy/reset.
+            resident.close()
         handles.close()
         resident_seconds=time.perf_counter()-resident_start
         owner.stage("resident_x369_independent_oracle")
@@ -323,7 +363,8 @@ def child(a):
                 raise RuntimeError("weighted discovery device table extent")
             if (result["submissions"]!=discovery_extent["discovery_pages"] or
                 result["fence_waits"]!=result["submissions"] or
-                result["discovery_workspace_builds"]!=1 or result["discovery_full_table_readbacks"]!=1 or
+                result["discovery_workspace_builds"]!=discovery_extent["discovery_shards"] or
+                result["discovery_full_table_readbacks"]!=discovery_extent["discovery_shards"] or
                 result["host_readback_copy_bytes"]!=12*discovery_extent["candidate_count"]):
                 raise RuntimeError("weighted discovery retained table coverage")
             table=a.output/"gpu-history-discovery.u32"

@@ -124,10 +124,11 @@ def qualify(a):
             prompt=prompt,steps=128,physical_qualification="OPEN")
         discovery=out/"discovery-plan.json"
         native("discovery-plan",["history-discovery-plan",train,discovery,*limits])
-        packet=json.loads(discovery.read_text());_,extent=mod.history_discovery_pages(packet)
+        packet=json.loads(discovery.read_text());_,extent=mod.history_discovery_shards(packet)
         state["discovery_plan"]=dict(sha256=digest(discovery),packet_schema=packet["schema"],
             candidates=extent["candidate_count"],weighted_rows=extent["weighted_rows"],
-            discovery_pages=extent["discovery_pages"],score_rows=extent["score_rows"],
+            discovery_pages=extent["discovery_pages"],discovery_shards=extent["discovery_shards"],
+            score_rows=extent["score_rows"],
             decision_rows=extent["decision_rows"],physical_qualification="OPEN")
     stage("resident-device-plan",packet)
     def final():

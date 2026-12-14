@@ -8,7 +8,7 @@ from pathlib import Path
 import argparse, hashlib, json, shlex, subprocess, sys
 
 ROOT=Path(__file__).resolve().parents[1]
-CORE_HEAD="3a53d0034724e9689a2dd4b61f26aa7be5821c5c"
+CORE_HEAD="cd0c49ee9525c36c304625e538adf03d20bc32c6"
 
 def sha(path):
     h=hashlib.sha256()

@@ -356,7 +356,7 @@ def validate_execution(a,core,d,r,root):
         import importlib.util
         spec=importlib.util.spec_from_file_location("registered_history_discovery_packet",a.core/"gpu_dashi_x369_packet.py")
         mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
-        _,extent=mod.history_discovery_pages(q)
+        _,extent=mod.history_discovery_shards(q)
         require(all(p.get(k)==v for k,v in extent.items()),"registered weighted discovery scope")
     elif generation:
         q=json.loads(packet.read_bytes())
@@ -488,7 +488,8 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease):
         q["score_rows"]==p["score_rows"] and q["decision_rows"]==p["decision_rows"] and
         q["score_rows"]+q["decision_rows"]==p["candidate_count"] and
         (out/"gpu-history-discovery.u32").stat().st_size==12*(p["candidate_count"]+int(p["decision_rows"]>0)) and
-        q["discovery_workspace_builds"]==q["discovery_full_table_readbacks"]==1 and
+        q["discovery_shards"]==p["discovery_shards"] and
+        q["discovery_workspace_builds"]==q["discovery_full_table_readbacks"]==p["discovery_shards"] and
         q["host_readback_copy_bytes"]==12*p["candidate_count"] and
         q["counts_as_new_training"] is w["counts_as_new_training"] and
         q["table_sha256"]==sha(out/"gpu-history-discovery.u32") and
