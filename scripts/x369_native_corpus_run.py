@@ -98,6 +98,23 @@ def admitted(a):
     require(digest(b)==g["corpus_binary_sha256"],"native corpus binary identity")
     return p,b,prepared,g
 
+def decode_quality_reports(reports,tokenizer,vocab):
+    """Decode only bounded registered sample IDs with the original tokenizer."""
+    def decode(ids):
+        require(type(ids) is list and len(ids)<=32 and
+            all(type(x) is int and 0<=x<vocab for x in ids),"quality sample address")
+        return tokenizer.decode(ids)
+    result=[]
+    for report in reports:
+        schema=report.get("schema")
+        if schema not in ("x369.context-quality.v1","x369.joint-quality.v1"):continue
+        for row in report["samples"]:
+            item=dict(schema=schema,prompt_id=row["prompt"],prompt=decode([row["prompt"]]))
+            for key in ("native","candidate","tokens"):
+                if key in row:item[key+"_text"]=decode(row[key])
+            result.append(item)
+    return result
+
 def invoke(a):
     p,b,prepared,g=admitted(a)
     identity=p["training_identity"];limits=[str(a.cells),str(a.work),str(a.scope)]
@@ -106,6 +123,14 @@ def invoke(a):
         "parallel generation requires independently supplied causal source context; no silent lexical fallback")
     if parallel:require(g.get("parallel_corpus_functional") is True,
         "parallel native functional acceptance missing")
+    tokenizer=None
+    if getattr(a,"tokenizer",None) is not None:
+        require(a.command=="quality","tokenizer decoding is quality-only")
+        raw=a.tokenizer.read_bytes()
+        require(hashlib.sha256(raw).hexdigest()==p["tokenizer_sha256"],"original tokenizer identity")
+        import sentencepiece as spm
+        tokenizer=spm.SentencePieceProcessor(model_proto=raw)
+        require(tokenizer.get_piece_size()==p["vocab"],"original tokenizer vocabulary")
     out=a.output.resolve();out.mkdir(mode=0o700,parents=True,exist_ok=False)
     checkpoint=None
     if a.checkpoint:
@@ -141,6 +166,7 @@ def invoke(a):
         heldout_used_for_training=False,architecture=p['architecture'])
     if a.command=="evaluate":registration["split"]=a.split
     if a.command in ("audit","quality"):registration["split"]="development"
+    if tokenizer is not None:registration["decoded_tokenizer_sha256"]=p["tokenizer_sha256"]
     if a.command=="generate":registration.update(prompt=a.prompt,steps=a.steps)
     if a.command=="train":registration["max_new"]=a.max_new
     # The existing native owner checkpoints after each complete window.
@@ -173,6 +199,11 @@ def invoke(a):
             break
     receipt=dict(registration,status=status,returncode=rc,reported_rows=len(reports),
         stdout_sha256=digest(out/"stdout.jsonl"),stderr_sha256=digest(out/"stderr.log"))
+    if status=="PASS" and tokenizer is not None:
+        require(digest(a.tokenizer)==p["tokenizer_sha256"],"tokenizer changed during evaluation")
+        decoded=decode_quality_reports(reports,tokenizer,p["vocab"])
+        publish(out/"decoded-samples.json",decoded)
+        receipt["decoded_samples_sha256"]=digest(out/"decoded-samples.json")
     if a.command=="train":
         completed=[]
         for row in reports:
@@ -202,6 +233,7 @@ def main():
         for k,v in (("cells",2000000),("work",100000000),("scope",16)):q.add_argument("--"+k,type=int,default=v)
         if name=="train":q.add_argument("--max-new",type=int,default=8)
         elif name=="evaluate":q.add_argument("--split",choices=SPLITS,required=True)
+        elif name=="quality":q.add_argument("--tokenizer",type=Path,help="optional original SentencePiece model for local sample decoding")
         elif name=="generate":
             q.add_argument("--prompt",nargs="+",type=int,required=True);q.add_argument("--steps",type=int,default=32)
     a=p.parse_args()
