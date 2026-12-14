@@ -321,7 +321,7 @@ def invoke(a):
             model=out/"weld-model.x369" if a.command=="history-weld-persist" else checkpoint
             require(model.is_file(),"combined inference checkpoint missing")
             receipt["weld_model"]=dict(path=model.name,sha256=digest(model),bytes=model.stat().st_size,
-                kind="combined-inference-v2",training_identity=identity)
+                kind="combined-inference-and-fit-cache-v3",training_identity=identity)
             if a.command=="history-weld-persist":
                 evidence=model.with_suffix(".evidence");credit=model.with_suffix(".credit")
                 require(evidence.is_file() and credit.is_file() and digest(evidence)==p["splits"]["train"]["sha256"],

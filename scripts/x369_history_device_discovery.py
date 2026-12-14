@@ -36,7 +36,7 @@ def scope(a,m,cp):
 
 def plan(a,binary,m,stream,cp,path):
     if extension(a):
-        cmd=[binary,"history-credit-discovery-plan",cp.with_suffix(".credit"),stream,
+        cmd=[binary,"history-local-discovery-plan",cp.with_suffix(".credit"),cp,stream,
             m["extension"]["parent_training_identity"],path,*LIMITS]
     else:
         from scripts.x369_native_corpus_run import verified
@@ -53,7 +53,7 @@ def plan(a,binary,m,stream,cp,path):
 def commit(a,binary,m,stream,cp,table,out):
     dev=a.generation_prepared/"development.tokens";target=out/"weld-model.x369"
     if extension(a):
-        cmd=[binary,"history-credit-discovery-commit",cp.with_suffix(".credit"),stream,dev,
+        cmd=[binary,"history-local-discovery-commit",cp.with_suffix(".credit"),cp,stream,dev,
             m["extension"]["parent_training_identity"],m["training_identity"],table,target,*LIMITS]
     else:
         cmd=[binary,"history-discovery-commit",stream,dev,m["training_identity"],table,target,*LIMITS]
