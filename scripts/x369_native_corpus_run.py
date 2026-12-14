@@ -18,6 +18,7 @@ sys.path.insert(0,str(ROOT))
 from scripts.x369_corpus_admission import require,strict_json
 ARCH="radix-local-v1"
 SPLITS=("train","development","heldout")
+HISTORY_COMMANDS=("history-quality","history-fusion-quality","history-persist-quality","history-reopen-quality")
 
 def digest(path):
     with Path(path).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
@@ -169,9 +170,9 @@ def decode_quality_reports(reports,tokenizer,vocab):
     result=[]
     for report in reports:
         schema=report.get("schema")
-        if schema not in ("x369.context-quality.v1","x369.joint-quality.v1","x369.projected-quality.v1","x369.history-quality.v1","x369.history-fusion-quality.v1"):continue
+        if schema not in ("x369.context-quality.v1","x369.joint-quality.v1","x369.projected-quality.v1","x369.history-quality.v1","x369.history-fusion-quality.v1","x369.history-recurrent-quality.v1"):continue
         for row in report["samples"]:
-            ids=row["prompt_ids"] if schema in ("x369.history-quality.v1","x369.history-fusion-quality.v1") else [row["prompt"]]
+            ids=row["prompt_ids"] if schema in ("x369.history-quality.v1","x369.history-fusion-quality.v1","x369.history-recurrent-quality.v1") else [row["prompt"]]
             item=dict(schema=schema,prompt_ids=ids,prompt=decode(ids))
             if len(ids)==1:item["prompt_id"]=ids[0]
             for key in ("native","candidate","tokens"):
@@ -183,7 +184,7 @@ def invoke(a):
     p,b,prepared,g=admitted(a)
     identity=p["training_identity"];limits=[str(a.cells),str(a.work),str(a.scope)]
     history=p["architecture"]=="history-v1"
-    require(history==(a.command in ("history-quality","history-fusion-quality")),"history source and command must match")
+    require(history==(a.command in HISTORY_COMMANDS),"history source and command must match")
     parallel=p["architecture"].startswith("parallel-panel-")
     require(not parallel or a.command in ("train","evaluate","quality"),
         "parallel generation requires independently supplied causal source context; no silent lexical fallback")
@@ -191,7 +192,7 @@ def invoke(a):
         "parallel native functional acceptance missing")
     tokenizer=None
     if getattr(a,"tokenizer",None) is not None:
-        require(a.command in ("quality","history-quality","history-fusion-quality"),"tokenizer decoding is quality-only")
+        require(a.command in ("quality",*HISTORY_COMMANDS),"tokenizer decoding is quality-only")
         raw=a.tokenizer.read_bytes()
         require(hashlib.sha256(raw).hexdigest()==p["tokenizer_sha256"],"original tokenizer identity")
         import sentencepiece as spm
@@ -202,11 +203,19 @@ def invoke(a):
     if a.checkpoint:
         checkpoint=a.checkpoint.resolve(strict=True)
         require(a.checkpoint_sha256 and digest(checkpoint)==a.checkpoint_sha256,"explicit checkpoint identity")
-    if a.command in ("history-quality","history-fusion-quality"):
-        require(checkpoint is None and a.checkpoint_sha256 is None,"history assay does not migrate an old checkpoint")
-        for key in ("train","development"):
+    if a.command in HISTORY_COMMANDS:
+        keys=("development",) if a.command=="history-reopen-quality" else ("train","development")
+        for key in keys:
             require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"history source changed")
-        cmd=[b,a.command,prepared/"train.tokens",prepared/"development.tokens",*limits]
+        if a.command=="history-reopen-quality":
+            require(checkpoint is not None,"explicit history inference checkpoint required")
+            cmd=[b,a.command,"-",prepared/"development.tokens",identity,checkpoint,*limits]
+        else:
+            require(checkpoint is None and a.checkpoint_sha256 is None,"history assay does not migrate an old checkpoint")
+            if a.command=="history-persist-quality":
+                cmd=[b,a.command,prepared/"train.tokens",prepared/"development.tokens",identity,out/"history-model.x369",*limits]
+            else:
+                cmd=[b,a.command,prepared/"train.tokens",prepared/"development.tokens",*limits]
     elif a.command=="train":
         path=prepared/"train.tokens"
         require(digest(path)==p["splits"]["train"]["sha256"],"train stream changed")
@@ -236,7 +245,7 @@ def invoke(a):
         budget=dict(cells=a.cells,work=a.work,scope=a.scope),gpu_executed=False,
         heldout_used_for_training=False,architecture=p['architecture'])
     if a.command=="evaluate":registration["split"]=a.split
-    if a.command in ("audit","quality","history-quality","history-fusion-quality"):registration["split"]="development"
+    if a.command in ("audit","quality",*HISTORY_COMMANDS):registration["split"]="development"
     if tokenizer is not None:registration["decoded_tokenizer_sha256"]=p["tokenizer_sha256"]
     if a.command=="generate":registration.update(prompt=a.prompt,steps=a.steps)
     if a.command=="train":registration["max_new"]=a.max_new
@@ -258,8 +267,8 @@ def invoke(a):
     if a.command in ("train","evaluate"):
         key="train" if a.command=="train" else a.split
         require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"token stream changed")
-    if a.command in ("audit","quality","history-quality","history-fusion-quality"):
-        for key in ("train","development"):
+    if a.command in ("audit","quality",*HISTORY_COMMANDS):
+        for key in (("development",) if a.command=="history-reopen-quality" else ("train","development")):
             require(digest(prepared/(key+".tokens"))==p["splits"][key]["sha256"],"audit stream changed")
     reports=[]
     for line in (out/"stdout.jsonl").read_bytes().splitlines():
@@ -275,6 +284,15 @@ def invoke(a):
         decoded=decode_quality_reports(reports,tokenizer,p["vocab"])
         publish(out/"decoded-samples.json",decoded)
         receipt["decoded_samples_sha256"]=digest(out/"decoded-samples.json")
+    if a.command in ("history-persist-quality","history-reopen-quality") and status=="PASS":
+        require(len(reports)==2 and reports[0]["schema"]=="x369.history-quality.v1" and
+            reports[1]["schema"]=="x369.history-recurrent-quality.v1" and
+            reports[0]["tokens"]==reports[1]["tokens"]==reports[1]["packed_ft_parity_tokens"] and
+            reports[0]["exact"]==reports[1]["exact"],"persistent native F/T report parity")
+        model=out/"history-model.x369" if a.command=="history-persist-quality" else checkpoint
+        require(model.is_file(),"history inference checkpoint missing")
+        receipt["history_model"]=dict(path=model.name,sha256=digest(model),bytes=model.stat().st_size,
+            kind="frozen-inference-only",training_identity=identity)
     if a.command=="train":
         completed=[]
         for row in reports:
@@ -298,17 +316,17 @@ def main():
     q=sub.add_parser("history-prepare")
     for name in ("windows","output"):q.add_argument("--"+name,type=Path,required=True)
     q.add_argument("--provenance-sha256",required=True)
-    for name in ("train","evaluate","generate","audit","quality","history-quality","history-fusion-quality"):
+    for name in ("train","evaluate","generate","audit","quality",*HISTORY_COMMANDS):
         q=sub.add_parser(name)
         for k in ("core","preflight","prepared","output"):q.add_argument("--"+k,type=Path,required=True)
         for k in ("core-head","preflight-sha256","prepared-sha256"):q.add_argument("--"+k,required=True)
         q.add_argument("--checkpoint",type=Path);q.add_argument("--checkpoint-sha256")
         q.add_argument("--timeout-seconds",type=float,default=90.0)
-        defaults=(("cells",4000000),("work",300000000),("scope",16)) if name in ("history-quality","history-fusion-quality") else (("cells",2000000),("work",100000000),("scope",16))
+        defaults=(("cells",4000000),("work",300000000),("scope",16)) if name in HISTORY_COMMANDS else (("cells",2000000),("work",100000000),("scope",16))
         for k,v in defaults:q.add_argument("--"+k,type=int,default=v)
         if name=="train":q.add_argument("--max-new",type=int,default=8)
         elif name=="evaluate":q.add_argument("--split",choices=SPLITS,required=True)
-        elif name in ("quality","history-quality","history-fusion-quality"):q.add_argument("--tokenizer",type=Path,help="optional original SentencePiece model for local sample decoding")
+        elif name in ("quality",*HISTORY_COMMANDS):q.add_argument("--tokenizer",type=Path,help="optional original SentencePiece model for local sample decoding")
         elif name=="generate":
             q.add_argument("--prompt",nargs="+",type=int,required=True);q.add_argument("--steps",type=int,default=32)
     a=p.parse_args()
