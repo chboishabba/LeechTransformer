@@ -39,7 +39,7 @@ def read_runtime(env,icd,driver):
             STORE.fullmatch(str(manifest.parent.parent.parent)) is not None,
             "runtime manifest must be the immutable Nix bundle")
     require(not any(env.get(k) for k in OVERRIDES),"host/ROCm loader override present")
-    require(env.get("VK_LOADER_LAYERS_DISABLE")=="~all~" and env.get("PYTHONNOUSERSITE")=="1",
+    require(env.get("VK_LOADER_LAYERS_DISABLE")=="~all~" and env.get("PYTHONNOUSERSITE") in ("1","true"),
             "explicit isolated layer and Python policy required")
     doc=json.loads(manifest.read_text())
     require(doc.get("schema")=="gfx803.radv-nix-closure.v1" and
