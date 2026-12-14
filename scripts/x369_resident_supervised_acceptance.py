@@ -201,7 +201,7 @@ def child(a):
         from scripts.x369_packed_credit_campaign import execute
         execute(a,core,d,r,display)
         return
-    from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet,validate_weld_generation_packet,validate_history_discovery_packet
+    from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet,validate_weld_generation_packet,history_discovery_pages
     from gpu_dashi_shader_build import build
     credit=a.credit_prepared is not None
     block=a.block_input is not None
@@ -256,7 +256,9 @@ def child(a):
         raw=(a.display_candidate.parent/"dispatch.json").read_bytes()
         packet_sha=hashlib.sha256(raw).hexdigest()
         if packet_sha!=display["packet_sha256"]:raise ValueError("weighted discovery dispatch identity")
-        packet=json.loads(raw);validate_history_discovery_packet(packet)
+        packet=json.loads(raw);pages,discovery_extent=history_discovery_pages(packet)
+        if any(display.get(k)!=v for k,v in discovery_extent.items()):
+            raise ValueError("registered weighted discovery page extent")
         kind="x369_ternary_history_discovery";shader_sha=r["history_discovery_spv_sha256"]
     elif generation:
         manifest,stream,cp=generation_source(a)
@@ -302,14 +304,43 @@ def child(a):
             lease.write_atomic(a.output/"display-runtime.json",identity)
         owner.stage("resident_x369_build")
         resident_start=time.perf_counter()
-        resident=ResidentX369(handles,packet,diagnostic=not (credit or block or discovery),
-            expected_shader_sha256=shader_sha,
-            **({"fence_timeout_ns":display["queue_policy"]["fence_timeout_ns"]} if display is not None else {}))
-        owner.stage("resident_x369_submit_retire")
-        result=resident.run()
-        owner.stage("resident_x369_close")
-        # If close refuses, retain resources; never force a destroy/reset.
-        resident.close()
+        if discovery:
+            # Every page uses the same admitted device/queue lease, with the
+            # original fence timeout. Never submit another page after failure.
+            # Complete ordered real readbacks are staged; no per-page model
+            # publication, host score addition or selection.
+            page_results=[]
+            for page in pages:
+                owner.stage("resident_x369_build")
+                resident=ResidentX369(handles,page,diagnostic=False,expected_shader_sha256=shader_sha,
+                    fence_timeout_ns=display["queue_policy"]["fence_timeout_ns"])
+                owner.stage("resident_x369_submit_retire")
+                value=resident.run()
+                owner.stage("resident_x369_close")
+                resident.close()
+                if len(value["outputs"])!=1 or value["histories"] or value["outputs"][0].shape!=(len(page["requests"]),3):
+                    raise RuntimeError("weighted discovery page readback extent")
+                if value["submissions"]!=1 or value["fence_waits"]!=1:
+                    raise RuntimeError("weighted discovery page fence coverage")
+                page_results.append(value)
+            result=dict(outputs=[v["outputs"][0] for v in page_results],histories=[],
+                submissions=len(page_results),fence_waits=len(page_results),
+                submit_to_fence_ms=sum(v["submit_to_fence_ms"] for v in page_results),
+                wall_ms=sum(v["wall_ms"] for v in page_results),
+                fence_timeout_ns=display["queue_policy"]["fence_timeout_ns"],
+                allocated_payload_bytes=max(v["allocated_payload_bytes"] for v in page_results),
+                host_upload_copy_bytes=sum(v["host_upload_copy_bytes"] for v in page_results),
+                host_readback_copy_bytes=sum(v["host_readback_copy_bytes"] for v in page_results),
+                diagnostic=False,physical_retirement_certified=False)
+        else:
+            resident=ResidentX369(handles,packet,diagnostic=not (credit or block),
+                expected_shader_sha256=shader_sha,
+                **({"fence_timeout_ns":display["queue_policy"]["fence_timeout_ns"]} if display is not None else {}))
+            owner.stage("resident_x369_submit_retire")
+            result=resident.run()
+            owner.stage("resident_x369_close")
+            # If close refuses, retain resources; never force a destroy/reset.
+            resident.close()
         handles.close()
         resident_seconds=time.perf_counter()-resident_start
         owner.stage("resident_x369_independent_oracle")
@@ -317,17 +348,18 @@ def child(a):
             # Real readback only. The native receiver checks each score
             # and publishes the new learned checkpoint from that table.
             y=result.pop("outputs");h=result.pop("histories")
-            if len(y)!=1 or h or y[0].shape!=(len(packet["requests"]),3):
+            if len(y)!=len(pages) or h or sum(v.shape[0] for v in y)!=discovery_extent["candidate_count"]:
                 raise RuntimeError("weighted discovery device table extent")
             table=a.output/"gpu-history-discovery.u32"
             with table.open("xb") as f:
-                f.write(y[0].astype("<u4",copy=False).tobytes());f.flush();os.fsync(f.fileno())
+                for v in y:f.write(v.astype("<u4",copy=False).tobytes())
+                f.flush();os.fsync(f.fileno())
             verified=history_device.commit(a,binary,manifest,stream,cp,table,a.output)
             lease.write_atomic(a.output/"history-discovery-diagnostic.json",dict(
                 schema="x369.resident.history-discovery.v1",source_head=a.core_head,
                 prepared_sha256=a.generation_prepared_sha256,training_identity=manifest["training_identity"],
                 preflight_sha256=a.preflight_sha256,packet_sha256=packet_sha,table_sha256=sha(table),
-                candidate_count=len(packet["requests"]),weighted_rows=len(packet["rows"]),
+                **discovery_extent,
                 native_device_execution=True,physical_retirement_certified=False,
                 end_to_end_seconds=time.perf_counter()-began,**verified,
                 **{k:v for k,v in result.items() if k!="physical_retirement_certified"}))

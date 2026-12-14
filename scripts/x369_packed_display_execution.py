@@ -352,8 +352,12 @@ def validate_execution(a,core,d,r,root):
     require(sha(packet)==p["packet_sha256"],"registered dispatch bytes")
     if discovery:
         q=json.loads(packet.read_bytes())
-        require(q["schema"]=="x369.history-discovery.v1" and len(q["requests"])==p["candidate_count"] and
-            len(q["rows"])==p["weighted_rows"],"registered weighted discovery scope")
+        # Import the exact preflight-bound packet owner, not a legacy v1 literal.
+        import importlib.util
+        spec=importlib.util.spec_from_file_location("registered_history_discovery_packet",a.core/"gpu_dashi_x369_packet.py")
+        mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+        _,extent=mod.history_discovery_pages(q)
+        require(all(p.get(k)==v for k,v in extent.items()),"registered weighted discovery scope")
     elif generation:
         q=json.loads(packet.read_bytes())
         require(q["schema"]==("x369.weld-generation.v1" if weld_requested(a) else "x369.generation.v1") and q["steps"]==work["steps"] and
@@ -479,7 +483,8 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease):
         q["preflight_sha256"]==p["preflight_sha256"] and q["training_identity"]==m["training_identity"] and
         q["packet_sha256"]==p["packet_sha256"] and q["candidate_count"]==p["candidate_count"] and
         q["weighted_rows"]==p["weighted_rows"] and q["native_device_execution"] is True and
-        q["full_score_parity"] is True and q["submissions"]==1 and
+        q["full_score_parity"] is True and q["submissions"]==q["fence_waits"]==p["discovery_pages"] and
+        q["discovery_pages"]==p["discovery_pages"] and
         q["counts_as_new_training"] is w["counts_as_new_training"] and
         q["table_sha256"]==sha(out/"gpu-history-discovery.u32") and
         q["model_sha256"]==sha(out/"weld-model.x369") and q["credit_sha256"]==sha(out/"weld-model.credit") and
