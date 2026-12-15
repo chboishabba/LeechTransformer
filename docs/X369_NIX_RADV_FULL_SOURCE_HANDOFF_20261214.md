@@ -346,8 +346,10 @@ automated recovery, reboot, retry, or manual latch changes.
 `scripts/x369_weld_example.py` is a single example entry point with a CPU-only
 registration phase and one separately reviewed supervised execution phase.
 It reuses the accepted core d22eaa71, existing preflight and integrated handoff,
-original chronological source and original tokenizer (SentencePiece must already
-be available in the invoking environment). Do not rebuild the accepted core
+original chronological source and original tokenizer. If the isolated RADV
+Python lacks SentencePiece, pass --tokenizer-python with an existing local
+CPU Python that has it; the interpreter bytes are bound, and that subprocess
+is used only for tokenization/decoding, not for GPU execution. Do not rebuild the accepted core
 or rerun device discovery merely to register this example. All input digests
 must be independently trusted; do not use the public summary as a substitute
 for local receipt bytes. Fresh output directories only.
@@ -390,3 +392,12 @@ target-token/s acceptance. The 128-step single-stream packed example cannot
 substitute for that original learner. PNF/MP architectural experiments remain
 on their separate research branch, not prerequisites of this runnable example.
 No CI, new GPU execution or native build claimed by this source change.
+
+CPU-only local testing: the exact new admission helper and test file were
+materialized and verified against their Git blob hashes. All 7 new unittest
+cases passed in isolation using the existing require/sha definitions; ancestor
+lookup was mocked. The extracted optional CPU tokenizer subprocess was
+compared against actual local SentencePiece on five toy prompt roundtrips,
+with three identity refusals; all passed. No actual original corpus, full
+supervisor suite, native compilation, current workstation lease or device
+execution was checked in the author environment.

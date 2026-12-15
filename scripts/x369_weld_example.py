@@ -24,8 +24,48 @@ def publish(path, value):
         json.dump(value, f, sort_keys=True, indent=2, ensure_ascii=False)
         f.write("\n")
 
-def tokenizer(path, pin, vocab):
+# The isolated RADV interpreter need not contain SentencePiece. If the
+# operator already has it in a local CPU Python, use that exact executable
+# only for tokenization/decoding. Never change the supervised GPU interpreter.
+TOKENIZER_HELPER = """
+import hashlib,json,sys
+from pathlib import Path
+import sentencepiece as spm
+v=json.load(sys.stdin)
+raw=Path(v["path"]).read_bytes()
+if hashlib.sha256(raw).hexdigest()!=v["pin"]:raise ValueError("original tokenizer bytes")
+tok=spm.SentencePieceProcessor(model_proto=raw)
+if tok.get_piece_size()!=v["vocab"]:raise ValueError("original vocabulary")
+op=v["op"]
+if op=="size":out=tok.get_piece_size()
+elif op=="encode":out=tok.encode(v["value"],out_type=int)
+elif op=="decode":out=tok.decode(v["value"])
+else:raise ValueError("tokenizer operation")
+print(json.dumps(out,ensure_ascii=True))
+"""
+
+class LocalTokenizerProcess:
+    def __init__(self,path,pin,vocab,python,python_pin):
+        self.path,self.pin,self.vocab=path,pin,vocab
+        self.python,self.python_pin=python,python_pin
+        require(self._invoke("size",None)==vocab,"original vocabulary")
+    def _invoke(self,op,value):
+        require(sha(self.python)==self.python_pin,"exact local CPU tokenizer interpreter")
+        raw=subprocess.check_output([str(self.python),"-c",TOKENIZER_HELPER],
+            input=json.dumps(dict(path=str(self.path),pin=self.pin,vocab=self.vocab,op=op,value=value)),
+            text=True,timeout=30)
+        return json.loads(raw)
+    def encode(self,text,out_type=int):
+        require(out_type is int,"integer token IDs only")
+        return self._invoke("encode",text)
+    def decode(self,ids):
+        return self._invoke("decode",ids)
+
+def tokenizer(path, pin, vocab, python=None, python_pin=None):
     require(sha(path) == pin, "original tokenizer bytes")
+    require((python is None)==(python_pin is None),"paired local CPU tokenizer interpreter")
+    if python is not None:
+        return LocalTokenizerProcess(path,pin,vocab,python,python_pin)
     import sentencepiece as spm
     tok = spm.SentencePieceProcessor(model_proto=path.read_bytes())
     require(tok.get_piece_size() == vocab, "original vocabulary")
@@ -56,7 +96,11 @@ def prepare(a):
     prepared = Path(h["prepared"]).resolve(strict=True)
     m = verified(prepared/"manifest.json", h["prepared_sha256"])
     tp = a.tokenizer.resolve(strict=True)
-    tok = tokenizer(tp, m["tokenizer_sha256"], m["vocab"])
+    py = a.tokenizer_python.absolute() if a.tokenizer_python is not None else None
+    # Keep the venv's executable path (resolving the symlink can change
+    # its Python environment). Bind the actual executable bytes.
+    py_pin=sha(py) if py is not None else None
+    tok = tokenizer(tp, m["tokenizer_sha256"], m["vocab"],py,py_pin)
     ids = tok.encode(a.prompt, out_type=int)
     require(0 < len(ids) <= 64 and all(0 <= x < m["vocab"] for x in ids), "bounded original prompt")
     require(q["parent_receipt_sha256"] == h["integrated_sha256"] and q["core_head"] == h["core_head"] and
@@ -64,7 +108,8 @@ def prepare(a):
     require(not out.is_relative_to(ROOT) and not out.is_relative_to(core), "fresh external output")
     plan = dict(schema="x369.weld-runnable-example.v1",source_head=git(ROOT,"rev-parse","HEAD"),
         handoff=str(handoff),handoff_sha256=a.handoff_sha256,tokenizer=str(tp),
-        tokenizer_sha256=m["tokenizer_sha256"],vocab=m["vocab"],prompt=a.prompt,
+        tokenizer_sha256=m["tokenizer_sha256"],tokenizer_python=str(py) if py is not None else None,
+        tokenizer_python_sha256=py_pin,vocab=m["vocab"],prompt=a.prompt,
         prompt_ids=ids,steps=STEPS,inputs=dict(core=str(core),core_head=h["core_head"],
         preflight=h["preflight"],preflight_sha256=h["preflight_sha256"],integrated=h["integrated"],
         integrated_sha256=h["integrated_sha256"],prepared=str(prepared),prepared_sha256=h["prepared_sha256"],
@@ -96,7 +141,8 @@ def execute(a):
             h["core_head"]==v["core_head"] and h["model_sha256"]==v["checkpoint_sha256"] and
             h["prepared_sha256"]==v["prepared_sha256"] and h["integrated_sha256"]==v["integrated_sha256"] and
             h["preflight_sha256"]==v["preflight_sha256"],"original handoff and tokenizer lineage")
-    tok=tokenizer(Path(plan["tokenizer"]),plan["tokenizer_sha256"],plan["vocab"])
+    py=Path(plan["tokenizer_python"]) if plan["tokenizer_python"] is not None else None
+    tok=tokenizer(Path(plan["tokenizer"]),plan["tokenizer_sha256"],plan["vocab"],py,plan["tokenizer_python_sha256"])
     require(tok.encode(plan["prompt"],out_type=int)==plan["prompt_ids"] and 0<len(plan["prompt_ids"])<=64,
             "original prompt encoding")
     c=verified(Path(plan["candidate"]),plan["candidate_sha256"])
@@ -139,6 +185,7 @@ def main():
         q.add_argument("--"+n,type=Path,required=True)
     for n in ("handoff-sha256","discovery-sha256","gfx803-observer-head","display-driver-sha256","prompt"):
         q.add_argument("--"+n,required=True)
+    q.add_argument("--tokenizer-python",type=Path,help="existing local CPU Python with SentencePiece; never used for GPU execution")
     q=sub.add_parser("execute")
     q.add_argument("--plan",type=Path,required=True)
     q.add_argument("--plan-sha256",required=True)
