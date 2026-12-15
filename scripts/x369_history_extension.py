@@ -261,6 +261,34 @@ def admit_extension(a):
         parent_native_identity(a,r)
     require(r["prepared_sha256"]==e["parent_prepared_sha256"] and
         r["training_identity"]==e["parent_training_identity"],"prior exact model source")
+    delta,dev=validate_source_union(prepared,p,a.parent_prepared,parent,a.core_head,r.get("window_index"))
+    return p,b,prepared,g,e,parent,r,model,credit,delta,dev
+
+def validate_source_union(prepared,p,parent_prepared,parent,core_head,admitted_index=None):
+    """Source admission only. Does not admit a model or device predecessor."""
+    e=p["extension"]
+    require(p["architecture"]==parent["architecture"]=="history-v1" and
+        digest(parent_prepared/"manifest.json")==e["parent_prepared_sha256"] and
+        parent["training_identity"]==e["parent_training_identity"] and
+        parent["splits"]["train"]["sha256"]==e["parent_train_sha256"] and
+        p["tokenizer_sha256"]==parent["tokenizer_sha256"],"exact source union predecessor")
+    ledger=verified(prepared/"asset-ledger.json",p["asset_ledger_sha256"])
+    require(ledger["schema"]=="x369.history-asset-ledger.v1","asset ledger schema")
+    if "asset_ledger_sha256" in parent:
+        previous=verified(parent_prepared/"asset-ledger.json",parent["asset_ledger_sha256"])
+        require(previous["schema"]==ledger["schema"] and
+            all(ledger["assets"].get(k)==v for k,v in previous["assets"].items()) and
+            all(ledger["train_ids"].get(k)==v for k,v in previous["train_ids"].items()) and
+            len(set(ledger["train_ids"].values()))==len(ledger["train_ids"]) and
+            ledger["source_manifests"][:-1]==previous["source_manifests"] and
+            ledger["source_manifests"][-1] not in previous["source_manifests"],
+            "retained asset identities and appended source batch")
+        added=set(ledger["train_ids"])-set(previous["train_ids"])
+        require(added==set(ledger["assets"])-set(previous["assets"]) and len(added)==e["new_asset_groups"],
+            "exact newly acquired asset group domain")
+        old_keys={(field,r[field]) for r in previous["assets"].values() for field in ("sha256","lineage","group")}
+        require(all((field,ledger["assets"][k][field]) not in old_keys for k in added for field in ("sha256","lineage","group")),
+            "genuinely disjoint new asset identities")
     delta=prepared/"delta.tokens";dev=prepared/"development.tokens";train=prepared/"train.tokens"
     require(digest(delta)==e["delta_sha256"] and digest(dev)==p["splits"]["development"]["sha256"]==
         parent["splits"]["development"]["sha256"] and digest(train)==p["splits"]["train"]["sha256"],
@@ -270,13 +298,13 @@ def admit_extension(a):
     v,l,new=wire(delta.read_bytes())
     require(v==p["vocab"]==parent["vocab"] and l==p["original_row_length"]==parent["original_row_length"],
             "actual delta/parent chart")
-    reuse_index=parent.get("window_index") is not None and r.get("window_index")==parent["window_index"]
-    union_sha,old_groups,new_groups,joined_windows,index=archive_union(a.parent_prepared,parent,new,reuse_index=reuse_index)
+    reuse_index=parent.get("window_index") is not None and admitted_index==parent["window_index"]
+    union_sha,old_groups,new_groups,joined_windows,index=archive_union(parent_prepared,parent,new,reuse_index=reuse_index)
     if "window_index" in p:
         require(p["window_index"]==index and digest(prepared/INDEX_NAME)==index["sha256"],
                 "independently derived canonical source index")
-    from scripts.x369_discovery_generation import STREAMED_CORE
-    require(joined_windows*l<=2_000_000 or a.core_head==STREAMED_CORE,"larger archives require exact streamed native successor")
+    from scripts.x369_discovery_generation import STREAMED_CORES
+    require(joined_windows*l<=2_000_000 or core_head in STREAMED_CORES,"larger archives require exact streamed native successor")
     require(e["new_asset_groups"]==len(new_groups) and e["new_transitions"]==len(new)*(l-1) and
         p["splits"]["train"]["windows"]==joined_windows and
         p["splits"]["train"]["transitions"]==joined_windows*(l-1) and
@@ -290,7 +318,8 @@ def admit_extension(a):
         tokenizer_sha256=p["tokenizer_sha256"],original_row_length=l,train=p["splits"]["train"],
         parent=parent["training_identity"],delta=e["delta_sha256"],assets=p["asset_ledger_sha256"]))).hexdigest(),
         "canonical continuation identity")
-    return p,b,prepared,g,e,parent,r,model,credit,delta,dev
+    return delta,dev
+
 
 def extend(a):
     p,b,prepared,g,e,parent,r,model,credit,delta,dev=admit_extension(a)

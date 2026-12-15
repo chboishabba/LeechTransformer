@@ -206,8 +206,8 @@ def generation_scope(a,local,source_head,cp):
         require(actual==cp,"actual weighted discovery predecessor")
         scope=history_device.scope(a,m,cp)
         if getattr(a,"weld_reuse_workspace",False):
-            from scripts.x369_discovery_generation import STREAMED_CORE
-            require(a.core_head==STREAMED_CORE,"exact streamed workspace owner")
+            from scripts.x369_discovery_generation import STREAMED_CORES
+            require(a.core_head in STREAMED_CORES,"exact streamed workspace owner")
             scope["reuse_discovery_workspace"]=True
         if history_device.extension(a):
             from scripts import x369_discovery_generation as device_generation
@@ -373,10 +373,18 @@ def validate_execution(a,core,d,r,root):
         mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
         shards,extent=mod.history_discovery_shards(q)
         require(all(p.get(k)==v for k,v in extent.items()),"registered weighted discovery scope")
-        if work.get("reuse_discovery_workspace"):
-            capacity=mod.discovery_workspace_capacity(s["packet"] for s,_ in shards)
-            require(p.get("discovery_workspace_capacity")==list(capacity),
-                    "exact registered shared discovery workspace")
+        from scripts import x369_history_chain as chain
+        if chain.requested(a):
+            n,stages,cap=chain.packets(a,p,manifest,mod,packet.read_bytes(),(path.parent/"next-dispatch.json").read_bytes())
+            require(p["next_extent"]==stages[1][1] and p["discovery_workspace_capacity"]==cap and
+                type(p["chain_registration_seconds"]) in (int,float) and p["chain_registration_seconds"]>0,
+                "exact registered two-acquisition capacity")
+        else:
+            require("chain" not in p,"explicit registered chained acquisition")
+            if work.get("reuse_discovery_workspace"):
+                capacity=mod.discovery_workspace_capacity(s["packet"] for s,_ in shards)
+                require(p.get("discovery_workspace_capacity")==list(capacity),
+                        "exact registered shared discovery workspace")
     elif generation:
         q=json.loads(packet.read_bytes())
         require(q["schema"]==("x369.weld-generation.v1" if weld_requested(a) else "x369.generation.v1") and q["steps"]==work["steps"] and
@@ -404,6 +412,8 @@ def publish_acceptance(a,p,pid,observer_id):
     from scripts import x369_device_lease as lease
     local=lease.local_lease()
     if p["workload"].get("kind")=="history-discovery":
+        from scripts import x369_history_chain as chain
+        if chain.requested(a):return chain.publish(a,p,pid,observer_id,local,lease,publish_history_discovery)
         return publish_history_discovery(a,p,pid,observer_id,local,lease)
     if p["workload"].get("kind") in ("generation","weld-generation"):
         return publish_generation_acceptance(a,p,pid,observer_id,local,lease)
@@ -503,7 +513,7 @@ def publish_generation_acceptance(a,p,pid,observer_id,local,lease):
             observer_id=observer_id,observer_finish_sha256=sha(observer),generated_tokens=q["generated_tokens"],
             invalid_readout_stop=q["invalid_readout_stop"],physical_retirement_certified=False,**example))
 
-def publish_history_discovery(a,p,pid,observer_id,local,lease):
+def publish_history_discovery(a,p,pid,observer_id,local,lease,*,chain_ordinal=None):
     from scripts import x369_history_device_discovery as owner
     out=a.output;w=p["workload"]
     diag=out/"history-discovery-diagnostic.json";q=json.loads(diag.read_bytes())
@@ -523,7 +533,7 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease):
         q["score_rows"]+q["decision_rows"]==p["candidate_count"] and
         (out/"gpu-history-discovery.u32").stat().st_size==12*(p["candidate_count"]+int(p["decision_rows"]>0)) and
         q["discovery_shards"]==p["discovery_shards"] and
-        q["discovery_workspace_builds"]==(1 if w.get("reuse_discovery_workspace") else p["discovery_shards"]) and
+        q["discovery_workspace_builds"]==(int(chain_ordinal==1) if chain_ordinal is not None else 1 if w.get("reuse_discovery_workspace") else p["discovery_shards"]) and
         q["discovery_full_table_readbacks"]==p["discovery_shards"] and
         (not w.get("reuse_discovery_workspace") or q.get("discovery_workspace_capacity")==p["discovery_workspace_capacity"]) and
         q["host_readback_copy_bytes"]==12*p["candidate_count"] and
@@ -556,10 +566,14 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease):
                 require(sha(a.generation_prepared/INDEX_NAME)==m["window_index"]["sha256"],
                         "exact admitted source index at observed return")
                 lineage["window_index"]=m["window_index"]
-            if a.core_head==device_generation.STREAMED_CORE:
+            if a.core_head in device_generation.STREAMED_CORES:
                 audit=owner.stream_audit(out/"discovery-commit.stderr",m)
                 require(q.get("stream_credit_audit")==audit,"observed streamed native audit")
                 lineage["stream_credit_audit"]=audit
+        if chain_ordinal is not None:
+            require(chain_ordinal in (1,2) and "chain" in p,"actual bounded chain receipt")
+            lineage.update(chain_ordinal=chain_ordinal,chain_count=2,terminal_acquisition=chain_ordinal==2,
+                chain_candidate_sha256=a.display_candidate_sha256)
         lease.write_atomic(out/"receipt.json",dict(schema="x369.history-device-discovery.v1",
             status="PASS_DEVICE_HISTORY_DISCOVERY",core_head=p["core_head"],source_head=p["source_head"],
             prepared_sha256=p["prepared_sha256"],preflight_sha256=p["preflight_sha256"],

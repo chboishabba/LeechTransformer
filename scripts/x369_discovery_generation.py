@@ -13,16 +13,19 @@ from scripts.x369_packed_display_plan import require, sha
 # Exact reviewed source successor only; never relabel old native evidence.
 BASE_CORE="d22eaa71e17a5a68643990b99c848d5fb4617f06"
 STREAMED_CORE="8389ccdb499eae607f1218e4b62ab48b21da9f6b"
+CHAIN_CORE="5c05f8e824cd34ba271d905a5847a1294a0fd4e5"
+STREAMED_CORES=(STREAMED_CORE,CHAIN_CORE)
 
 def parent_native_identity(a,q):
     if q["core_head"]==a.core_head:
         require(q["preflight_sha256"]==a.preflight_sha256,"same-core predecessor preflight")
     else:
-        require(a.core_head==STREAMED_CORE and q["core_head"]==BASE_CORE and
+        require(a.core_head in STREAMED_CORES and q["core_head"] in (BASE_CORE,STREAMED_CORE) and
+                (q["core_head"]==BASE_CORE or a.core_head==CHAIN_CORE) and
                 q["schema"]=="x369.history-device-discovery.v1" and
                 q["status"]=="PASS_DEVICE_HISTORY_DISCOVERY",
                 "only exact streamed-native successor may reopen old device evidence")
-        require(subprocess.run(["git","-C",str(a.core),"merge-base","--is-ancestor",BASE_CORE,STREAMED_CORE],
+        require(subprocess.run(["git","-C",str(a.core),"merge-base","--is-ancestor",q["core_head"],a.core_head],
                 timeout=5,check=False).returncode==0,"streamed native source ancestry")
     return q["core_head"],q["preflight_sha256"]
 
@@ -107,6 +110,7 @@ def admit(a, host, manifest, cp):
     return q, lineage
 
 def current_predecessor(q, local, source_head):
+    require(q.get("terminal_acquisition",True) is True,"only terminal observed acquisition may authorize a new GPU attempt")
     old = q["source_head"]
     require(isinstance(old, str) and len(old) == 40 and all(c in "0123456789abcdef" for c in old),
             "exact historical source commit")
@@ -179,6 +183,7 @@ def generation_return(bridge,pin,q,lineage):
     return g,dict(generation_prior=str(bridge),generation_receipt_sha256=pin)
 
 def read_only_predecessor(a,local,source_head,q,lineage):
+    require(q.get("terminal_acquisition",True) is True,"only terminal observed acquisition may authorize GPU continuation")
     bridge=getattr(a,"weld_generation_prior",None)
     pin=getattr(a,"weld_generation_prior_sha256",None)
     require((bridge is None)==(pin is None),"paired read-only generation return")

@@ -324,6 +324,11 @@ def child(a):
             lease.write_atomic(a.output/"display-runtime.json",identity)
         owner.stage("resident_x369_build")
         resident_start=time.perf_counter()
+        if discovery and getattr(a,"weld_next_prepared",None) is not None:
+            from scripts import x369_history_chain as chain
+            import gpu_dashi_x369_packet as packet_module
+            chain.run(a,binary,manifest,stream,cp,display,handles,owner,packet_module,ResidentX369,shader_sha,began)
+            return
         if discovery:
             # Every shard is validated before the lease is armed. The
             # complete original score and decision intervals are assembled
@@ -549,7 +554,9 @@ def parent(a):
     else:
         monitor=DisplayProgress(display["device"],a.output)
     minutes=display["workload"]["minutes"] if display is not None else 0
-    wait_limit=90 if not minutes else minutes*60+180
+    # Two bounded native acquisitions, with the original one-second fence
+    # and unchanged per-native-command timeout; whole group gets its own bound.
+    wait_limit=360 if display is not None and "chain" in display else 90 if not minutes else minutes*60+180
     obs=SimpleNamespace(output=a.output,gfx803_observer_root=a.gfx803_observer_root,
         gfx803_observer_head=a.gfx803_observer_head,gfx803_observer_seconds=wait_limit+90)
     with passive_observation(obs,a.preflight_sha256):
@@ -603,6 +610,8 @@ def main():
     p.add_argument("--weld-discovery-prior",type=Path,help="actual fixed-source device discovery result directory")
     p.add_argument("--weld-discovery-prior-sha256",help="trusted exact device discovery receipt digest")
     p.add_argument("--weld-parent-prepared",type=Path)
+    p.add_argument("--weld-next-prepared",type=Path,help="second genuine prepared extension in one bounded resident transaction")
+    p.add_argument("--weld-next-prepared-sha256")
     p.add_argument("--weld-generation-prior",type=Path,help="observed read-only return before another prompt or a new device delta")
     p.add_argument("--weld-generation-prior-sha256")
     p.add_argument("--block-input",type=Path)
@@ -657,8 +666,8 @@ def main():
     weld=[a.weld_qualification is not None,a.weld_qualification_sha256 is not None]
     if a.weld_discovery and not all(weld):p.error("weighted discovery requires exact combined predecessor")
     if a.weld_reuse_workspace:
-        from scripts.x369_discovery_generation import STREAMED_CORE
-        if not a.weld_discovery or a.core_head!=STREAMED_CORE:
+        from scripts.x369_discovery_generation import STREAMED_CORES
+        if not a.weld_discovery or a.core_head not in STREAMED_CORES:
             p.error("shared workspace requires exact streamed native discovery source")
     device_prior=[a.weld_discovery_prior is not None,a.weld_discovery_prior_sha256 is not None]
     if any(device_prior):
@@ -668,6 +677,12 @@ def main():
     if a.weld_parent_prepared is not None:
         if not (a.weld_discovery or all(device_prior)):p.error("parent source requires device continuation or its observed generation")
         a.weld_parent_prepared=a.weld_parent_prepared.resolve(strict=True)
+    next_scope=[a.weld_next_prepared is not None,a.weld_next_prepared_sha256 is not None]
+    if any(next_scope):
+        from scripts.x369_discovery_generation import CHAIN_CORE
+        if not all(next_scope) or not a.weld_discovery or a.weld_parent_prepared is None or not a.weld_reuse_workspace or a.core_head!=CHAIN_CORE or not (a.prepare_display_plan or all(execution)):
+            p.error("two acquisitions require exact chained core and reviewed disjoint streamed continuation")
+        a.weld_next_prepared=a.weld_next_prepared.resolve(strict=True)
     gen_bridge=[a.weld_generation_prior is not None,a.weld_generation_prior_sha256 is not None]
     if any(gen_bridge):
         if not all(gen_bridge) or not ((a.weld_discovery and a.weld_parent_prepared is not None) or all(device_prior)) or not (a.prepare_display_plan or all(execution)):

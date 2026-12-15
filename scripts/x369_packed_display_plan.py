@@ -76,11 +76,12 @@ def prepare(a):
     from scripts.x369_resident_supervised_acceptance import preflight,credit_source,generation_source,generation_plan,weld_requested,ROOT
     from scripts.x369_gfx803_observer import pinned_source
     from scripts import x369_device_lease as lease
+    registration_start=time.perf_counter()
     core,d,r=preflight(a)
     from scripts.x369_packed_display_execution import require_new_host_gate,campaign_scope,generation_scope,snapshot
     require_new_host_gate(r)
     subprocess.run([__import__("sys").executable,"-m","unittest",
-        "tests.test_x369_packed_display_plan","tests.test_x369_packed_display_execution","tests.test_x369_kwin_fdinfo_helper","tests.test_x369_nix_radv_runtime","tests.test_x369_discovery_generation","tests.test_x369_history_archive"],
+        "tests.test_x369_packed_display_plan","tests.test_x369_packed_display_execution","tests.test_x369_kwin_fdinfo_helper","tests.test_x369_nix_radv_runtime","tests.test_x369_discovery_generation","tests.test_x369_history_archive","tests.test_x369_history_chain"],
         cwd=ROOT,check=True,timeout=90)
     source_head=git(ROOT,"rev-parse","HEAD")
     exact_tree(ROOT,source_head);exact_tree(core,a.core_head)
@@ -100,19 +101,25 @@ def prepare(a):
     lease_sha=sha(local.state)
     from scripts import x369_history_device_discovery as history_device
     discovery=history_device.requested(a)
+    from scripts import x369_history_chain as chain
+    chained=chain.requested(a)
     if discovery:
         import tempfile
         workload=generation_scope(a,local,source_head,cp)
         if "discovery_driver_sha256" in workload:
             require(runtime["driver_sha256"]==workload["discovery_driver_sha256"],"same admitted discovery driver")
         with tempfile.TemporaryDirectory(prefix="x369-history-discovery-") as tmp:
-            raw=history_device.plan(a,binary,manifest,stream,cp,Path(tmp)/"dispatch.json")
+            if chained:chain_info,raw,next_raw=chain.register(a,binary,manifest,stream,cp,Path(tmp))
+            else:raw=history_device.plan(a,binary,manifest,stream,cp,Path(tmp)/"dispatch.json")
         packet=json.loads(raw)
         import importlib.util
         spec=importlib.util.spec_from_file_location("admitted_history_discovery_packet",core/"gpu_dashi_x369_packet.py")
         mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
         shards,scope=mod.history_discovery_shards(packet)
-        if workload.get("reuse_discovery_workspace"):
+        if chained:
+            n,stages,cap=chain.packets(a,dict(chain=chain_info,packet_sha256=hashlib.sha256(raw).hexdigest()),manifest,mod,raw,next_raw)
+            scope.update(chain=chain_info,next_extent=stages[1][1],discovery_workspace_capacity=cap)
+        elif workload.get("reuse_discovery_workspace"):
             scope["discovery_workspace_capacity"]=list(mod.discovery_workspace_capacity(s["packet"] for s,_ in shards))
         prepared=a.generation_prepared_sha256;shader=r["history_discovery_spv_sha256"]
     elif generation:
@@ -159,6 +166,9 @@ def prepare(a):
     a.output.mkdir(parents=True,exist_ok=False)
     packet_path=a.output/"dispatch.json"
     with packet_path.open("xb") as f:f.write(raw)
+    if chained:
+        with (a.output/"next-dispatch.json").open("xb") as f:f.write(next_raw)
+        scope["chain_registration_seconds"]=time.perf_counter()-registration_start
     if generation and not discovery:
         with (a.output/"oracle.json").open("xb") as f:f.write(oracle)
     plan=dict(schema="x369.packed-display-candidate.v2",source_head=source_head,core_head=a.core_head,

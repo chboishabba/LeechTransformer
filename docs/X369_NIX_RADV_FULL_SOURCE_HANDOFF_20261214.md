@@ -576,3 +576,73 @@ publication, wrong registration/boot/lease, stale predecessor and
 tampered evidence refusals. No full supervisor, actual workstation
 receipt, GPU, native Rust or shader compilation run. The author
 environment lacks cargo, rustc, glslc and spirv-val; no CI.
+
+
+## 15 December — consolidated execution candidate
+
+The original sequential branch is sealed at
+331370bc915f5e986972f3d524551ac55d9712c9 (implementation
+bfb58ebde8fb1d2c886a681246385b8c3788c2ec). Keep that checkout separate
+from this categorical example checkout. It retains the original
+B64/T63/tile16/parallel2 arithmetic and independent observed profile
+gates. Its 8->96->272->800 schedule requires actual committed predecessor
+bytes and the 900 charged target tok/s floor. No historical lease
+override or GPU retry follows from source sealing.
+
+Native chained candidate:
+5c05f8e824cd34ba271d905a5847a1294a0fd4e5 on
+research/x369-chained-resident-20261215 in dashiCORE. The earlier
+qualified d22eaa71 and streamed 8389ccdb pins remain distinct. The new
+host-only preview invokes the existing streamed counted-credit owner,
+returns a sealed packet and predicted model/credit/report, and never
+substitutes a reference table for device readback. Two consecutive
+genuine source extensions can be registered using the existing
+x369_weld_learning prepare arguments plus --next-prepared and
+--next-prepared-sha256, with the exact new core host preflight receipt.
+Both source unions and actual appended asset identities are checked;
+the maximum of the two validated physical workspace extents is allocated
+once. Actual GPU table 1 must pass the native receiver and match the
+sealed checkpoint before packet 2 uses the same workspace. Actual table 2
+is independently replayed. The original supervisor observes the entire
+bounded transaction, uses the original one-second fence limit and
+360-second whole-child limit; each native stage retains its own timeout.
+Intermediate receipts are historical only; only the terminal acquisition
+can authorize new GPU work. Failure does not authorize retry or a CPU
+fallback. Chain-result.json reports actual new targets and registration
+plus child wall time, not weighted scores or original B64 throughput.
+These two deltas do not establish unlimited streaming or fully GPU-owned
+fitting/selection.
+
+Local exact extracted shard function (blob fc2d5afa) and test module
+(blob 50fc0832) passed 3/3 methods: one workspace across two acquisitions,
+separate canonical score/decision suffixes, four physical-counter
+refusals and an aggregate coverage refusal. These are mocked device
+results, not an actual native build, complete supervisor test or GPU
+qualification. The new test module is registered in the existing display
+host gate. The author environment lacks cargo, rustc, glslc and
+spirv-val; distribution host DNS unavailable. No CI.
+
+A single local dispatcher now delegates to the existing owners:
+```sh
+python -m scripts.x369_train_run_handoff audit --core /actual/chained-core --original-root /actual/sealed-original
+python -m scripts.x369_train_run_handoff build --core /actual/chained-core --output /fresh/native-preflight
+```
+Audit verifies exact clean checkouts and the original source seal, and
+reports missing tools or exact optional --preflight/--preflight-sha256
+receipt. Build runs the existing host-only forward gate, not a new GPU
+owner. Once the relevant original/categorical plan has been prepared
+and independently reviewed against the live lease, execute only that
+exact plan using the same dispatcher:
+```sh
+python -m scripts.x369_train_run_handoff execute --lane generation --plan /actual/example-plan.json --plan-sha256 ACTUAL_HASH --output /fresh/generation --accept-residual-gpu-risk
+```
+Use lane learning with the actual learning-plan.json, or lane original
+with its plan.json and --output equal to its prepared directory plus
+--original-root, --gfx803-root, --local-output. Each operation remains
+one-shot with the existing supervision and exact evidence gates; no
+automatic advancement or plan reuse. The original learner's source
+seal is fixed but compiled/physical numerical qualification remains
+unpaid. The two-acquisition candidate is source-implemented and locally
+reference tested only. Actual native build, integrated supervisor
+qualification, physical parity, 900 tok/s and coherent 128-token
+generation are still pending. No intermediate workstation run requested.

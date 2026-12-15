@@ -20,7 +20,7 @@ def verified(path, pin):
     return json.loads(path.read_bytes())
 
 def native_gate(core,h,streamed_preflight=None,streamed_sha256=None):
-    from scripts.x369_discovery_generation import BASE_CORE,STREAMED_CORE
+    from scripts.x369_discovery_generation import BASE_CORE,STREAMED_CORES
     require((streamed_preflight is None)==(streamed_sha256 is None),"paired streamed host preflight")
     head=git(core,"rev-parse","HEAD")
     if streamed_preflight is None:
@@ -28,7 +28,7 @@ def native_gate(core,h,streamed_preflight=None,streamed_sha256=None):
         return dict(core_head=head,preflight=h["preflight"],preflight_sha256=h["preflight_sha256"])
     gate=Path(streamed_preflight).resolve(strict=True)
     q=verified(gate/"receipt.json",streamed_sha256)
-    require(h["core_head"]==BASE_CORE and head==STREAMED_CORE and
+    require(h["core_head"]==BASE_CORE and head in STREAMED_CORES and
         q["schema"]=="x369.host-preflight.v1" and q["status"]=="PASS_HOST_PREFLIGHT_ONLY" and
         q["gpu_executed"] is False and q["device_created"] is False and
         {"rust-tests","resident-fence-policy"}<={v["name"] for v in q["steps"] if v["status"]=="PASS"},
@@ -36,9 +36,9 @@ def native_gate(core,h,streamed_preflight=None,streamed_sha256=None):
     return dict(core_head=head,preflight=str(gate),preflight_sha256=streamed_sha256)
 
 def reopen_gate(v,h):
-    from scripts.x369_discovery_generation import STREAMED_CORE
+    from scripts.x369_discovery_generation import STREAMED_CORES
     core=Path(v["core"])
-    kwargs=([Path(v["preflight"]),v["preflight_sha256"]] if v["core_head"]==STREAMED_CORE else [])
+    kwargs=([Path(v["preflight"]),v["preflight_sha256"]] if v["core_head"] in STREAMED_CORES else [])
     require(all(v[k]==value for k,value in native_gate(core,h,*kwargs).items()),"exact registered native gate")
 
 def publish(path, value):

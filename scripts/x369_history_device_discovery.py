@@ -81,7 +81,7 @@ def stream_audit(path,m):
         0<q["active_cells"]<=int(LIMITS[0]) and 0<q["active_work"]<=int(LIMITS[1]),"streamed native mass and active budget")
     return q
 
-def commit(a,binary,m,stream,cp,table,out):
+def commit(a,binary,m,stream,cp,table,out,*,source_reopen=None):
     dev=a.generation_prepared/"development.tokens";target=out/"weld-model.x369"
     if extension(a):
         cmd=[binary,"history-local-discovery-commit",cp.with_suffix(".credit"),cp,stream,dev,
@@ -96,10 +96,10 @@ def commit(a,binary,m,stream,cp,table,out):
     if not extension(a):
         require(digest(target)==digest(cp) and digest(target.with_suffix(".credit"))==digest(cp.with_suffix(".credit")),
             "fixed-source device commit differs from qualified host model")
-    m2,stream2,cp2=source(a)
+    m2,stream2,cp2=source(a) if source_reopen is None else source_reopen()
     require(m2==m and stream2==stream and cp2==cp,"discovery source changed")
-    from scripts.x369_discovery_generation import STREAMED_CORE
-    audit={"stream_credit_audit":stream_audit(out/"discovery-commit.stderr",m)} if extension(a) and a.core_head==STREAMED_CORE else {}
+    from scripts.x369_discovery_generation import STREAMED_CORES
+    audit={"stream_credit_audit":stream_audit(out/"discovery-commit.stderr",m)} if extension(a) and a.core_head in STREAMED_CORES else {}
     return dict(model_sha256=digest(target),credit_sha256=digest(target.with_suffix(".credit")),
         stdout_sha256=digest(out/"discovery-quality.jsonl"),full_score_parity=True,
         counts_as_new_training=extension(a),new_transitions=m["extension"]["new_transitions"] if extension(a) else 0,

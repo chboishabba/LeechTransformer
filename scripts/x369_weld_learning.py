@@ -11,7 +11,7 @@ import subprocess
 import sys
 from scripts.x369_packed_display_plan import git, require, sha
 from scripts.x369_weld_example import verified, publish, native_gate, reopen_gate
-from scripts.x369_discovery_generation import training_completion, parent_native_identity, STREAMED_CORE
+from scripts.x369_discovery_generation import training_completion, parent_native_identity, STREAMED_CORES, CHAIN_CORE
 from types import SimpleNamespace
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -25,8 +25,10 @@ def command(v):
         "--generation-checkpoint",v["checkpoint"],"--generation-checkpoint-sha256",v["checkpoint_sha256"],
         "--weld-qualification",v["prior"],"--weld-qualification-sha256",v["prior_sha256"],
         "--weld-parent-prepared",v["parent_prepared"],"--weld-discovery"]
-    if v["core_head"]==STREAMED_CORE:
+    if v["core_head"] in STREAMED_CORES:
         args.append("--weld-reuse-workspace")
+    if v.get("next_prepared") is not None:
+        args.extend(["--weld-next-prepared",v["next_prepared"],"--weld-next-prepared-sha256",v["next_prepared_sha256"]])
     if v.get("generation_prior") is not None:
         args.extend(["--weld-generation-prior",v["generation_prior"],
                      "--weld-generation-prior-sha256",v["generation_prior_sha256"]])
@@ -51,13 +53,17 @@ def prepare(a):
         e["new_transitions"]>0 and e["new_asset_groups"]>0,"actual observed disjoint parent")
     require((a.generation_prior is None)==(a.generation_prior_sha256 is None),"paired optional generation return")
     bridge=None if a.generation_prior is None else str(a.generation_prior.resolve(strict=True))
+    require((a.next_prepared is None)==(a.next_prepared_sha256 is None),"paired second prepared extension")
+    require(a.next_prepared is None or gate["core_head"]==CHAIN_CORE,"exact chained native successor")
     require(not out.is_relative_to(ROOT) and not out.is_relative_to(core),"fresh external output")
     v=dict(core=str(core),**gate,
         observer_root=str(a.gfx803_observer_root.resolve(strict=True)),observer_head=a.gfx803_observer_head,
         parent_prepared=str(parent),prepared=str(prepared),prepared_sha256=a.prepared_sha256,
         checkpoint=str(prior/"weld-model.x369"),checkpoint_sha256=r["model_sha256"],
         prior=str(prior),prior_sha256=a.prior_sha256,
-        generation_prior=bridge,generation_prior_sha256=a.generation_prior_sha256)
+        generation_prior=bridge,generation_prior_sha256=a.generation_prior_sha256,
+        next_prepared=None if a.next_prepared is None else str(a.next_prepared.resolve(strict=True)),
+        next_prepared_sha256=a.next_prepared_sha256)
     out.mkdir(parents=True,exist_ok=False)
     subprocess.run([*command(v),"--output",str(out/"candidate"),"--prepare-display-plan",
         "--display-icd",str(a.display_icd.resolve(strict=True)),"--display-driver",str(a.display_driver.resolve(strict=True)),
@@ -87,7 +93,7 @@ def execute(a):
         w["discovery_receipt_sha256"]==v["prior_sha256"] and
         w.get("generation_receipt_sha256")==v.get("generation_prior_sha256") and
         w["checkpoint_sha256"]==v["checkpoint_sha256"] and
-        bool(w.get("reuse_discovery_workspace"))==(v["core_head"]==STREAMED_CORE),
+        bool(w.get("reuse_discovery_workspace"))==(v["core_head"] in STREAMED_CORES),
         "registered device continuation scope")
     out=a.output.resolve()
     require(not out.exists() and not out.is_relative_to(ROOT) and not out.is_relative_to(Path(v["core"])),
@@ -95,6 +101,22 @@ def execute(a):
     # The original supervisor owns all timeouts, observation and cleanup.
     subprocess.run([*command(v),"--output",str(out),"--display-candidate",plan["candidate"],
         "--display-candidate-sha256",plan["candidate_sha256"],"--accept-residual-gpu-risk"],cwd=ROOT,check=True)
+    if v.get("next_prepared") is not None:
+        receipt=out/"chain-result.json";r=json.loads(receipt.read_bytes())
+        require(r["schema"]=="x369.two-acquisition-result.v1" and
+            r["status"]=="PASS_OBSERVED_TWO_ACQUISITIONS" and r["candidate_sha256"]==plan["candidate_sha256"] and
+            r["discovery_workspace_builds"]==1 and r["new_target_tokens"]==sum(c["chain"]["new_transitions"]) and
+            r["bounded_rate_pass"]==(r["charged_target_tokens_per_second"]>=900) and len(r["receipts"])==2,
+            "actual bounded chained acquisition result")
+        for i,q in enumerate(r["receipts"],1):
+            f=out/f"acquisition-{i}"/"receipt.json"
+            require(Path(q["path"])==f and sha(f)==q["sha256"],"actual chain receipt identity")
+            x=json.loads(f.read_bytes())
+            require(x["chain_ordinal"]==i and x["terminal_acquisition"]==(i==2) and
+                x["chain_candidate_sha256"]==plan["candidate_sha256"] and
+                x["discovery_workspace_builds"]==int(i==1),"actual observed chain disposition")
+        print(json.dumps(r,sort_keys=True))
+        return 0 if r["bounded_rate_pass"] else 2
     receipt=out/"receipt.json";r=json.loads(receipt.read_bytes())
     d=verified(out/"history-discovery-diagnostic.json",r["diagnostic_sha256"])
     require(r["status"]=="PASS_DEVICE_HISTORY_DISCOVERY" and r["candidate_sha256"]==plan["candidate_sha256"] and
@@ -111,7 +133,7 @@ def execute(a):
         plan_sha256=a.plan_sha256,receipt=str(receipt),receipt_sha256=sha(receipt),
         model_sha256=r["model_sha256"],credit_sha256=r["credit_sha256"],training_identity=r["training_identity"],
         delta_sha256=r["delta_sha256"],new_asset_groups=r["new_asset_groups"],**rate)
-    if v["core_head"]==STREAMED_CORE:
+    if v["core_head"] in STREAMED_CORES:
         require(r.get("stream_credit_audit")==d.get("stream_credit_audit") and isinstance(r.get("stream_credit_audit"),dict) and r["discovery_workspace_builds"]==1,"streamed learning evidence")
         result.update(stream_credit_audit=r["stream_credit_audit"],discovery_workspace_builds=1,discovery_full_table_readbacks=r["discovery_full_table_readbacks"])
     publish(out/"learning-result.json",result)
@@ -130,6 +152,8 @@ def main():
         q.add_argument("--"+n,required=True)
     q.add_argument("--generation-prior",type=Path)
     q.add_argument("--generation-prior-sha256")
+    q.add_argument("--next-prepared",type=Path,help="second genuine disjoint extension, same bounded workspace")
+    q.add_argument("--next-prepared-sha256")
     q.add_argument("--streamed-preflight",type=Path)
     q.add_argument("--streamed-preflight-sha256")
     q=sub.add_parser("execute")
