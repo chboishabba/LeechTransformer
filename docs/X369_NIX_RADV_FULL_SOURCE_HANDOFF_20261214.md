@@ -320,3 +320,73 @@ without phase timings. Do not repeat this discovery merely to obtain
 the same acceptance. Preserve the real predecessor and consume its
 verified outputs in the existing combined resident generation path.
 General physical retirement remains false; no routine reboot.
+
+
+## 15 December — actual device-discovery checkpoint to runnable language example
+
+The next executable cut is **actual accepted GPU discovery output → original
+tokenizer → resident recurrent autoregressive generation → independently
+observed completion**. No repeated discovery, host-training substitution,
+new PNF model, driver work, or modification of qualified checkpoints.
+Original Leech-LILA: Anatolii Kornienko (DOI 10.5281/zenodo.18784424);
+DASHI native categorical history weld and this acceptance bridge are extensions.
+
+The fixed-source device discovery receipt is now admitted directly through
+`--weld-discovery-prior` and `--weld-discovery-prior-sha256` in the existing
+supervised runner. Retain the exact integrated host qualification as
+the independent parity witness. Consume the actual discovery directory's
+model and credit (not a host copy with the same name); verify model/credit,
+development report, table, diagnostic, display, runtime and observer bytes.
+Current same-boot lease must match the accepted predecessor, and the current
+Leech checkout must descend from the observed discovery source. Use the same
+admitted RADV driver bytes. The historical operator summary is not an admission
+receipt. A changed lease or missing evidence refuses this direct path; no
+automated recovery, reboot, retry, or manual latch changes.
+
+`scripts/x369_weld_example.py` is a single example entry point with a CPU-only
+registration phase and one separately reviewed supervised execution phase.
+It reuses the accepted core d22eaa71, existing preflight and integrated handoff,
+original chronological source and original tokenizer (SentencePiece must already
+be available in the invoking environment). Do not rebuild the accepted core
+or rerun device discovery merely to register this example. All input digests
+must be independently trusted; do not use the public summary as a substitute
+for local receipt bytes. Fresh output directories only.
+
+Illustrative future invocation, **not a request for an intermediate run**:
+use the existing isolated Nix RADV interpreter and actual local paths.
+
+    "$RADV_PYTHON" -m scripts.x369_weld_example prepare \
+      --core "$CORE" --handoff "$HANDOFF" --handoff-sha256 "$HANDOFF_SHA" \
+      --discovery "$DISCOVERY" --discovery-sha256 "$DISCOVERY_SHA" \
+      --tokenizer "$TOKENIZER" --prompt "Once upon a time" \
+      --gfx803-observer-root "$OBSERVER" --gfx803-observer-head "$OBSERVER_HEAD" \
+      --display-icd "$ICD" --display-driver "$DRIVER" --display-driver-sha256 "$DRIVER_SHA" \
+      --output "$EXAMPLE_PLAN"
+
+Only after ordinary current operational review, the exact registered plan
+and its reported digest can be consumed once:
+
+    "$RADV_PYTHON" -m scripts.x369_weld_example execute \
+      --plan "$EXAMPLE_PLAN/example-plan.json" --plan-sha256 "$PLAN_SHA" \
+      --accept-residual-gpu-risk --output "$EXAMPLE_RUN"
+
+The existing supervisor, child, native packet/oracle, queue/fence and
+independent display/observer owners remain unchanged. Registration is not
+GPU admission. Execute publishes actual generated IDs and original tokenizer
+decoding, output/history parity, actual completion and distinct GPU fence,
+resident-run wall and child end-to-end rates. The bounded example requires
+all 128 requested tokens, no invalid readout stop, and >=900 actual emitted
+tokens/s by the resident-run wall clock. No projected or input-token rate.
+A valid operational parity receipt alone does not pass the example; slow or
+incomplete generation produces REFUSE_BOUNDED_GENERATION_TARGET (exit 2)
+with the diagnostic retained. Repeat counts and distinct tokens are diagnostic;
+this is not proof of sustained language competency or production throughput.
+
+Remaining P0: actual raw receipt reopening, native packet physical execution
+and bounded generation quality/rate qualification; genuine device-owned
+continued learning on disjoint original sources; original B64/tile16/parallel2
+5/10/30-minute resident learner, exact checkpoint resume and sustained 900
+target-token/s acceptance. The 128-step single-stream packed example cannot
+substitute for that original learner. PNF/MP architectural experiments remain
+on their separate research branch, not prerequisites of this runnable example.
+No CI, new GPU execution or native build claimed by this source change.

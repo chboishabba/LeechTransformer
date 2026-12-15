@@ -1,0 +1,140 @@
+"""CPU-only refusal and completion tests for the device-to-generation bridge."""
+import hashlib
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from scripts import x369_discovery_generation as owner
+from scripts.x369_packed_display_plan import sha
+
+class DeviceGenerationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.cp = self.root / "weld-model.x369"
+        self.cp.write_bytes(b"actual model")
+        self.cp.with_suffix(".credit").write_bytes(b"actual credit")
+        (self.root / "discovery-quality.jsonl").write_bytes(b"quality")
+        (self.root / "gpu-history-discovery.u32").write_bytes(b"device readback")
+        self.host = dict(model_sha256=sha(self.cp), credit_sha256=sha(self.cp.with_suffix(".credit")),
+                         development_report_sha256=sha(self.root/"discovery-quality.jsonl"))
+        self.manifest = dict(training_identity="training")
+        self.a = SimpleNamespace(weld_discovery_prior=self.root,
+            core_head="c"*40, preflight_sha256="p", generation_prepared_sha256="s",
+            weld_qualification_sha256="q", generation_checkpoint_sha256=sha(self.cp))
+        self.local = SimpleNamespace(boot_id="boot", state=self.root/"lease.json")
+        self.local.state.write_bytes(b"complete")
+        self.q = dict(schema="x369.history-device-discovery.v1",
+            status="PASS_DEVICE_HISTORY_DISCOVERY", native_device_execution=True,
+            full_score_parity=True, heldout_used_for_training=False,
+            counts_as_new_training=False, new_transitions=0, new_asset_groups=0,
+            core_head=self.a.core_head, preflight_sha256="p", prepared_sha256="s",
+            training_identity="training", parent_receipt_sha256="q",
+            model_sha256=self.host["model_sha256"], credit_sha256=self.host["credit_sha256"],
+            stdout_sha256=self.host["development_report_sha256"],
+            table_sha256=sha(self.root/"gpu-history-discovery.u32"), packet_sha256="packet",
+            source_head="a"*40, boot_id="boot", lease_sha256=sha(self.local.state), observer_id="obs")
+        diag = {k:self.q[k] for k in ("model_sha256","credit_sha256","stdout_sha256",
+            "table_sha256","packet_sha256","training_identity","prepared_sha256","preflight_sha256")}
+        diag.update(schema="x369.resident.history-discovery.v1",native_device_execution=True,
+                    full_score_parity=True,counts_as_new_training=False,source_head=self.a.core_head)
+        self.write("history-discovery-diagnostic.json",diag,"diagnostic_sha256")
+        self.write("display-progress.json",dict(positive_during=True,positive_after=True),"display_sha256")
+        self.write("display-runtime.json",dict(graphics_compute_verified=True,driver_sha256="driver"),"runtime_sha256")
+        self.write("runtime/observer_obs/finish.json",dict(session_id="obs",boot_id="boot",
+            host_observation_complete=True,errors=[]),"observer_finish_sha256")
+        self.seal()
+
+    def write(self,name,value,key):
+        p=self.root/name
+        p.parent.mkdir(parents=True,exist_ok=True)
+        p.write_text(json.dumps(value))
+        self.q[key]=sha(p)
+
+    def seal(self):
+        p=self.root/"receipt.json"
+        p.write_text(json.dumps(self.q))
+        self.a.weld_discovery_prior_sha256=sha(p)
+
+    def admit(self,cp=None):
+        return owner.admit(self.a,self.host,self.manifest,cp or self.cp)
+
+    def test_actual_checkpoint_and_current_lease(self):
+        _, lineage=self.admit()
+        self.assertEqual(lineage["discovery_credit_sha256"],self.host["credit_sha256"])
+        with patch.object(owner.subprocess,"run",return_value=SimpleNamespace(returncode=0)):
+            self.assertEqual(owner.current(self.a,self.local,"b"*40,self.host,self.manifest,self.cp),lineage)
+            self.local.state.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                owner.current(self.a,self.local,"b"*40,self.host,self.manifest,self.cp)
+
+    def test_reject_source_generation_mismatch(self):
+        with patch.object(owner.subprocess,"run",return_value=SimpleNamespace(returncode=1)):
+            with self.assertRaises(ValueError):
+                owner.current(self.a,self.local,"b"*40,self.host,self.manifest,self.cp)
+
+    def test_reject_mismatched_receipt_even_with_digest(self):
+        for key,value in (("counts_as_new_training",True),("native_device_execution",False),
+                          ("full_score_parity",False),("core_head","other"),
+                          ("parent_receipt_sha256","other"),("training_identity","other"),
+                          ("observer_id","../obs")):
+            before=self.q[key]
+            with self.subTest(key=key):
+                self.q[key]=value
+                self.seal()
+                with self.assertRaises(ValueError):
+                    self.admit()
+                self.q[key]=before
+                self.seal()
+
+    def test_reject_copied_host_model(self):
+        fake=self.root/"host.x369"
+        fake.write_bytes(self.cp.read_bytes())
+        fake.with_suffix(".credit").write_bytes(self.cp.with_suffix(".credit").read_bytes())
+        with self.assertRaises(ValueError):
+            self.admit(fake)
+
+    def test_reject_tampered_files(self):
+        for name in ("weld-model.x369","weld-model.credit","gpu-history-discovery.u32",
+                     "discovery-quality.jsonl","history-discovery-diagnostic.json",
+                     "display-progress.json","display-runtime.json","runtime/observer_obs/finish.json"):
+            p=self.root/name
+            before=p.read_bytes()
+            with self.subTest(name=name):
+                p.write_bytes(b"tampered")
+                with self.assertRaises(ValueError):
+                    self.admit()
+                p.write_bytes(before)
+
+    def test_reject_incomplete_observer(self):
+        self.write("runtime/observer_obs/finish.json",dict(session_id="obs",boot_id="boot",
+            host_observation_complete=False,errors=[]),"observer_finish_sha256")
+        self.seal()
+        with self.assertRaises(ValueError):
+            self.admit()
+
+    def test_completion_separates_parity_and_speed(self):
+        def diag(n=128,wall=100,invalid=False):
+            return dict(generated=list(range(n)),requested_steps=128,generated_tokens=n,
+                invalid_readout_stop=invalid,native_device_execution=True,output_parity=True,
+                history_parity=True,submit_to_fence_ms=50,wall_ms=wall,
+                end_to_end_seconds=1,actual_generated_tokens_per_second=n/.05,
+                resident_wall_tokens_per_second=n/(wall/1000))
+        good=owner.completion(diag(),128,2048)
+        self.assertTrue(good["bounded_example_pass"])
+        self.assertEqual(good["resident_tokens_per_second"],1280)
+        self.assertFalse(good["sustained_training_qualified"])
+        self.assertFalse(owner.completion(diag(6,1,True),128,2048)["bounded_example_pass"])
+        self.assertFalse(owner.completion(diag(wall=200),128,2048)["bounded_example_pass"])
+        self.assertFalse(owner.completion(diag(invalid=True),128,2048)["bounded_example_pass"])
+        bad=diag();bad["generated"][0]=2048
+        with self.assertRaises(ValueError):owner.completion(bad,128,2048)
+        bad=diag();bad["resident_wall_tokens_per_second"]=99999
+        with self.assertRaises(ValueError):owner.completion(bad,128,2048)
+
+if __name__ == "__main__":
+    unittest.main()

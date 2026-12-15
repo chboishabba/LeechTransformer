@@ -80,7 +80,7 @@ def prepare(a):
     from scripts.x369_packed_display_execution import require_new_host_gate,campaign_scope,generation_scope,snapshot
     require_new_host_gate(r)
     subprocess.run([__import__("sys").executable,"-m","unittest",
-        "tests.test_x369_packed_display_plan","tests.test_x369_packed_display_execution","tests.test_x369_kwin_fdinfo_helper","tests.test_x369_nix_radv_runtime"],
+        "tests.test_x369_packed_display_plan","tests.test_x369_packed_display_execution","tests.test_x369_kwin_fdinfo_helper","tests.test_x369_nix_radv_runtime","tests.test_x369_discovery_generation"],
         cwd=ROOT,check=True,timeout=90)
     source_head=git(ROOT,"rev-parse","HEAD")
     exact_tree(ROOT,source_head);exact_tree(core,a.core_head)
@@ -114,6 +114,8 @@ def prepare(a):
     elif generation:
         import tempfile
         workload=generation_scope(a,local,source_head,cp)
+        if "discovery_driver_sha256" in workload:
+            require(runtime["driver_sha256"]==workload["discovery_driver_sha256"],"same admitted discovery driver")
         with tempfile.TemporaryDirectory(prefix="x369-display-generation-") as tmp:
             plan_dir=Path(tmp)/"plan"
             generation_plan(a,binary,manifest,stream,cp,plan_dir)

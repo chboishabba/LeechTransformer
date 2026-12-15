@@ -128,11 +128,17 @@ def weld_source(a):
     require(required=={x["name"] for x in q["stages"] if x["status"]=="PASS"} and
         len(q["stages"])==len(required),"complete integrated host stage receipt")
     cp=a.generation_checkpoint.resolve(strict=True)
-    require(cp==(root/"persist"/"weld-model.x369").resolve(strict=True) and
-        cp.is_relative_to(root/"persist") and sha(cp)==q["model_sha256"]==a.generation_checkpoint_sha256 and
-        sha(cp.with_suffix(".credit"))==q["credit_sha256"] and
+    host_cp=(root/"persist"/"weld-model.x369").resolve(strict=True)
+    require(host_cp.is_relative_to(root/"persist") and sha(host_cp)==q["model_sha256"]==a.generation_checkpoint_sha256 and
+        sha(host_cp.with_suffix(".credit"))==q["credit_sha256"] and
         sha(root/"persist"/"stdout.jsonl")==q["development_report_sha256"],
         "combined checkpoint and retained credit identity")
+    from scripts import x369_discovery_generation as device_generation
+    if device_generation.requested(a):
+        require(not getattr(a,"weld_discovery",False),"device predecessor is generation only")
+        device_generation.admit(a,q,m,cp)
+    else:
+        require(cp==host_cp,"exact integrated host checkpoint")
     stream=prepared/"train.tokens"
     require(sha(stream)==m["splits"]["train"]["sha256"] and
         sha(prepared/"development.tokens")==m["splits"]["development"]["sha256"],
@@ -566,6 +572,8 @@ def main():
     p.add_argument("--weld-qualification",type=Path)
     p.add_argument("--weld-qualification-sha256")
     p.add_argument("--weld-discovery",action="store_true")
+    p.add_argument("--weld-discovery-prior",type=Path,help="actual fixed-source device discovery result directory")
+    p.add_argument("--weld-discovery-prior-sha256",help="trusted exact device discovery receipt digest")
     p.add_argument("--weld-parent-prepared",type=Path)
     p.add_argument("--block-input",type=Path)
     p.add_argument("--block-input-sha256")
@@ -618,6 +626,11 @@ def main():
     display_generation=all(common) and (all(gen) or a.weld_discovery) and not any(supplied+block+repair+campaign+bridge)
     weld=[a.weld_qualification is not None,a.weld_qualification_sha256 is not None]
     if a.weld_discovery and not all(weld):p.error("weighted discovery requires exact combined predecessor")
+    device_prior=[a.weld_discovery_prior is not None,a.weld_discovery_prior_sha256 is not None]
+    if any(device_prior):
+        if not all(device_prior+weld+gen+common) or a.weld_discovery or not display_generation or not (a.prepare_display_plan or all(execution)):
+            p.error("actual device discovery predecessor requires exact integrated host lineage and supervised generation")
+        a.weld_discovery_prior=a.weld_discovery_prior.resolve(strict=True)
     if a.weld_parent_prepared is not None:
         if not a.weld_discovery:p.error("parent source is device continuation only")
         a.weld_parent_prepared=a.weld_parent_prepared.resolve(strict=True)

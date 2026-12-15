@@ -206,10 +206,15 @@ def generation_scope(a,local,source_head,cp):
         require(actual==cp,"actual weighted discovery predecessor")
         return history_device.scope(a,m,cp)
     if weld_requested(a):
-        _,_,actual=weld_source(a)
+        manifest,_,actual=weld_source(a)
         require(actual==cp,"exact combined generation checkpoint")
+        from scripts import x369_discovery_generation as device_generation
+        lineage={}
+        if device_generation.requested(a):
+            host=json.loads((a.weld_qualification/"receipt.json").read_bytes())
+            lineage=device_generation.current(a,local,source_head,host,manifest,cp)
         return dict(minutes=0,kind="weld-generation",qualification_sha256=a.weld_qualification_sha256,
-            checkpoint_sha256=sha(cp),prompt=list(a.generation_prompt),steps=a.generation_steps)
+            checkpoint_sha256=sha(cp),prompt=list(a.generation_prompt),steps=a.generation_steps,**lineage)
     prior=cp.parent.parent
     receipt=prior/"display-accepted.json"
     q=json.loads(receipt.read_bytes())
@@ -327,6 +332,8 @@ def validate_execution(a,core,d,r,root):
     if generation:
         manifest,stream,cp=generation_source(a)
         work=generation_scope(a,local,current,cp)
+        if "discovery_driver_sha256" in work:
+            require(runtime["driver_sha256"]==work["discovery_driver_sha256"],"same admitted discovery driver")
         prepared=a.generation_prepared_sha256;shader=r["history_discovery_spv_sha256" if discovery else "weld_generation_spv_sha256" if weld_requested(a) else "generation_spv_sha256"]
     else:
         manifest,stream=credit_source(a)
@@ -461,6 +468,20 @@ def publish_generation_acceptance(a,p,pid,observer_id,local,lease):
             "actual independently observed generation return")
         lineage=dict(qualification_sha256=w["qualification_sha256"]) if weld else dict(
             credit_prior=w["credit_prior"],credit_acceptance_sha256=w["credit_acceptance_sha256"])
+        example={}
+        if "discovery_prior" in w:
+            from scripts import x369_discovery_generation as device_generation
+            from scripts.x369_resident_supervised_acceptance import weld_source
+            manifest,_,cp=weld_source(a)
+            host=json.loads((a.weld_qualification/"receipt.json").read_bytes())
+            prior,device_lineage=device_generation.admit(a,host,manifest,cp)
+            require(all(w[k]==v for k,v in device_lineage.items()) and
+                prior["lease_sha256"]==p["lease_sha256"] and prior["boot_id"]==local.boot_id and
+                device_lineage["discovery_driver_sha256"]==p["runtime"]["driver_sha256"],
+                "device discovery predecessor unchanged through generation")
+            lineage.update(device_lineage)
+            example=device_generation.completion(q,w["steps"],manifest["vocab"])
+            example.pop("generated_tokens")  # already published by the original receipt owner
         lease.write_atomic(out/("display-weld-generation-accepted.json" if weld else "display-generation-accepted.json"),dict(
             schema="x369.packed-display-weld-generation-accepted.v1" if weld else "x369.packed-display-generation-accepted.v1",
             candidate_sha256=a.display_candidate_sha256,
@@ -468,7 +489,7 @@ def publish_generation_acceptance(a,p,pid,observer_id,local,lease):
             lease_sha256=sha(local.state),boot_id=local.boot_id,checkpoint_sha256=w["checkpoint_sha256"],**lineage,
             diagnostic_sha256=sha(diag),display_sha256=sha(display),runtime_sha256=sha(runtime),
             observer_id=observer_id,observer_finish_sha256=sha(observer),generated_tokens=q["generated_tokens"],
-            invalid_readout_stop=q["invalid_readout_stop"],physical_retirement_certified=False))
+            invalid_readout_stop=q["invalid_readout_stop"],physical_retirement_certified=False,**example))
 
 def publish_history_discovery(a,p,pid,observer_id,local,lease):
     from scripts import x369_history_device_discovery as owner

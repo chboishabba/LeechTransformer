@@ -1,0 +1,151 @@
+"""One actual-checkpoint natural-language generation example.
+
+Registration is CPU-only. Execute requires the exact registered plan and
+explicit operational risk acceptance; all device work is delegated to the
+existing supervised runner. No retry, fallback, discovery replay or reset.
+"""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+from scripts.x369_packed_display_plan import git, require, sha
+from scripts.x369_discovery_generation import completion
+
+ROOT = Path(__file__).resolve().parents[1]
+STEPS = 128
+
+def verified(path, pin):
+    require(sha(path) == pin, "exact input digest: " + str(path))
+    return json.loads(path.read_bytes())
+
+def publish(path, value):
+    with path.open("x", encoding="utf-8") as f:
+        json.dump(value, f, sort_keys=True, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+def tokenizer(path, pin, vocab):
+    require(sha(path) == pin, "original tokenizer bytes")
+    import sentencepiece as spm
+    tok = spm.SentencePieceProcessor(model_proto=path.read_bytes())
+    require(tok.get_piece_size() == vocab, "original vocabulary")
+    return tok
+
+def common(plan):
+    v = plan["inputs"]
+    return [sys.executable, "-m", "scripts.x369_resident_supervised_acceptance",
+        "--core", v["core"], "--core-head", v["core_head"],
+        "--preflight", v["preflight"], "--preflight-sha256", v["preflight_sha256"],
+        "--gfx803-observer-root", v["observer_root"], "--gfx803-observer-head", v["observer_head"],
+        "--generation-prepared", v["prepared"], "--generation-prepared-sha256", v["prepared_sha256"],
+        "--generation-checkpoint", v["checkpoint"], "--generation-checkpoint-sha256", v["checkpoint_sha256"],
+        "--weld-qualification", v["integrated"], "--weld-qualification-sha256", v["integrated_sha256"],
+        "--weld-discovery-prior", v["discovery"], "--weld-discovery-prior-sha256", v["discovery_sha256"],
+        "--generation-steps", str(STEPS), "--generation-prompt", *map(str, plan["prompt_ids"])]
+
+def prepare(a):
+    out = a.output.resolve()
+    core = a.core.resolve(strict=True)
+    handoff = a.handoff.resolve(strict=True)
+    h = verified(handoff, a.handoff_sha256)
+    require(h["schema"] == "x369.bounded-resident-handoff.v1" and
+            h["status"] in ("PASS_BOUNDED_HOST_CANDIDATE", "PASS_BOUNDED_HOST_AND_DISPLAY_REGISTERED"),
+            "original host handoff")
+    discovery = a.discovery.resolve(strict=True)
+    q = verified(discovery/"receipt.json", a.discovery_sha256)
+    prepared = Path(h["prepared"]).resolve(strict=True)
+    m = verified(prepared/"manifest.json", h["prepared_sha256"])
+    tp = a.tokenizer.resolve(strict=True)
+    tok = tokenizer(tp, m["tokenizer_sha256"], m["vocab"])
+    ids = tok.encode(a.prompt, out_type=int)
+    require(0 < len(ids) <= 64 and all(0 <= x < m["vocab"] for x in ids), "bounded original prompt")
+    require(q["parent_receipt_sha256"] == h["integrated_sha256"] and q["core_head"] == h["core_head"] and
+            q["model_sha256"] == h["model_sha256"], "actual fixed-source discovery and host lineage")
+    require(not out.is_relative_to(ROOT) and not out.is_relative_to(core), "fresh external output")
+    plan = dict(schema="x369.weld-runnable-example.v1",source_head=git(ROOT,"rev-parse","HEAD"),
+        handoff=str(handoff),handoff_sha256=a.handoff_sha256,tokenizer=str(tp),
+        tokenizer_sha256=m["tokenizer_sha256"],vocab=m["vocab"],prompt=a.prompt,
+        prompt_ids=ids,steps=STEPS,inputs=dict(core=str(core),core_head=h["core_head"],
+        preflight=h["preflight"],preflight_sha256=h["preflight_sha256"],integrated=h["integrated"],
+        integrated_sha256=h["integrated_sha256"],prepared=str(prepared),prepared_sha256=h["prepared_sha256"],
+        checkpoint=str(discovery/"weld-model.x369"),checkpoint_sha256=q["model_sha256"],
+        discovery=str(discovery),discovery_sha256=a.discovery_sha256,
+        observer_root=str(a.gfx803_observer_root.resolve(strict=True)),observer_head=a.gfx803_observer_head))
+    out.mkdir(parents=True,exist_ok=False)
+    candidate = out/"candidate"
+    subprocess.run([*common(plan),"--output",str(candidate),"--prepare-display-plan",
+        "--display-icd",str(a.display_icd.resolve(strict=True)),"--display-driver",str(a.display_driver.resolve(strict=True)),
+        "--display-driver-sha256",a.display_driver_sha256],cwd=ROOT,check=True)
+    c = candidate/"candidate.json"
+    plan.update(candidate=str(c),candidate_sha256=sha(c),gpu_executed=False)
+    publish(out/"example-plan.json",plan)
+    print(json.dumps(dict(plan=str(out/"example-plan.json"),plan_sha256=sha(out/"example-plan.json"),
+        candidate=str(c),candidate_sha256=sha(c),gpu_executed=False),sort_keys=True))
+
+def execute(a):
+    p = a.plan.resolve(strict=True)
+    plan = verified(p,a.plan_sha256)
+    require(plan["schema"]=="x369.weld-runnable-example.v1" and plan["gpu_executed"] is False and
+            plan["source_head"]==git(ROOT,"rev-parse","HEAD") and plan["steps"]==STEPS,
+            "exact registered example")
+    require(a.accept_residual_gpu_risk,"explicit current operational review and risk acceptance")
+    h=verified(Path(plan["handoff"]),plan["handoff_sha256"])
+    v=plan["inputs"]
+    m=verified(Path(v["prepared"])/"manifest.json",v["prepared_sha256"])
+    require(m["vocab"]==plan["vocab"] and m["tokenizer_sha256"]==plan["tokenizer_sha256"] and
+            h["core_head"]==v["core_head"] and h["model_sha256"]==v["checkpoint_sha256"] and
+            h["prepared_sha256"]==v["prepared_sha256"] and h["integrated_sha256"]==v["integrated_sha256"] and
+            h["preflight_sha256"]==v["preflight_sha256"],"original handoff and tokenizer lineage")
+    tok=tokenizer(Path(plan["tokenizer"]),plan["tokenizer_sha256"],plan["vocab"])
+    require(tok.encode(plan["prompt"],out_type=int)==plan["prompt_ids"] and 0<len(plan["prompt_ids"])<=64,
+            "original prompt encoding")
+    c=verified(Path(plan["candidate"]),plan["candidate_sha256"])
+    require(c["source_head"]==plan["source_head"] and c["workload"]["prompt"]==plan["prompt_ids"] and
+            c["workload"]["steps"]==STEPS and c["workload"]["discovery_receipt_sha256"]==v["discovery_sha256"] and
+            c["workload"]["checkpoint_sha256"]==v["checkpoint_sha256"],"exact registered example scope")
+    out=a.output.resolve()
+    require(not out.exists() and not out.is_relative_to(ROOT) and not out.is_relative_to(Path(v["core"])),
+            "fresh external execution output")
+    # The existing parent owns child deadlines, observation, cleanup and
+    # refusal. Never impose an outer kill/retry on that supervisor.
+    subprocess.run([*common(plan),"--output",str(out),"--display-candidate",plan["candidate"],
+        "--display-candidate-sha256",plan["candidate_sha256"],"--accept-residual-gpu-risk"],cwd=ROOT,check=True)
+    accepted=out/"display-weld-generation-accepted.json"
+    r=json.loads(accepted.read_bytes())
+    d=verified(out/"generation-diagnostic.json",r["diagnostic_sha256"])
+    require(r["schema"]=="x369.packed-display-weld-generation-accepted.v1" and
+            r["candidate_sha256"]==plan["candidate_sha256"] and
+            r["checkpoint_sha256"]==v["checkpoint_sha256"] and
+            r["discovery_receipt_sha256"]==v["discovery_sha256"] and
+            d["prompt"]==plan["prompt_ids"] and sha(p)==a.plan_sha256 and
+            sha(Path(plan["tokenizer"]))==plan["tokenizer_sha256"],"observed actual example identity")
+    result=completion(d,STEPS,plan["vocab"])
+    require(all(r[k]==result[k] for k in result),"example acceptance parity")
+    report=dict(schema="x369.weld-runnable-example-result.v1",
+        status="PASS_BOUNDED_RESIDENT_GENERATION_EXAMPLE" if result["bounded_example_pass"] else "REFUSE_BOUNDED_GENERATION_TARGET",
+        plan_sha256=a.plan_sha256,acceptance_sha256=sha(accepted),diagnostic_sha256=r["diagnostic_sha256"],
+        prompt=plan["prompt"],prompt_ids=plan["prompt_ids"],generated_ids=d["generated"],
+        full_text=tok.decode(plan["prompt_ids"]+d["generated"]),continuation=tok.decode(d["generated"]),
+        **result)
+    publish(out/"example-result.json",report)
+    print(json.dumps(report,sort_keys=True,ensure_ascii=False))
+    return 0 if result["bounded_example_pass"] else 2
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    sub=p.add_subparsers(dest="command",required=True)
+    q=sub.add_parser("prepare")
+    for n in ("core","handoff","discovery","tokenizer","gfx803-observer-root","display-icd","display-driver","output"):
+        q.add_argument("--"+n,type=Path,required=True)
+    for n in ("handoff-sha256","discovery-sha256","gfx803-observer-head","display-driver-sha256","prompt"):
+        q.add_argument("--"+n,required=True)
+    q=sub.add_parser("execute")
+    q.add_argument("--plan",type=Path,required=True)
+    q.add_argument("--plan-sha256",required=True)
+    q.add_argument("--output",type=Path,required=True)
+    q.add_argument("--accept-residual-gpu-risk",action="store_true")
+    a=p.parse_args()
+    return prepare(a) if a.command=="prepare" else execute(a)
+
+if __name__=="__main__":
+    raise SystemExit(main())
