@@ -14,7 +14,7 @@ import stat
 import time
 from scripts.x369_packed_display_plan import (
     QUEUE_POLICY,OBSERVER_HEAD,WINDOWS,require,sha,git,exact_tree,runtime_identity,
-    validate_packet_extent,
+    validate_packet_extent,credit_mode,
 )
 
 def require_new_host_gate(r):
@@ -199,6 +199,7 @@ def duration_disposition(minutes,active_seconds,cursor,max_windows):
 
 def generation_scope(a,local,source_head,cp):
     """Only a checkpoint from the current independently observed credit return."""
+    schema,_,_,_=credit_mode(a)
     prior=cp.parent.parent
     receipt=prior/"display-accepted.json"
     q=json.loads(receipt.read_bytes())
@@ -213,10 +214,13 @@ def generation_scope(a,local,source_head,cp):
         q["checkpoint_sha256"]==v["checkpoint_sha256"]==a.generation_checkpoint_sha256==sha(cp) and
         cp==(prior/"checkpoint"/v["checkpoint"]).resolve(strict=True) and
         cp.is_relative_to(prior/"checkpoint") and v["full_table_parity"] is True and
-        v["native_device_execution"] is True and q["table_sha256"]==sha(prior/"gpu-credit.u32"),
+        v["native_device_execution"] is True and q["table_sha256"]==sha(prior/"gpu-credit.u32") and
+        v.get("credit_packet_schema","x369.credit-batch.v2")==schema,
         "generation requires actual currently observed native credit checkpoint")
-    return dict(minutes=0,kind="generation",credit_prior=str(prior),credit_acceptance_sha256=sha(receipt),
+    scope=dict(minutes=0,kind="generation",credit_prior=str(prior),credit_acceptance_sha256=sha(receipt),
         checkpoint_sha256=sha(cp),prompt=list(a.generation_prompt),steps=a.generation_steps)
+    if schema!="x369.credit-batch.v2":scope["credit_objective"]=schema
+    return scope
 
 def generation_bridge(a,local,source_head,prior,credit_digest):
     """Generation is a separately observed read-only checkpoint consumer.
@@ -249,6 +253,7 @@ def generation_bridge(a,local,source_head,prior,credit_digest):
 def campaign_scope(a,local,source_head):
     """Successive measured scopes, with an immutable prior cumulative prefix.
     No automatic retry, epoch replay or promotion of incomplete diagnostics."""
+    schema,rows,_,_=credit_mode(a)
     minutes=getattr(a,"credit_campaign_minutes",None)
     prior=getattr(a,"credit_campaign_prior",None)
     digest=getattr(a,"credit_campaign_prior_sha256",None)
@@ -256,7 +261,9 @@ def campaign_scope(a,local,source_head):
         require(prior is None and digest is None and a.credit_windows==WINDOWS and
             getattr(a,"credit_campaign_generation_prior",None) is None,
             "first qualification is exactly credit256")
-        return dict(minutes=0,start=0,max_windows=WINDOWS,first_end=WINDOWS,prior=None)
+        scope=dict(minutes=0,start=0,max_windows=WINDOWS,first_end=WINDOWS,prior=None)
+        if schema!="x369.credit-batch.v2":scope["credit_objective"]=schema
+        return scope
     require(minutes in (5,10,30) and prior is not None and digest is not None,
         "explicit fixed campaign and accepted predecessor")
     prior=prior.resolve(strict=True);receipt=prior/"display-accepted.json"
@@ -277,7 +284,8 @@ def campaign_scope(a,local,source_head):
         p["runtime_sha256"]==sha(prior/"display-runtime.json") and
         p["observer_finish_sha256"]==sha(prior/"runtime"/("observer_"+p["observer_id"])/"finish.json") and
         p["checkpoint_sha256"]==q["checkpoint_sha256"]==sha(cp) and cp.is_relative_to(prior/"checkpoint") and
-        p["table_sha256"]==q["table_sha256"]==sha(table) and table.stat().st_size==2268 and
+        p["table_sha256"]==q["table_sha256"]==sha(table) and table.stat().st_size==4*7*rows and
+        q.get("credit_packet_schema","x369.credit-batch.v2")==schema and
         q["native_device_execution"] is True and q["full_table_parity"] is True and
         display["positive_during"] is True and display["positive_after"] is True and
         type(p["windows"]) is int and p["windows"]==q["windows"] and WINDOWS<=p["windows"]<a.credit_windows,
@@ -287,9 +295,11 @@ def campaign_scope(a,local,source_head):
         require(outcome["duration_completed"] is True and q["duration_completed"] is True
             and p["duration_completed"] is True,"preceding full training duration not achieved")
     start=p["windows"]
-    return dict(minutes=minutes,start=start,max_windows=a.credit_windows,
+    scope=dict(minutes=minutes,start=start,max_windows=a.credit_windows,
         first_end=min(start+WINDOWS,a.credit_windows),prior=str(prior),
         prior_acceptance_sha256=digest,prior_table_sha256=p["table_sha256"],generation_bridge=bridge)
+    if schema!="x369.credit-batch.v2":scope["credit_objective"]=schema
+    return scope
 
 def validate_execution(a,core,d,r,root):
     from scripts import x369_device_lease as lease
@@ -333,7 +343,7 @@ def validate_execution(a,core,d,r,root):
         q=json.loads(packet.read_bytes())
         require(q["schema"]=="x369.generation.v1" and q["steps"]==work["steps"] and
             sha(path.parent/"oracle.json")==p["oracle_sha256"],"registered generation dispatch and oracle")
-    else:validate_packet_extent(json.loads(packet.read_bytes()),p["windows"])
+    else:validate_packet_extent(json.loads(packet.read_bytes()),p["windows"],schema=credit_mode(a)[0])
     require(os.environ.get("X369_REQUIRE_HEADLESS")!="1","explicit headless policy cannot be overridden")
     live=snapshot(local.device)
     delta(p["display_client"],live)  # same compositor/client lifetime, read-only
@@ -362,6 +372,7 @@ def publish_acceptance(a,p,pid,observer_id):
     require(cp.is_relative_to(a.output/"checkpoint") and sha(cp)==q["checkpoint_sha256"] and
         sha(a.output/"gpu-credit.u32")==q["table_sha256"] and q["native_device_execution"] is True and
         q["full_table_parity"] is True and q["source_head"]==p["core_head"] and
+        q.get("credit_packet_schema","x369.credit-batch.v2")==credit_mode(a)[0] and
         q["prepared_sha256"]==p["prepared_sha256"] and
         (p["workload"]["minutes"]!=0 or q["windows"]==WINDOWS) and
         p["workload"]["start"]<q["windows"]<=p["workload"]["max_windows"] and
