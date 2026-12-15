@@ -473,3 +473,12 @@ Source implementation only; added regression cases for extended device
 checkpoint identity and bounded rate accounting. Actual Rust/GLSL, full
 supervisor, raw source/receipt, hardware and sustained qualification remain
 unpaid. No CI and no change to the previously qualified checkpoints.
+
+Local testing after the continuation weld: all ten receipt/admission/rate
+unittest cases passed, including the direct learning predecessor, current
+lease change refusal, read-only generation bridge, and five wrong-bridge
+identity controls. The helper and test files were checked against exact
+Git blob hashes 701643a53b1fd19433866a46aa00a5e9cc4dddf1 and
+e0b28d71d0ce7e54afdc05e4a1b63382ee8421da. Tests used isolated fixture
+artifacts, existing require/sha definitions, and mocked git ancestry;
+no actual workstation device, observer, or full supervisor was exercised.

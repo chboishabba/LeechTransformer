@@ -117,6 +117,55 @@ class DeviceGenerationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.admit()
 
+    def test_continuation_after_exact_read_only_generation(self):
+        parent=self.root/"parent";parent.mkdir()
+        manifest_path=parent/"manifest.json"
+        manifest_path.write_text(json.dumps(self.manifest))
+        self.q["prepared_sha256"]=sha(manifest_path)
+        diag=json.loads((self.root/"history-discovery-diagnostic.json").read_text())
+        diag["prepared_sha256"]=self.q["prepared_sha256"]
+        self.write("history-discovery-diagnostic.json",diag,"diagnostic_sha256")
+        self.seal()
+        self.a.weld_parent_prepared=parent
+        self.a.weld_qualification=self.root
+        self.a.weld_qualification_sha256=self.a.weld_discovery_prior_sha256
+        with patch.object(owner.subprocess,"run",return_value=SimpleNamespace(returncode=0)):
+            self.assertEqual(owner.continuation_predecessor(self.a,self.local,"b"*40,self.cp)["discovery_receipt_sha256"],
+                             self.a.weld_qualification_sha256)
+            self.local.state.write_bytes(b"generation completed")
+            with self.assertRaises(ValueError):
+                owner.continuation_predecessor(self.a,self.local,"b"*40,self.cp)
+            bridge=self.root/"generation";bridge.mkdir()
+            g=dict(schema="x369.packed-display-weld-generation-accepted.v1",
+                discovery_receipt_sha256=self.a.weld_qualification_sha256,discovery_prior=str(self.root),
+                checkpoint_sha256=self.q["model_sha256"],core_head=self.q["core_head"],
+                prepared_sha256=self.q["prepared_sha256"],boot_id=self.q["boot_id"],
+                discovery_credit_sha256=self.q["credit_sha256"],source_head="b"*40,
+                lease_sha256=sha(self.local.state),observer_id="gen")
+            d=dict(schema="x369.resident.weld-generation.v1",checkpoint_sha256=g["checkpoint_sha256"],
+                source_head=g["core_head"],prepared_sha256=g["prepared_sha256"],preflight_sha256="p",
+                native_device_execution=True,output_parity=True,history_parity=True)
+            for name,key,value in (
+                ("generation-diagnostic.json","diagnostic_sha256",d),
+                ("display-progress.json","display_sha256",dict(positive_during=True,positive_after=True)),
+                ("display-runtime.json","runtime_sha256",dict(graphics_compute_verified=True,driver_sha256="driver")),
+                ("runtime/observer_gen/finish.json","observer_finish_sha256",
+                    dict(session_id="gen",boot_id="boot",host_observation_complete=True,errors=[]))):
+                f=bridge/name;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(json.dumps(value));g[key]=sha(f)
+            f=bridge/"display-weld-generation-accepted.json"
+            self.a.weld_generation_prior=bridge
+            def seal_bridge():
+                f.write_text(json.dumps(g))
+                self.a.weld_generation_prior_sha256=sha(f)
+            seal_bridge()
+            result=owner.continuation_predecessor(self.a,self.local,"b"*40,self.cp)
+            self.assertEqual(result["generation_receipt_sha256"],sha(f))
+            for k in ("discovery_credit_sha256","discovery_receipt_sha256","checkpoint_sha256","boot_id","lease_sha256"):
+                old=g[k];g[k]="wrong";seal_bridge()
+                with self.assertRaises(ValueError):
+                    owner.continuation_predecessor(self.a,self.local,"b"*40,self.cp)
+                g[k]=old;seal_bridge()
+
     def test_extended_device_checkpoint_is_not_host_copy(self):
         self.a.weld_parent_prepared=self.root/"parent"
         self.manifest["extension"]=dict(new_transitions=1000,new_asset_groups=2,delta_sha256="delta")
