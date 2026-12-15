@@ -123,6 +123,27 @@ def invoke(a):
             "semantic future objective requires reviewed causal source alignment")
         require("credit-batch-functional" in {s["name"] for s in g["steps"] if s["status"]=="PASS"},
             "future native acceptance missing")
+    panel_path=getattr(a,"target_panel",None);panel_hash=getattr(a,"target_panel_sha256",None)
+    require((panel_path is None)==(panel_hash is None),"paired native SLR target panel identity")
+    panel=None
+    if panel_path is not None:
+        require(semantic and p["architecture"].startswith("parallel-panel-v2-"),"target panel requires transported semantic future mode")
+        panel=verified(panel_path,panel_hash)
+        mask=panel.get("selected_mask");fit=panel.get("fit_prefix")
+        mandatory=panel.get("mandatory_mask");varying=panel.get("varying_authenticated_mask")
+        cap=panel.get("group_budget")
+        require(panel.get("schema")=="slr.observed-future-support-panel.v1" and
+            panel.get("source_sha256")==p["splits"]["train"]["sha256"] and
+            panel.get("horizon")==horizon and panel.get("train_only") is True and
+            panel.get("observed_consumer_sufficient") is True and
+            all(type(x) is int for x in (mask,fit,mandatory,varying,cap)) and
+            0<mask<8192 and 0<=mandatory<8192 and 0<varying<8192 and 0<cap<=13 and
+            mask&mandatory==mandatory and mask&varying!=0 and mask.bit_count()<=cap and
+            1<=fit<=min(4096,p["splits"]["train"]["windows"]),"native source-bound target panel")
+        require(digest(prepared/"train.tokens")==panel["source_sha256"],"target panel original train source changed")
+        # CORE independently verifies the panel on the original training
+        # prefix, and refuses a later collision before credit publication.
+        # No fit on development/heldout, no loss-equivalence claim.
     out=a.output.resolve();out.mkdir(mode=0o700,parents=True,exist_ok=False)
     checkpoint=None
     if a.checkpoint:
@@ -133,12 +154,14 @@ def invoke(a):
         require(digest(path)==p["splits"]["train"]["sha256"],"train stream changed")
         cmd=[b,"parallel-semantic-future-train" if semantic else "parallel-train" if parallel else "train",path,identity,out,str(a.max_new),*limits,checkpoint or "-"]
         if semantic:cmd.extend([str(horizon),str(weight)])
+        if panel:cmd.extend([str(mask),str(fit)])
     elif a.command=="evaluate":
         require(checkpoint is not None,"evaluation checkpoint required")
         path=prepared/(a.split+".tokens")
         require(digest(path)==p["splits"][a.split]["sha256"],"evaluation stream changed")
         cmd=[b,"parallel-semantic-future-eval" if semantic else "parallel-eval" if parallel else "eval",path,identity,checkpoint,str(p["majority_train_token"]),*limits]
         if semantic:cmd.extend([str(horizon),str(weight)])
+        if panel:cmd.extend([str(mask),str(fit)])
     elif a.command=="audit":
         require(checkpoint is not None,"audit checkpoint required")
         for key in ("train","development"):
@@ -155,6 +178,8 @@ def invoke(a):
     if semantic:registration.update(future_objective="authenticated-support-five-trit-v1",future_horizon=horizon,
         future_weight=weight,source_alignment_sha256=p["alignment_sha256"],
         pre_target_alignment_independently_proved=p.get("pre_target_alignment_independently_proved",False))
+    if panel:registration.update(target_panel_sha256=panel_hash,selected_target_mask=mask,
+        target_fit_prefix=fit,target_selection_train_only=True,full_loss_equivalence_claimed=False)
     if a.command=="evaluate":registration["split"]=a.split
     if a.command=="audit":registration["split"]="development"
     if a.command=="generate":registration.update(prompt=a.prompt,steps=a.steps)
@@ -220,6 +245,8 @@ def main():
             q.add_argument("--semantic-future",action="store_true")
             q.add_argument("--future-horizon",type=int,default=1)
             q.add_argument("--future-weight",type=int,default=1)
+            q.add_argument("--target-panel",type=Path,help="native SLR observed future-support-panel receipt")
+            q.add_argument("--target-panel-sha256")
         if name=="train":q.add_argument("--max-new",type=int,default=8)
         elif name=="evaluate":q.add_argument("--split",choices=SPLITS,required=True)
         elif name=="generate":
