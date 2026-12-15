@@ -13,15 +13,16 @@ from scripts.x369_packed_display_plan import require, sha
 # Exact reviewed source successor only; never relabel old native evidence.
 BASE_CORE="d22eaa71e17a5a68643990b99c848d5fb4617f06"
 STREAMED_CORE="8389ccdb499eae607f1218e4b62ab48b21da9f6b"
-CHAIN_CORE="eff329e8c2087275ee81790d992dbfa4742e4f2d"
-STREAMED_CORES=(STREAMED_CORE,CHAIN_CORE)
+QUALIFIED_CHAIN_CORE="eff329e8c2087275ee81790d992dbfa4742e4f2d"
+CHAIN_CORE="e342c85eab8208c323664b8fa9711326ff483f0b"
+STREAMED_CORES=(STREAMED_CORE,QUALIFIED_CHAIN_CORE,CHAIN_CORE)
 
 def parent_native_identity(a,q):
     if q["core_head"]==a.core_head:
         require(q["preflight_sha256"]==a.preflight_sha256,"same-core predecessor preflight")
     else:
-        require(a.core_head in STREAMED_CORES and q["core_head"] in (BASE_CORE,STREAMED_CORE) and
-                (q["core_head"]==BASE_CORE or a.core_head==CHAIN_CORE) and
+        require(a.core_head in STREAMED_CORES and q["core_head"] in (BASE_CORE,STREAMED_CORE,QUALIFIED_CHAIN_CORE) and
+                (q["core_head"]==BASE_CORE or a.core_head in (QUALIFIED_CHAIN_CORE,CHAIN_CORE)) and
                 q["schema"]=="x369.history-device-discovery.v1" and
                 q["status"]=="PASS_DEVICE_HISTORY_DISCOVERY",
                 "only exact streamed-native successor may reopen old device evidence")

@@ -12,6 +12,7 @@ import re
 import subprocess
 import stat
 import time
+import select
 from scripts.x369_packed_display_plan import (
     QUEUE_POLICY,OBSERVER_HEAD,WINDOWS,ONE_SHOT_LIMIT,require,sha,git,exact_tree,runtime_identity,
     validate_packet_extent,
@@ -56,7 +57,7 @@ def validate_counter_reply(q,pid,generation,device,uid):
         for k,v in q["counters"].items()),"invalid privileged KWin counter values")
     return q["counters"]
 
-def privileged_counters(pid,generation,device):
+def check_counter_helper():
     require(os.getuid()!=0 and os.geteuid()==os.getuid(),"normal user required")
     for p in (KWIN_HELPER,*KWIN_HELPER.parents):
         require(not p.is_symlink(),"symlink in installed KWin helper path")
@@ -67,12 +68,53 @@ def privileged_counters(pid,generation,device):
     mode=KWIN_HELPER.stat().st_mode
     require(stat.S_ISREG(mode) and not mode&(stat.S_ISUID|stat.S_ISGID)
         and sha(KWIN_HELPER)==sha(KWIN_HELPER_SOURCE),"installed helper differs from pinned source")
+def privileged_counters(pid,generation,device):
+    check_counter_helper()
     try:
         raw=subprocess.check_output(["/usr/bin/sudo","-n","--",str(KWIN_HELPER),
             pid,generation,device],text=True,timeout=2,stderr=subprocess.PIPE)
     except (OSError,subprocess.SubprocessError) as exc:
         raise ValueError("KWin counter helper refused; authenticate sudo in operator terminal") from exc
     return validate_counter_reply(json.loads(raw),pid,generation,device,os.getuid())
+
+class PersistentCounter:
+    """Only the existing pinned helper is privileged, not the GPU child."""
+    def __init__(self):
+        self.process=None;self.identity=None;self.failed=False;self.reads=0
+    def read(self,pid,generation,device):
+        require(not self.failed,"counter session failed; no retry")
+        try:
+            identity=(pid,generation,device)
+            if self.process is None:
+                check_counter_helper()
+                self.process=subprocess.Popen(["/usr/bin/sudo","-n","--",str(KWIN_HELPER),
+                    *identity,"--session"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                    stderr=None,bufsize=0)
+                self.identity=identity
+            require(identity==self.identity and self.process.poll() is None,"unchanged live KWin helper")
+            require(self.process.stdin.write(b"r")==1,"counter request")
+            deadline=time.monotonic()+2;raw=bytearray()
+            while not raw.endswith(b"\n"):
+                left=deadline-time.monotonic()
+                require(left>0 and select.select([self.process.stdout],[],[],left)[0],"counter response timeout")
+                data=os.read(self.process.stdout.fileno(),4096)
+                require(bool(data),"counter helper exited")
+                raw.extend(data)
+                require(len(raw)<=65536,"counter response extent")
+            require(raw.count(b"\n")==1,"exact one counter reply")
+            result=validate_counter_reply(json.loads(raw),pid,generation,device,os.getuid())
+            self.reads+=1
+            return result
+        except BaseException:
+            self.failed=True
+            raise
+    def close(self):
+        if self.process is None:return
+        p=self.process
+        try:
+            p.stdin.close()
+            require(p.wait(timeout=3)==0,"counter helper did not retire cleanly")
+        finally:p.stdout.close()
 
 def direct_counters(p,device):
     counters={}
@@ -83,7 +125,7 @@ def direct_counters(p,device):
             k,n=row;counters[k]=max(counters.get(k,0),n)
     return counters
 
-def snapshot(device,proc=Path("/proc")):
+def snapshot(device,proc=Path("/proc"),*,counter_read=privileged_counters):
     require(query("systemctl","show","display-manager.service","--property=ActiveState","--value")=="active",
             "display manager is not active")
     sessions=[]
@@ -106,7 +148,7 @@ def snapshot(device,proc=Path("/proc")):
             try:counters=direct_counters(p,device)
             except PermissionError:
                 require(proc==Path("/proc"),"fixture fdinfo access denied")
-                counters=privileged_counters(p.name,generation,device)
+                counters=counter_read(p.name,generation,device)
                 reader="sudo:"+sha(KWIN_HELPER_SOURCE)
             if counters:clients.append((p.name,generation,counters,reader))
         except (FileNotFoundError,ProcessLookupError,PermissionError):continue
@@ -125,8 +167,12 @@ def delta(a,b):
     return sum(b["counters"][k]-v for k,v in a["counters"].items())
 
 class DisplayProgress:
-    def __init__(self,device,output,*,sampler=snapshot):
-        self.device=device;self.output=output;self.sampler=sampler
+    def __init__(self,device,output,*,sampler=None):
+        self.device=device;self.output=output;self.counter_session=None
+        if sampler is None:
+            self.counter_session=PersistentCounter()
+            self.sampler=lambda dev:snapshot(dev,counter_read=self.counter_session.read)
+        else:self.sampler=sampler
         self.rows=[];self.last=None;self.last_movement=None;self.during=False
     def take(self,phase):
         row=self.sampler(self.device)
@@ -136,6 +182,8 @@ class DisplayProgress:
         if phase=="during" and change:self.during=True
         self.last=row
         return change
+    def close(self):
+        if self.counter_session is not None:self.counter_session.close()
     def before(self):
         self.take("before")
         end=time.monotonic()+5
@@ -163,6 +211,8 @@ class DisplayProgress:
         finally:
             write_atomic(self.output/"display-progress.json",dict(schema="x369.display-progress.v1",
                 device=self.device,samples=self.rows,positive_during=self.during,positive_after=after,
+                privileged_session_reads=0 if self.counter_session is None else self.counter_session.reads,
+                privileged_session_builds=int(self.counter_session is not None and self.counter_session.process is not None),
                 scanout_verified=False,physical_retirement_certified=False))
         return dict(positive_during=self.during,positive_after=after)
 

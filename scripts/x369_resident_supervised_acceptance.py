@@ -578,7 +578,14 @@ def parent(a):
                     primary=sys.exc_info()[1]
                     _,errors=lease.cleanup_supervised(p,token,monitor=monitor,primary=primary)
                     lease.require_cleanup(errors,primary)
-        finally:lease.GATE_OBSERVER=None
+        finally:
+            lease.GATE_OBSERVER=None
+            if monitor is not None:
+                primary=sys.exc_info()[1]
+                try:monitor.close()
+                except Exception as exc:
+                    if primary is None:raise
+                    if hasattr(primary,"add_note"):primary.add_note("counter session cleanup: "+repr(exc))
     if display is not None:publish_acceptance(a,display,p.pid,observer_id)
 
 def main():

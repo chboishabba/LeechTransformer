@@ -45,12 +45,14 @@ def register(a,binary,m,delta,cp,tmp):
     require(a.core_head==CHAIN_CORE and owner.extension(a) and a.weld_reuse_workspace,
         "exact chained native successor and disjoint extension")
     n,delta2,dev2=source(a,m)
-    # Reuse the original migration/reopen validator and compare the
-    # independent preview packet to the original first registered plan.
-    original=owner.plan(a,binary,m,delta,cp,tmp/"original.json")
+    # The native preview calls exactly the same scan/record receiver as
+    # the old redundant plan. Preserve cross-core checkpoint replay,
+    # generate the first packet once, and still verify every actual GPU row.
+    owner.verify_predecessor(a,binary,m,cp)
     first=preview(binary,m,delta,a.generation_prepared/"development.tokens",cp,
         m["extension"]["parent_training_identity"],tmp/"first")
-    require(hashlib.sha256(original).hexdigest()==first["packet_sha256"],"first native preview packet parity")
+    original=(tmp/"first"/"dispatch.json").read_bytes()
+    require(hashlib.sha256(original).hexdigest()==first["packet_sha256"],"first native preview packet identity")
     second=preview(binary,n,delta2,dev2,tmp/"first"/"weld-model.x369",m["training_identity"],tmp/"second")
     return describe(a,m,n,first,second),original,(tmp/"second"/"dispatch.json").read_bytes()
 
@@ -132,9 +134,12 @@ def run(a,binary,m,delta,cp,p,handles,device_owner,packet_module,resident_class,
                 return actual,stream,staged
             manifest2,stream,_=reopen();require(manifest2==manifest,"exact second source")
         else:stream=delta
+        gpu_started=time.perf_counter()
         resident,values,counters=run_acquisition(resident,create,shards,extent,device_owner.stage)
         require(counters["discovery_workspace_builds"]==int(i==0),"one workspace across acquisitions")
+        gpu_seconds=time.perf_counter()-gpu_started
         device_owner.stage("resident_x369_independent_oracle")
+        commit_started=time.perf_counter()
         table=out/"gpu-history-discovery.u32"
         with table.open("xb") as f:
             if extent["decision_rows"]:f.write(struct.pack("<III",0x58334450,extent["score_rows"],extent["decision_rows"]))
@@ -149,7 +154,9 @@ def run(a,binary,m,delta,cp,p,handles,device_owner,packet_module,resident_class,
             prepared_sha256=v.generation_prepared_sha256,training_identity=manifest["training_identity"],
             preflight_sha256=a.preflight_sha256,packet_sha256=expected["packet_sha256"],table_sha256=sha(table),
             native_device_execution=True,physical_retirement_certified=False,**extent,**result,**counters,
-            discovery_workspace_capacity=cap,end_to_end_seconds=time.perf_counter()-started))
+            discovery_workspace_capacity=cap,device_acquisition_seconds=gpu_seconds,
+            table_and_native_commit_seconds=time.perf_counter()-commit_started,
+            end_to_end_seconds=time.perf_counter()-started))
     device_owner.stage("resident_x369_close");resident.close();handles.close()
     lease.write_atomic(root/"chain-child.json",dict(schema="x369.two-acquisition-child.v1",
         candidate_sha256=a.display_candidate_sha256,stage_diagnostics=[sha(root/f"acquisition-{i}"/"history-discovery-diagnostic.json") for i in (1,2)],

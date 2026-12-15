@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import stat
 import sys
+import select
+import time
 
 def require(ok, msg):
     if not ok:
@@ -40,15 +42,30 @@ def collect(proc,pid,uid,generation,device,executable):
     return dict(schema="x369.kwin-counter-read.v1",pid=pid,uid=uid,
                 generation=generation,device=device,counters=counters)
 
+def serve(collect_one,source,sink,*,seconds=3600):
+    """Fixed identity, read-only bounded pipe protocol; EOF retires owner."""
+    deadline=time.monotonic()+seconds
+    while True:
+        left=deadline-time.monotonic()
+        if left<=0 or not select.select([source],[],[],left)[0]:return
+        # One byte at a time, no arbitrary paths, commands or changing PID.
+        op=source.read(1)
+        if not op:return
+        require(op==b"r","invalid counter session operation")
+        sink.write((json.dumps(collect_one(),allow_nan=False)+"\n").encode("ascii"))
+        sink.flush()
+
 def main():
-    require(os.geteuid()==0 and len(sys.argv)==4,"sudo helper PID GENERATION BDF")
+    require(os.geteuid()==0 and (len(sys.argv)==4 or
+        len(sys.argv)==5 and sys.argv[4]=="--session"),"sudo helper PID GENERATION BDF [--session]")
     uid=os.environ.get("SUDO_UID","")
     require(re.fullmatch(r"[1-9][0-9]*",uid),"invoking sudo UID required")
     exe=Path("/usr/bin/kwin_wayland").resolve(strict=True)
     s=exe.stat()
     require(s.st_uid==0 and stat.S_ISREG(s.st_mode) and not s.st_mode&0o022,
             "trusted system KWin executable required")
-    print(json.dumps(collect(Path("/proc"),sys.argv[1],int(uid),sys.argv[2],sys.argv[3],exe),
-                     allow_nan=False))
+    read=lambda:collect(Path("/proc"),sys.argv[1],int(uid),sys.argv[2],sys.argv[3],exe)
+    if len(sys.argv)==5:serve(read,sys.stdin.buffer,sys.stdout.buffer)
+    else:print(json.dumps(read(),allow_nan=False))
 
 if __name__=="__main__":main()

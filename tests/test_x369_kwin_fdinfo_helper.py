@@ -6,6 +6,19 @@ from scripts import x369_kwin_fdinfo_helper as h
 from scripts.x369_packed_display_execution import validate_counter_reply,delta
 
 class KWinCounterHelper(unittest.TestCase):
+    def test_fixed_session_protocol(self):
+        import os,threading
+        from io import BytesIO
+        r,w=os.pipe()
+        sink=BytesIO();calls=[]
+        with os.fdopen(r,"rb",buffering=0) as inp:
+            os.write(w,b"rr");os.close(w)
+            h.serve(lambda:(calls.append(1) or {"count":len(calls)}),inp,sink,seconds=1)
+        self.assertEqual(sink.getvalue(),b'{"count": 1}\n{"count": 2}\n')
+        r,w=os.pipe()
+        with os.fdopen(r,"rb",buffering=0) as inp:
+            os.write(w,b"x");os.close(w)
+            with self.assertRaises(ValueError):h.serve(lambda:self.fail("unexpected access"),inp,BytesIO(),seconds=1)
     def test_reply(self):
         d="0000:01:00.0"
         q=dict(schema="x369.kwin-counter-read.v1",pid="1965",uid=1000,generation="123",
