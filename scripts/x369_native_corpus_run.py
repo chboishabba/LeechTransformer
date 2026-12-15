@@ -43,6 +43,12 @@ def prepare(a):
         episode_steps=a.episode_steps,reset_policy="each contiguous micro-window resets history",
         objective="per-trit Hamming loss; exact token accuracy separate",splits={},
         original_splits_unchanged=True,unknown_near_duplicates_excluded=False)
+    if "source_append" in p:
+        # Preserve the original window producer's reviewed occurrence
+        # ancestry. Campaign admission independently compares prepared
+        # rows and the exact prior provenance; this is not authority
+        # to claim unknown near-duplicate or semantic independence.
+        manifest["source_append"]=p["source_append"]
     train_windows=set();train_targets=Counter()
     for split in SPLITS:
         path=source/(split+"_ids.npy")
