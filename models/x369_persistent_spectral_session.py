@@ -71,15 +71,16 @@ class NativeSpectralSession:
             except BlockingIOError:continue
             if n<=0:raise BrokenPipeError("native session write")
             a=a[n:]
-    def _read(self,end):
+    def _read(self,end,max_line=8192):
         while b"\n" not in self._buf:
             self._wait(end,True)
             try:chunk=os.read(self._out,4096)
             except BlockingIOError:continue
             if not chunk:raise EOFError("native session refused or exited")
             self._buf+=chunk
-            if len(self._buf)>8192:raise ValueError("native session response budget")
+            if len(self._buf)>max_line+4096:raise ValueError("native session response budget")
         line,self._buf=self._buf.split(b"\n",1)
+        if len(line)>max_line:raise ValueError("native session line budget")
         return line.decode("ascii")
     def query(self,*,current_generation,tolerance,provider):
         if self._owned:raise ValueError("use query_owned for native owned source")
@@ -202,6 +203,42 @@ class NativeSpectralSession:
             if not 0<=mask<=15 or mask & ~sum(1<<p for p in sectors):
                 raise ValueError("native dirty mask")
             return mask
+        except BaseException:
+            self.close();raise
+
+    def future_owned(self,*,current_generation,actors,pair_budget):
+        """Marshal exact admitted signed actors; native owner decides support.
+        Returned packets are host represented state, not a GPU learner.
+        Actor authority must come from the actual source, not this bridge.
+        """
+        if not self._owned or self._proc is None:raise ValueError("owned native session required")
+        actors=tuple(tuple(a) for a in actors)
+        if (type(pair_budget) is not int or not 0<=pair_budget<=4 or len(actors)>256
+                or any(len(a)!=8 or any(type(i) is not int or not 0<=i<16 for i in a) for a in actors)):
+            raise ValueError("future actor/budget packet")
+        identity=_generation(current_generation);end=time.monotonic()+90.
+        codes=" ".join(str(i) for a in actors for i in a)
+        try:
+            self._write(f"FUTURE_OWNED {identity} {pair_budget} {len(actors)} {codes}\n".encode("ascii"),end)
+            row=self._read(end).split()
+            if row==["REFUSE_FUTURE"]:return None
+            if len(row)!=5 or row[0]!="FUTURE":raise ValueError("native future response")
+            mandatory,retained,rounds,count=map(int,row[1:])
+            if (not 0<=mandatory<=15 or not 0<=retained<=15 or mandatory&~retained
+                    or not 0<=rounds<=4 or count!=retained.bit_count() or count>pair_budget):
+                raise ValueError("native future receipt range")
+            packets={}
+            n=self.width//4
+            for _ in range(count):
+                row=self._read(end,max_line=32+17*n).split()
+                if len(row)!=n+2 or row[0]!="PAIR":raise ValueError("native future pair shape")
+                p=int(row[1])
+                if not 0<=p<4 or p in packets or not retained&(1<<p):
+                    raise ValueError("native future pair identity")
+                packets[p]=tuple(map(_float,row[2:]))
+            return dict(generation=tuple(current_generation),mandatory_mask=mandatory,
+                        retained_mask=retained,backward_rounds=rounds,packets=packets,
+                        represented_pair_scope=True,native_resident_gpu=False)
         except BaseException:
             self.close();raise
 
