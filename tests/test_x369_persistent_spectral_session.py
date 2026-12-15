@@ -89,4 +89,36 @@ class PersistentSessionTest(unittest.TestCase):
             self.assertLessEqual(abs(d["score"]-16.),d["error_upper"])
             self.assertEqual(set(d["opened"]),{0,2})
 
+    def test_future_pair_cut_from_owned_source(self):
+        from models.x369_persistent_spectral_session import NativeSpectralSession
+        exe=os.environ.get("SL_SPECTRAL_SESSION_BIN")
+        if not exe:self.skipTest("explicit native SLR owned session binary required")
+        g=("01"*32,"02"*32,1,2);n=(*g[:2],2,3)
+        x=torch.arange(1,9,dtype=torch.float64)
+        w=torch.tensor([0.,0.,0.,0.,1e-100,0.,0.,-0.],dtype=x.dtype)
+        actor=[12,5,2,3,0,1,6,7]
+        with NativeSpectralSession(x,w,generation=g,executable=exe,owned=True) as s:
+            self.assertIsNone(s.future_owned(current_generation=g,actors=[actor],pair_budget=1))
+            d=s.future_owned(current_generation=g,actors=[actor],pair_budget=2)
+            self.assertEqual((d["mandatory_mask"],d["retained_mask"],d["backward_rounds"]),(4,5,1))
+            self.assertEqual(d["packets"],{0:(1.,2.),2:(5.,6.)})
+            s.transport_owned(actor,previous_generation=g,next_generation=n)
+            d=s.future_owned(current_generation=n,actors=[actor],pair_budget=2)
+            self.assertEqual(d["mandatory_mask"],1)
+            self.assertEqual(d["packets"],{0:(-5.,6.),2:(1.,2.)})
+            with self.assertRaises(EOFError):
+                s.future_owned(current_generation=g,actors=[actor],pair_budget=2)
+
+    def test_future_response_wide_packet(self):
+        from models.x369_persistent_spectral_session import NativeSpectralSession
+        exe=os.environ.get("SL_SPECTRAL_SESSION_BIN")
+        if not exe:self.skipTest("explicit native SLR owned session binary required")
+        g=("01"*32,"02"*32,1,2)
+        x=torch.arange(8192,dtype=torch.float64)
+        w=torch.zeros_like(x);w[4]=1.
+        with NativeSpectralSession(x,w,generation=g,executable=exe,owned=True) as s:
+            d=s.future_owned(current_generation=g,actors=[],pair_budget=1)
+            self.assertEqual(d["retained_mask"],4)
+            self.assertEqual(d["packets"][2],tuple(x.reshape(-1,8)[:,4:6].flatten().tolist()))
+
 if __name__=="__main__":unittest.main()
