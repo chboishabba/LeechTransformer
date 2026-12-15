@@ -43,18 +43,25 @@ def source(a,m,*,admission=True):
 CACHE_NAME="weld-model.features"
 
 def feature_audit(path):
-    found=[]
+    found=[];event=[]
     for line in path.read_text().splitlines():
         try:q=json.loads(line)
         except json.JSONDecodeError:continue
-        if isinstance(q,dict) and q.get("schema")=="x369.feature-cache-audit.v1":found.append(q)
-    require(len(found)==1,"one exact native feature credit audit")
-    q=found[0]
+        if not isinstance(q,dict):continue
+        if q.get("schema")=="x369.feature-cache-audit.v1":found.append(q)
+        elif q.get("schema")=="x369.event-cache-audit.v1":event.append(q)
+    require(len(found)==1 and len(event)==1,"one exact native history and event credit audit")
+    q=found[0];e=event[0]
     fields=("hits","misses","reused_rows","delta_rows","rebuilt_rows","retained_cells","dropped","capacity")
+    fields2=("fit_hits","discovery_hits","confirmation_hits","fit_misses","discovery_misses","confirmation_misses","suffix_rebases","reused_rows")
     require(all(type(q.get(k)) is int and q[k]>=0 for k in fields) and
-        q["retained_cells"]<=q["capacity"]<=250000,
-        "bounded native feature cache audit")
-    return q
+        all(type(e.get(k)) is int and e[k]>=0 for k in fields2) and
+        q["retained_cells"]<=q["capacity"]<=250000 and
+        sum(e[k] for k in fields2[:3])<=q["hits"] and
+        sum(e[k] for k in fields2[3:6])<=q["misses"] and
+        e["suffix_rebases"]<=sum(e[k] for k in fields2[3:6]) and e["reused_rows"]<=q["reused_rows"],
+        "bounded native feature and event cache audit")
+    return {**q,"event":e}
 
 def prior_cache(a,cp):
     from scripts.x369_native_corpus_run import verified

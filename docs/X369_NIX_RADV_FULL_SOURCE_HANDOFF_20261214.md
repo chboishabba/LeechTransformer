@@ -744,3 +744,48 @@ runtime or actual corpus performance. Native tests include a complete
 two-acquisition cached-vs-cold packet, transcript and model comparison,
 a nonzero cache-hit requirement, and final original-source equality.
 They remain unexecuted in the author environment (no Rust toolchain).
+
+
+## Recursive event credit and device-fitted signed proposals
+
+Core ddf61c3593293406c3b49fcdba5efd64891d3834 (research/x369-train-hot-fibre-20261215). The bounded
+X369FEATURE1 archive extends its exact key namespace to root and
+conditioned recursive event fit, discovery and independent asset-group
+confirmation. Original fit/discovery/confirm roles and root/leaf identities
+are retained. Discovery and confirmation retain (suffix baseline,target)
+pairs; they may reuse prior counts only when old suffix predictions on
+all original retained discovery/confirmation rows agree with the current
+fit shadow. A changed baseline rebuilds those entries. The fit projection
+is baseline-independent; recursive confirmation scores both the suffix
+and frozen root against the same underlying group counts. Unvisited
+changed-fibre entries are discarded. The existing cache cap and all
+original role, group-support, strict-gain and tie rules remain. Receipts
+carry per-family hits/misses, reused rows and suffix-rebase counts.
+
+Native proposal requests 16/17 now carry fit and discovery original
+weighted rows in one packed span, with the actual suffix/root baseline
+only on the discovery rows. The existing integer shader fits the three
+candidate modes from the fit partition and consumes those actual modes
+in the same workgroup for the signed discovery score. No host predicted
+leaf target is a proposal operand. Small and large sorted-span variants
+retain existing bounds, with explicit extra pass accounting. The existing
+mode audit request remains; actual winner and confirmation outputs still
+undergo full score-table parity. The CPU still determines root/child and
+confirmation query dependencies. This is not full device-owned adaptive
+acquisition and does not claim GPU-side persistence of the histograms.
+The extra fused fit may increase device work; no performance claim.
+
+Local independent Python reference (exact Git blob 6376af227674ff337075e955699bdd7db1e7965e)
+passed 6000 fit, 12000 signed, 28092 per-group confirmation, 12000 fused
+proposal and 6000 suffix-rebase comparisons. It models weighted original
+rows, four vocabulary charts, root branches and changed baseline. The
+registered host gate also runs actual proposal packet admission controls,
+including host leaf operand, missing/illegal baseline and malformed
+permutation refusals. Native tests include cache round-trip and rebase,
+nonzero event cache reuse, complete original native model/packet/transcript
+parity, and independent raw-row reference parity. Those native and GLSL
+tests are unexecuted here. No GPU execution, CI, lease changes or checkpoint
+mutation. Existing qualified eff329e8/c920c66 remains available. Full
+raw-row reopening, device-resident delta statistics, adaptive next-query
+ownership, full score table D2H elimination, TRAIN rate and quality remain
+open. Do not label the candidate physically qualified.
