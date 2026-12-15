@@ -12,7 +12,7 @@ import random
 import numpy as np
 from scripts.x369_corpus_admission import admit, digest, require, strict_json
 
-def windows(root, raw, tokenizer, *, length, counts, seed, gpt_format='reviewed-json'):
+def windows(root, raw, tokenizer, *, length, counts, seed, gpt_format='reviewed-json', prior=None):
     root = Path(root).resolve(strict=True)
     receipt = admit(raw, root)
     require(type(length) is int and length >= 2 and set(counts) == {"train", "development", "heldout"}
@@ -55,10 +55,28 @@ def windows(root, raw, tokenizer, *, length, counts, seed, gpt_format='reviewed-
         for _, _, _, w in pool:
             owners.setdefault(w, set()).add(split)
     arrays, index, dropped = {}, {}, {}
+    if prior is not None:
+        p,old_arrays=prior
+        require(p['length']==length and p['vocab']==vocab and p['seed']==seed and p['gpt_format']==gpt_format and
+            p['known_lineage_isolation'] is True and counts['train']>p['counts']['train'] and
+            all(counts[s]==p['counts'][s] for s in ('development','heldout')),
+            'append requires fixed tokenization and evaluation splits, strictly larger train source')
     for i, (split, pool) in enumerate(pools.items()):
         rng = random.Random(seed + 104729*i)
         rng.shuffle(pool)
         selected, seen = [], set()
+        if prior is not None:
+            # Original occurrence keys, not a new shuffle's convenient prefix.
+            original={(d,f,s):w for d,f,s,w in pool}
+            p,old_arrays=prior
+            old=old_arrays[split]
+            require(old.shape==(p['counts'][split],length) and len(p['index'][split])==len(old),
+                'prior window extent')
+            for j,k in enumerate(p['index'][split]):
+                key=(k['asset'],k['family'],k['token_start']);w=original.get(key)
+                require(w is not None and tuple(map(int,old[j]))==w and len(owners[w])==1 and w not in seen,
+                    'prior occurrence changed, duplicated or cross-split collision')
+                selected.append((*key,w));seen.add(w)
         for doc, family, start, w in pool:
             if len(owners[w]) != 1 or w in seen:
                 continue
@@ -91,15 +109,45 @@ def main():
     p.add_argument("--gpt-format",choices=("reviewed-json","plain-text"),default="reviewed-json")
     for k,n in (("train",1024),("development",128),("heldout",256)):
         p.add_argument("--"+k+"-rows",type=int,default=n)
+    p.add_argument('--prior-windows',type=Path)
+    p.add_argument('--prior-provenance-sha256')
+    p.add_argument('--prior-manifest',type=Path)
     a=p.parse_args()
     raw=a.manifest.read_bytes(); tok=a.tokenizer.read_bytes()
     require(digest(raw)==a.manifest_sha256 and digest(tok)==a.tokenizer_sha256,"input identity")
     import sentencepiece as spm
     tokenizer=spm.SentencePieceProcessor(model_proto=tok)
     require(tokenizer.get_piece_size()==a.vocab,"checkpoint tokenizer vocabulary")
+    prior=None;append=None
+    flags=(a.prior_windows,a.prior_provenance_sha256,a.prior_manifest)
+    require(all(flags) or not any(flags),'explicit prior source/provenance/manifest triple')
+    if all(flags):
+        old_root=a.prior_windows.resolve(strict=True)
+        old_raw=(old_root/'provenance.json').read_bytes();p0=strict_json(old_raw)
+        require(digest(old_raw)==a.prior_provenance_sha256 and p0['schema']=='x369.local-token-windows.v1' and
+            p0['tokenizer_sha256']==a.tokenizer_sha256,'prior tokenization identity')
+        old_manifest=a.prior_manifest.read_bytes()
+        require(digest(old_manifest)==p0['manifest_sha256'],'prior original asset manifest identity')
+        # The new admitted corpus must contain the same original assets
+        # and lineage. Paths may be rebased by the existing union owner.
+        old_assets={x['id']:{k:v for k,v in x.items() if k!='path'} for x in strict_json(old_manifest)['assets']}
+        new_assets={x['id']:{k:v for k,v in x.items() if k!='path'} for x in strict_json(raw)['assets']}
+        require(all(new_assets.get(k)==v for k,v in old_assets.items()),'prior asset revision/lineage changed')
+        old_arrays={}
+        for split in ('train','development','heldout'):
+            payload=(old_root/(split+'_ids.npy')).read_bytes()
+            require(digest(payload)==p0['array_sha256'][split],'prior array identity')
+            import io
+            old_arrays[split]=np.load(io.BytesIO(payload),allow_pickle=False)
+            require(old_arrays[split].dtype.kind in 'iu','prior token array type')
+        prior=(p0,old_arrays)
+        append=dict(prior_provenance_sha256=a.prior_provenance_sha256,
+            prior_manifest_sha256=p0['manifest_sha256'],prior_train_rows=p0['counts']['train'],
+            retained_occurrence_index=True,original_eval_arrays_unchanged=True)
     arrays,report=windows(a.root,raw,tokenizer,length=a.length,seed=a.seed,
         counts={k:getattr(a,k+"_rows") for k in ("train","development","heldout")},
-        gpt_format=a.gpt_format)
+        gpt_format=a.gpt_format,prior=prior)
+    if append is not None:report["source_append"]=append
     a.output.mkdir(mode=0o700)
     for split,arr in arrays.items():
         path=a.output/(split+"_ids.npy")
