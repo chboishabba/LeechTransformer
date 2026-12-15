@@ -1,0 +1,65 @@
+{
+  "schema": "x369.nix-radv.weld-discovery.operator.v1",
+  "evidence_class": "operator report; raw workstation receipt/diagnostic bytes not independently retrieved",
+  "source": {
+    "core_short": "d22eaa71",
+    "lila": "ff2974de22f528de93c50f065c40cdebfb276da9",
+    "supervisor_pre_arm_fix": "ff2974de22f528de93c50f065c40cdebfb276da9"
+  },
+  "scope": {
+    "status": "PASS_DEVICE_HISTORY_DISCOVERY",
+    "exit": 0,
+    "backend": "Nix RADV Vulkan",
+    "device": "RX 580",
+    "boot_id": "bb27d9b1-729c-466c-8d97-a66d619811a7",
+    "kernel_gpu_faults_reported": 0,
+    "counts_as_new_training": false,
+    "physical_retirement_certified": false
+  },
+  "host": {
+    "status": "PASS_BOUNDED_HOST_CANDIDATE",
+    "integrated_stages_passed": 6,
+    "integrated_stages_total": 6
+  },
+  "discovery": {
+    "shards": 2,
+    "pages": 57,
+    "candidates": 498402,
+    "score_rows": 493122,
+    "nonlinear_decision_rows": 5280,
+    "weighted_rows": 1768807,
+    "full_score_parity": true,
+    "table_sha256": "9839d1aa5d73d5f70a5bbdfdc7f4b12fc2131ba6e398ff2d276987466a63af85",
+    "model_sha256": "835534358370275d0b3c3caccf3dccdb07ad6dc18d99611523fa8eb8e97298d8",
+    "credit_sha256": "b6f1ba4849ce1c6ac7c99b6b5f549a3eaeea0a4d0c59a1a58c895129cbf812a7",
+    "stdout_sha256": "641c132da442a283206fbe45c7829730407a1ef818946658f64710b191f1578b"
+  },
+  "metrics": {
+    "submissions": 57,
+    "fence_waits": 57,
+    "workspace_builds": 2,
+    "full_table_readbacks": 2,
+    "submit_to_fence_ms": 236.86,
+    "wall_ms": 312.73,
+    "end_to_end_seconds": 46.81,
+    "host_upload_copy_bytes": 56406624,
+    "host_readback_copy_bytes": 5980824,
+    "allocated_payload_bytes": 15116076
+  },
+  "local_receipts": {
+    "directory": "/var/tmp/x369-resident-d22eaa71-display/display-run-ba3c151a-2",
+    "receipt_sha256": "177ee02ce03b95cc4aff5d7b300278811e6f6a2b5dad7ea187d7d4850f65e019",
+    "diagnostic_sha256": "5a080bc86e7fa2a5b4cf618f0e713dec41c8de476cb956dc6884de77c749d632"
+  },
+  "requalification": {
+    "same_boot_operational_continuation_reported": true,
+    "pre_arm_fix_tests_reported_passed": 3,
+    "pre_arm_fix_tests_reported_total": 3,
+    "physical_retirement_certified": false
+  },
+  "limits": [
+    "No raw receipt verification by assistant",
+    "Not new training, production token throughput, general hardware recovery, or full stack release",
+    "Three reported tests are existing unit tests, not exhaustive pre-arm disposition coverage"
+  ]
+}

@@ -289,3 +289,34 @@ the normal supervisor. No manual deletion, device reset, or reboot.
 Regenerate the display plan for the new exact committed source head before
 resuming discovery. Do not reuse a plan bound to the old checkout.
 CPU test sources added, not GPU execution or physical qualification.
+
+## 15 December — full native history discovery accepted (operator reported)
+
+[Operator report](receipts/x369_nix_radv_weld_discovery_operator_20261215.json)
+records PASS_DEVICE_HISTORY_DISCOVERY on the RX 580 using the existing
+Nix RADV closure, same boot, after the pre-arm latch correction
+[ff2974d](https://github.com/chboishabba/LeechTransformer/commit/ff2974de22f528de93c50f065c40cdebfb276da9).
+The resident discovery child validates its source, plan, shader and runtime
+identity before arming, and creates Vulkan handles only after arming.
+The pre-arm case retains the previous complete attempt and has no new
+armed attempt to consume. It is distinct from a killed armed child.
+The operator's fix retains passive full-boot journal, cursor, PID, empty
+KFD inventory and fresh KWin checks; the legacy marker cannot independently
+prove the primary cause or a reaped exit. Missing display capture is
+permitted for this pre-arm branch. This is scoped operational evidence,
+not general supervisor-latch or hardware recovery authority.
+The exact branch and fix are verified remotely; the raw incident
+and GPU receipts remain local.
+
+The six-stage integrated host candidate passed. Physical discovery
+processed 498402 candidates in two shards and 57 pages, 1768807 weighted
+rows, with full score parity and bit-identical reported model/credit/stdout.
+57 submissions and fence waits, 236.86 ms summed submit-to-fence,
+312.73 ms resident wall, 46.81 s end-to-end, zero reported kernel faults.
+This is not new training or a sustained token throughput result.
+The expensive host/verification path is now the dominant measured
+budget; the difference cannot be assigned to any specific function
+without phase timings. Do not repeat this discovery merely to obtain
+the same acceptance. Preserve the real predecessor and consume its
+verified outputs in the existing combined resident generation path.
+General physical retirement remains false; no routine reboot.
