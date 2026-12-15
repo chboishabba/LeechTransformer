@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import subprocess
 import time
-from scripts.x369_packed_display_plan import require,sha,validate_packet_extent,WINDOWS
+from scripts.x369_packed_display_plan import require,sha,validate_packet_extent,WINDOWS,credit_mode
 from scripts.x369_packed_display_execution import loaded_runtime,duration_disposition
 
 def save_table(path,raw):
@@ -27,6 +27,7 @@ def execute(a,core,d,r,display):
     from scripts.x369_nix_radv_runtime import loaded_identity
     loaded_identity(display["runtime"],driver_required=False)
 
+    schema,rows,credit_cmd,_=credit_mode(a)
     manifest,stream=credit_source(a)
     w=display["workload"];start=w["start"];cursor=start
     prior=Path(w["prior"])/"gpu-credit.u32"
@@ -53,12 +54,12 @@ def execute(a,core,d,r,display):
             end=min(cursor+WINDOWS,w["max_windows"])
             sub=batch_root/f"{cursor:08d}-{end:08d}";sub.mkdir(exist_ok=False)
             t=time.perf_counter()
-            raw=subprocess.check_output([str(binary),"parallel-credit-range-plan",str(stream),
+            raw=subprocess.check_output([str(binary),credit_cmd+"-range-plan",str(stream),
                 str(cursor),str(end)],timeout=30)
             if count==0:
                 require(hashlib.sha256(raw).hexdigest()==display["packet_sha256"],
                     "first actual range differs from registered bytes")
-            packet=json.loads(raw);validate_packet_extent(packet,end-cursor);validate_credit_packet(packet)
+            packet=json.loads(raw);validate_packet_extent(packet,end-cursor,schema=schema);validate_credit_packet(packet)
             save_table(sub/"dispatch.json",raw)
             owner.stage("resident_x369_campaign_submit")
             resident=ResidentX369(handles,packet,diagnostic=False,
@@ -68,17 +69,17 @@ def execute(a,core,d,r,display):
             owner.stage("resident_x369_campaign_retire")
             resident.close()
             values=result.pop("outputs");histories=result.pop("histories")
-            require(len(values)==1 and not histories and values[0].shape==(7,81),"actual GPU range table extent")
+            require(len(values)==1 and not histories and values[0].shape==(7,rows),"actual GPU range table extent")
             delta_path=sub/"delta.u32";save_table(delta_path,values[0].astype("<u4",copy=False).tobytes())
             require(sha(cumulative)==digest,"previous cumulative table changed")
             merged=sub/"cumulative.u32"
             owner.stage("resident_x369_campaign_native_merge")
-            raw=subprocess.check_output([str(binary),"parallel-credit-merge-range",str(stream),
+            raw=subprocess.check_output([str(binary),credit_cmd+"-merge-range",str(stream),
                 str(cursor),str(end),str(cumulative),str(delta_path),str(merged)],timeout=30)
             verified=json.loads(raw)
             require(verified["start"]==cursor and verified["end"]==end and
                 verified["new_windows"]==end-cursor and verified["new_transitions"]==packet["transitions"] and
-                verified["verified_gpu_rows"]==567 and merged.stat().st_size==2268,
+                verified["verified_gpu_rows"]==7*rows and merged.stat().st_size==4*7*rows,
                 "exact native range verification and merge")
             cumulative=merged;digest=sha(merged)
             lease.write_atomic(sub/"receipt.json",dict(schema="x369.resident.credit-range.v1",
@@ -98,7 +99,7 @@ def execute(a,core,d,r,display):
         require(manifest2==manifest and stream2==stream,"actual source changed during campaign")
         table=a.output/"gpu-credit.u32";save_table(table,cumulative.read_bytes())
         owner.stage("resident_x369_campaign_terminal_replay")
-        raw=subprocess.check_output([str(binary),"parallel-credit-commit",str(stream),
+        raw=subprocess.check_output([str(binary),credit_cmd+"-commit",str(stream),
             manifest["training_identity"],str(cursor),str(table),str(a.output/"checkpoint"),
             "10000000","1000000000","24"],timeout=90)
         accepted=json.loads(raw);cp=a.output/"checkpoint"/accepted["checkpoint"]
@@ -109,7 +110,7 @@ def execute(a,core,d,r,display):
             preflight_sha256=a.preflight_sha256,prepared_sha256=a.credit_prepared_sha256,
             source_head=a.core_head,packet_sha256=display["packet_sha256"],table_sha256=sha(table),
             checkpoint_sha256=sha(cp),native_device_execution=True,full_table_parity=True,
-            credit_packet_schema="x369.credit-batch.v2",campaign_minutes=w["minutes"],
+            credit_packet_schema=schema,campaign_minutes=w["minutes"],
             prior_windows=start,new_windows=cursor-start,new_transitions=new_transitions,
             disjoint_ranges=count,active_seconds=active_seconds,end_to_end_seconds=elapsed,
             actual_training_transitions_per_second=new_transitions/elapsed,
