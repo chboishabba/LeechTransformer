@@ -76,7 +76,8 @@ class SealedCommitTests(unittest.TestCase):
             table.write_bytes(expected.read_bytes())
             pin={key:sha(proof/name) for name,key in PREVIEW_FILES.items()}
             pin.update(input_model_sha256=sha(cp),input_credit_sha256=sha(cp.with_suffix(".credit")),
-                input_delta_sha256=sha(delta),input_dev_sha256=sha(dev),stream_credit_audit={"test":1})
+                input_delta_sha256=sha(delta),input_dev_sha256=sha(dev),stream_credit_audit={"test":1},
+                input_feature_cache_sha256=None,feature_cache_audit={"test":2})
             m={"extension":{"new_transitions":4,"new_asset_groups":1}}
             a=SimpleNamespace(generation_prepared=d)
             def native(cmd,timeout):
@@ -98,5 +99,6 @@ class SealedCommitTests(unittest.TestCase):
                 self.assertEqual(q["commit_mode"],"sealed_full_table")
                 self.assertEqual(sha(out/"weld-model.x369"),pin["model_sha256"])
                 self.assertEqual(sha(out/"weld-model.credit"),pin["credit_sha256"])
+                self.assertEqual(sha(out/"weld-model.features"),pin["feature_cache_sha256"])
 
 if __name__=="__main__":unittest.main()

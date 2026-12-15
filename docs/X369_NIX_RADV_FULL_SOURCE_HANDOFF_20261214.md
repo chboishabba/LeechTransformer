@@ -701,3 +701,31 @@ pipe two-response and invalid-command controls passed. Native compilation,
 full Python integration and real helper/sudo behavior are unpaid here.
 The underlying TRAIN throughput, persistent hot-fibre sufficient
 statistics, autonomous GPU selection and language quality are open.
+
+
+## Persistent hot-fibre credit successor
+
+Core a537e1b904e86ec445e92fd23b0bbbf08f0f5cee. A separate bounded X369FEATURE1 archive retains exact
+fit and validation target histograms for candidate features in each of
+the three history consumers, keyed by original pair and feature code.
+An authenticated prior sidecar is reopened at the original checkpoint
+identity; existing histogram cells receive only newly acquired group
+rows. Missing/capacity-evicted entries rebuild from the complete
+affected evidence. Touched entries not visited are discarded.
+Unchanged entries retain exact credit. Native marginal and signed
+score guards and complete actual GPU table verification remain.
+Cache capacity is at most 250000 logical cells, reserved within the
+existing 10M-cell budget. The GPU packet and X369WELD3/X369ECREDIT1
+canonical formats are unchanged. The cache is published only after
+actual table parity and bound in the terminal receipt; a historical
+checkpoint without a cache uses cold acquisition. A corrupt admitted
+sidecar is refused, not silently replaced.
+
+This is persistent history feature credit, not a persistent full
+event confirmation/recursive bank cache or device-owned adaptive
+selection. Original raw rows are still reopened for the shader and
+full-table D2H remains. Native tests exercise two-acquisition exact
+histogram continuation, cold/cached equivalence, stale/identity/tail
+refusals and model/packet/transcript parity. The new source must pass
+the existing host gate before physical use. No actual throughput
+improvement claimed.

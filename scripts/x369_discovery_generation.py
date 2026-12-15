@@ -14,15 +14,16 @@ from scripts.x369_packed_display_plan import require, sha
 BASE_CORE="d22eaa71e17a5a68643990b99c848d5fb4617f06"
 STREAMED_CORE="8389ccdb499eae607f1218e4b62ab48b21da9f6b"
 QUALIFIED_CHAIN_CORE="eff329e8c2087275ee81790d992dbfa4742e4f2d"
-CHAIN_CORE="a8e0161d77382e80826a1a244cbb80eb80c40507"
-STREAMED_CORES=(STREAMED_CORE,QUALIFIED_CHAIN_CORE,CHAIN_CORE)
+SEALED_CHAIN_CORE="a8e0161d77382e80826a1a244cbb80eb80c40507"
+CHAIN_CORE="a537e1b904e86ec445e92fd23b0bbbf08f0f5cee"
+STREAMED_CORES=(STREAMED_CORE,QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,CHAIN_CORE)
 
 def parent_native_identity(a,q):
     if q["core_head"]==a.core_head:
         require(q["preflight_sha256"]==a.preflight_sha256,"same-core predecessor preflight")
     else:
-        require(a.core_head in STREAMED_CORES and q["core_head"] in (BASE_CORE,STREAMED_CORE,QUALIFIED_CHAIN_CORE) and
-                (q["core_head"]==BASE_CORE or a.core_head in (QUALIFIED_CHAIN_CORE,CHAIN_CORE)) and
+        require(a.core_head in STREAMED_CORES and q["core_head"] in (BASE_CORE,STREAMED_CORE,QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE) and
+                (q["core_head"]==BASE_CORE or a.core_head in (QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,CHAIN_CORE)) and
                 q["schema"]=="x369.history-device-discovery.v1" and
                 q["status"]=="PASS_DEVICE_HISTORY_DISCOVERY",
                 "only exact streamed-native successor may reopen old device evidence")
@@ -77,6 +78,10 @@ def observed(root, pin, core_head, preflight_sha256, prepared_sha256, manifest, 
             display["positive_during"] is True and display["positive_after"] is True and
             runtime["graphics_compute_verified"] is True,
             "observed device discovery parity")
+    if "feature_cache_sha256" in q:
+        require(q["counts_as_new_training"] is True and
+            sha(root/"weld-model.features")==q["feature_cache_sha256"]==diag["feature_cache_sha256"] and
+            q["feature_cache_audit"]==diag["feature_cache_audit"],"actual retained feature credit")
     if q["counts_as_new_training"]:
         require(diag["new_transitions"]==q["new_transitions"] and diag["new_asset_groups"]==q["new_asset_groups"] and
                 q["delta_sha256"]==manifest["extension"]["delta_sha256"] and

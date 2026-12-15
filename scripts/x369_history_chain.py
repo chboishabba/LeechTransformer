@@ -40,21 +40,52 @@ def source(a,m,*,admission=True):
         require(sha(delta)==n["extension"]["delta_sha256"],"registered delta bytes")
     return n,delta,dev
 
-def preview(binary,m,delta,dev,cp,old_id,out):
+CACHE_NAME="weld-model.features"
+
+def feature_audit(path):
+    found=[]
+    for line in path.read_text().splitlines():
+        try:q=json.loads(line)
+        except json.JSONDecodeError:continue
+        if isinstance(q,dict) and q.get("schema")=="x369.feature-cache-audit.v1":found.append(q)
+    require(len(found)==1,"one exact native feature credit audit")
+    q=found[0]
+    fields=("hits","misses","reused_rows","delta_rows","rebuilt_rows","retained_cells","dropped","capacity")
+    require(all(type(q.get(k)) is int and q[k]>=0 for k in fields) and
+        q["retained_cells"]<=q["capacity"]<=250000,
+        "bounded native feature cache audit")
+    return q
+
+def prior_cache(a,cp):
+    from scripts.x369_native_corpus_run import verified
+    r=verified(a.weld_qualification/"receipt.json",a.weld_qualification_sha256)
+    pin=r.get("feature_cache_sha256")
+    if pin is None:
+        # A historical checkpoint may predate the cache. Never silently
+        # reuse a sidecar whose bytes are not in its actual receipt.
+        return None
+    p=cp.parent/CACHE_NAME
+    require(sha(p)==pin,"observed prior feature cache identity")
+    return p
+
+def preview(binary,m,delta,dev,cp,old_id,out,cache=None):
     out.mkdir()
     target=out/"weld-model.x369";packet=out/"dispatch.json"
     started=time.perf_counter()
     transcript=out/"expected-table.u32"
     report=out/"discovery-quality.jsonl";stderr=out/"discovery-commit.stderr"
     with report.open("xb") as f,stderr.open("xb") as err:
-        subprocess.run(list(map(str,[binary,"history-local-discovery-seal",cp.with_suffix(".credit"),
-            cp,delta,dev,old_id,m["training_identity"],packet,target,*owner.LIMITS,transcript])),
+        subprocess.run(list(map(str,[binary,"history-local-discovery-seal-cached",cp.with_suffix(".credit"),
+            cp,delta,dev,old_id,m["training_identity"],packet,target,*owner.LIMITS,transcript,
+            cache if cache is not None else "-",out/CACHE_NAME])),
             stdout=f,stderr=err,check=True,timeout=90)
     q=json.loads(report.read_bytes())
     require(q["schema"]=="x369.history-weld-quality.v1" and q["tokens"]==q["packed_ft_parity_tokens"]==
         m["splits"]["development"]["transitions"],"native preview reopen parity")
     audit=owner.stream_audit(stderr,m)
-    return dict(packet_sha256=sha(packet),model_sha256=sha(target),credit_sha256=sha(target.with_suffix(".credit")),
+    feature=feature_audit(stderr)
+    return dict(feature_cache_sha256=sha(out/CACHE_NAME),feature_cache_audit=feature,
+        input_feature_cache_sha256=None if cache is None else sha(cache),packet_sha256=sha(packet),model_sha256=sha(target),credit_sha256=sha(target.with_suffix(".credit")),
         stdout_sha256=sha(report),stderr_sha256=sha(stderr),expected_table_sha256=sha(transcript),
         input_model_sha256=sha(cp),input_credit_sha256=sha(cp.with_suffix(".credit")),
         input_delta_sha256=sha(delta),input_dev_sha256=sha(dev),
@@ -77,10 +108,10 @@ def register(a,binary,m,delta,cp,tmp):
     # generate the first packet once, and still verify every actual GPU row.
     owner.verify_predecessor(a,binary,m,cp)
     first=preview(binary,m,delta,a.generation_prepared/"development.tokens",cp,
-        m["extension"]["parent_training_identity"],tmp/"first")
+        m["extension"]["parent_training_identity"],tmp/"first",prior_cache(a,cp))
     original=(tmp/"first"/"dispatch.json").read_bytes()
     require(hashlib.sha256(original).hexdigest()==first["packet_sha256"],"first native preview packet identity")
-    second=preview(binary,n,delta2,dev2,tmp/"first"/"weld-model.x369",m["training_identity"],tmp/"second")
+    second=preview(binary,n,delta2,dev2,tmp/"first"/"weld-model.x369",m["training_identity"],tmp/"second",tmp/"first"/CACHE_NAME)
     return describe(a,m,n,first,second),original,(tmp/"second"/"dispatch.json").read_bytes()
 
 def packets(a,p,m,packet_module,first_raw,second_raw):
@@ -95,19 +126,22 @@ def packets(a,p,m,packet_module,first_raw,second_raw):
     root=(a.display_candidate.parent if getattr(a,"display_candidate",None) is not None else a.output)/"preview"
     for directory,expected,(_,extent),manifest in zip(("first","second"),(first,second),stages,(m,n)):
         verify_preview(root/directory,expected,extent,manifest)
-    require(second["input_model_sha256"]==first["model_sha256"] and second["input_credit_sha256"]==first["credit_sha256"],
+    require(second["input_model_sha256"]==first["model_sha256"] and second["input_credit_sha256"]==first["credit_sha256"] and
+        second["input_feature_cache_sha256"]==first["feature_cache_sha256"],
         "sealed second native input identity")
     cap=packet_module.discovery_workspace_capacity(shard["packet"] for shards,_ in stages for shard,_ in shards)
     return n,stages,list(cap)
 
 PREVIEW_FILES={"dispatch.json":"packet_sha256","weld-model.x369":"model_sha256",
     "weld-model.credit":"credit_sha256","discovery-quality.jsonl":"stdout_sha256",
-    "discovery-commit.stderr":"stderr_sha256","expected-table.u32":"expected_table_sha256"}
+    "discovery-commit.stderr":"stderr_sha256","expected-table.u32":"expected_table_sha256",
+    CACHE_NAME:"feature_cache_sha256"}
 
 def verify_preview(root,p,extent,m):
     require(all(sha(root/name)==p[key] for name,key in PREVIEW_FILES.items()),"immutable native preview bytes")
     require((root/"expected-table.u32").stat().st_size==12*(extent["candidate_count"]+int(extent["decision_rows"]>0)) and
-        owner.stream_audit(root/"discovery-commit.stderr",m)==p["stream_credit_audit"],
+        owner.stream_audit(root/"discovery-commit.stderr",m)==p["stream_credit_audit"] and
+        feature_audit(root/"discovery-commit.stderr")==p["feature_cache_audit"],
         "complete sealed transcript and original audit")
 
 def commit_sealed(a,binary,m,stream,cp,table,out,root,expected,extent,reopen):
@@ -115,6 +149,9 @@ def commit_sealed(a,binary,m,stream,cp,table,out,root,expected,extent,reopen):
     dev=a.generation_prepared/"development.tokens"
     require(sha(cp)==expected["input_model_sha256"] and sha(cp.with_suffix(".credit"))==expected["input_credit_sha256"] and
         sha(stream)==expected["input_delta_sha256"] and sha(dev)==expected["input_dev_sha256"],"actual staged checkpoint/source binding")
+    cache=cp.parent/CACHE_NAME
+    require(expected["input_feature_cache_sha256"] is None or
+        sha(cache)==expected["input_feature_cache_sha256"],"actual prior feature cache")
     # The native verifier compares every byte of the ACTUAL device table.
     # Expected scores were computed once in the same original record pass,
     # not supplied to the shader. Any mismatch refuses all publication.
@@ -128,7 +165,7 @@ def commit_sealed(a,binary,m,stream,cp,table,out,root,expected,extent,reopen):
     # Deterministic replay of the same scores selects the same model.
     # Publish the already reopened native model and canonical credit,
     # only after complete actual device parity and source revalidation.
-    for name in ("weld-model.x369","weld-model.credit","discovery-quality.jsonl","discovery-commit.stderr"):
+    for name in ("weld-model.x369","weld-model.credit","discovery-quality.jsonl","discovery-commit.stderr",CACHE_NAME):
         with (root/name).open("rb") as f,(out/name).open("xb") as dst:
             shutil.copyfileobj(f,dst,1<<20);dst.flush();os.fsync(dst.fileno())
         require(sha(out/name)==expected[PREVIEW_FILES[name]],"exact verified native publication")
@@ -138,7 +175,8 @@ def commit_sealed(a,binary,m,stream,cp,table,out,root,expected,extent,reopen):
     return dict(model_sha256=expected["model_sha256"],credit_sha256=expected["credit_sha256"],
         stdout_sha256=expected["stdout_sha256"],full_score_parity=True,counts_as_new_training=True,
         new_transitions=m["extension"]["new_transitions"],new_asset_groups=m["extension"]["new_asset_groups"],
-        stream_credit_audit=expected["stream_credit_audit"],commit_mode="sealed_full_table",
+        stream_credit_audit=expected["stream_credit_audit"],feature_cache_sha256=expected["feature_cache_sha256"],
+        feature_cache_audit=expected["feature_cache_audit"],commit_mode="sealed_full_table",
         sealed_device_table_sha256=sha(out/"sealed-device-table.json"))
 
 def stage_args(a,out,cp,*,second=False,prior_pin=None):
@@ -254,6 +292,8 @@ def publish(a,p,pid,observer_id,local,lease,publish_one):
         expected=p["chain"]["previews"][i-1]
         require(all(q[k]==expected[k] for k in ("model_sha256","credit_sha256","stdout_sha256","packet_sha256")) and
             q["commit_mode"]=="sealed_full_table" and q["table_sha256"]==expected["expected_table_sha256"] and
+            sha(out/CACHE_NAME)==q["feature_cache_sha256"]==expected["feature_cache_sha256"] and
+            q["feature_cache_audit"]==expected["feature_cache_audit"] and
             sha(out/"sealed-device-table.json")==q["sealed_device_table_sha256"] and
             json.loads((out/"sealed-device-table.json").read_bytes())==dict(schema="x369.sealed-device-table.v1",
                 bytes=(out/"gpu-history-discovery.u32").stat().st_size,full_score_parity=True),
@@ -283,6 +323,7 @@ def publish(a,p,pid,observer_id,local,lease,publish_one):
         bounded_rate_pass=totals/seconds>=900,discovery_workspace_builds=1,
         registration_seconds=p["chain_registration_seconds"],child_seconds=child["end_to_end_seconds"],
         native_preview_seconds=[v["preview_seconds"] for v in p["chain"]["previews"]],
+        feature_cache_audits=[v["feature_cache_audit"] for v in p["chain"]["previews"]],
         acquisition_seconds=[json.loads((root/f"acquisition-{i}"/"history-discovery-diagnostic.json").read_bytes())["device_acquisition_seconds"] for i in (1,2)],
         commit_seconds=[json.loads((root/f"acquisition-{i}"/"history-discovery-diagnostic.json").read_bytes())["table_and_native_commit_seconds"] for i in (1,2)],
         commit_mode="sealed_full_table",
