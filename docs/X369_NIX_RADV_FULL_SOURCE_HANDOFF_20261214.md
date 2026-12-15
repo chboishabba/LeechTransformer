@@ -646,3 +646,58 @@ unpaid. The two-acquisition candidate is source-implemented and locally
 reference tested only. Actual native build, integrated supervisor
 qualification, physical parity, 900 tok/s and coherent 128-token
 generation are still pending. No intermediate workstation run requested.
+
+
+## 15 December — TRAIN throughput candidate, not physical acceptance
+
+The operator qualified eff329e8 / c920c66: 4096 generated tokens,
+zero reported GPU faults, two actual acquisitions in one workspace,
+2016 new targets in 171.01 charged seconds (11.79 tok/s).
+The 900 tok/s TRAIN floor failed. Generation reached 1036.75 tok/s
+end-to-end on the final checkpoint; baseline generation used a different
+initial corpus, so diversity change is not an isolated learning effect.
+
+Candidate core a8e0161d77382e80826a1a244cbb80eb80c40507 (research/x369-train-hot-fibre-20261215).
+Retain the original eff329e8 and c920c66 branches and all actual
+checkpoints. The new candidate must compile and pass the same native
+host gate, including exact native transcript equality and seven
+negative controls. It uses the actual vocabulary chart's canonical
+logical work factor (1408 for vocab 2048, versus uniform 4096),
+without increasing the 1B/10M limits or physical shader bounds.
+Sparse held-out feature credit computes modes once per bucket,
+and sort keys are computed once. This does not yet retain complete
+per-feature histograms across acquisitions.
+
+The chained registration computes the first packet once, then the
+second packet once. It stores separate native expected score/decision
+transcripts, native preview models, canonical credit, and source/audit
+identities. The shader sees only the original packet. Each actual
+device table is compared in full by the native verifier before the
+sealed native model/credit is published; a changed byte, wrong extent,
+or changed source refuses publication. Full historical native replay
+remains available in the single-acquisition owner. This is a verified
+host-planned commit, not autonomous GPU-only learning. No oracle values
+are supplied to device scoring. D2H full-table transfer remains.
+Timing receipts separate registration, native previews, device
+acquisition and native verification/publication.
+
+The candidate launches one bounded privileged KWin counter reader
+per supervised run, not one sudo process per poll. It still checks
+KWin UID, executable, generation, BDF and counter continuity, and
+retains the existing independent host collector and journal checks.
+Install the new reviewed helper at a SEPARATE root-owned path so the
+previous qualified branch remains usable:
+```sh
+sudo install -o root -g root -m 0755 scripts/x369_kwin_fdinfo_helper.py /usr/local/libexec/x369-kwin-fdinfo-session-v1
+```
+No global ptrace-policy change, no broad sudo rule, no root GPU
+execution. This installation is a deliberate operator operation,
+not performed by the author. No GPU execution requested until host
+qualification and review of the combined candidate. No CI.
+
+Local independent Python weighted-score equivalence: 180 randomized
+cases; chart-envelope check over vocabularies 2..65536; fixed read-only
+pipe two-response and invalid-command controls passed. Native compilation,
+full Python integration and real helper/sudo behavior are unpaid here.
+The underlying TRAIN throughput, persistent hot-fibre sufficient
+statistics, autonomous GPU selection and language quality are open.

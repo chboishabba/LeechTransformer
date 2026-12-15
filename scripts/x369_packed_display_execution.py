@@ -45,7 +45,7 @@ def engine_rows(text,device):
     if not client.isdecimal() or m is None:return None
     return client,int(m.group(1))
 
-KWIN_HELPER=Path("/usr/local/libexec/x369-kwin-fdinfo")
+KWIN_HELPER=Path("/usr/local/libexec/x369-kwin-fdinfo-session-v1")
 KWIN_HELPER_SOURCE=Path(__file__).with_name("x369_kwin_fdinfo_helper.py")
 
 def validate_counter_reply(q,pid,generation,device,uid):

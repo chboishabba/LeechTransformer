@@ -57,4 +57,46 @@ class ChainWorkspaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_acquisition(None,FakeResident,rows,dict(extent(rows),candidate_count=3),lambda s:None)
 
+class SealedCommitTests(unittest.TestCase):
+    def test_actual_table_is_required_before_publication(self):
+        import hashlib,json,tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from scripts.x369_history_chain import PREVIEW_FILES,commit_sealed
+        def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t);proof=d/"proof";proof.mkdir();out=d/"output";out.mkdir()
+            cp=d/"parent.x369";cp.write_bytes(b"old model");cp.with_suffix(".credit").write_bytes(b"old credit")
+            delta=d/"delta.tokens";delta.write_bytes(b"delta")
+            dev=d/"development.tokens";dev.write_bytes(b"dev")
+            table=out/"gpu-history-discovery.u32"
+            for name in PREVIEW_FILES:(proof/name).write_bytes(name.encode())
+            expected=proof/"expected-table.u32";expected.write_bytes(bytes(range(24)))
+            table.write_bytes(expected.read_bytes())
+            pin={key:sha(proof/name) for name,key in PREVIEW_FILES.items()}
+            pin.update(input_model_sha256=sha(cp),input_credit_sha256=sha(cp.with_suffix(".credit")),
+                input_delta_sha256=sha(delta),input_dev_sha256=sha(dev),stream_credit_audit={"test":1})
+            m={"extension":{"new_transitions":4,"new_asset_groups":1}}
+            a=SimpleNamespace(generation_prepared=d)
+            def native(cmd,timeout):
+                if Path(cmd[-2]).read_bytes()!=Path(cmd[-1]).read_bytes():
+                    import subprocess
+                    raise subprocess.CalledProcessError(1,cmd)
+                return json.dumps(dict(schema="x369.sealed-device-table.v1",bytes=24,full_score_parity=True)).encode()
+            with patch("scripts.x369_history_chain.verify_preview"),patch("scripts.x369_history_chain.subprocess.check_output",side_effect=native):
+                args=(a,"binary",m,delta,cp,table,out,proof,pin,{},lambda:(m,delta,cp))
+                table.write_bytes(bytes([255])+expected.read_bytes()[1:])
+                import subprocess
+                with self.assertRaises(subprocess.CalledProcessError):commit_sealed(*args)
+                self.assertFalse((out/"weld-model.x369").exists())
+                table.write_bytes(expected.read_bytes());delta.write_bytes(b"tampered")
+                with self.assertRaises(ValueError):commit_sealed(*args)
+                self.assertFalse((out/"weld-model.x369").exists())
+                delta.write_bytes(b"delta")
+                q=commit_sealed(*args)
+                self.assertEqual(q["commit_mode"],"sealed_full_table")
+                self.assertEqual(sha(out/"weld-model.x369"),pin["model_sha256"])
+                self.assertEqual(sha(out/"weld-model.credit"),pin["credit_sha256"])
+
 if __name__=="__main__":unittest.main()
