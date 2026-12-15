@@ -12,7 +12,7 @@ def publish(path,row):
     from scripts.x369_process_owner_learning import durable_receipt
     durable_receipt(path,row)
 
-def prepare(a,*,predecessor=None,stability=False):
+def prepare(a,*,predecessor=None,stability=False,sequential=False):
     from scripts.x369_source_acceptance import source_identity
     from scripts.x369_p0_learner import run_lock
     original=a.spec.resolve(strict=True);parent=a.parent_run.resolve(strict=True)
@@ -32,7 +32,9 @@ end,_=chain(d,r)
 require(end==8,'original latest committed cursor must be 8')
 print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
 """
-    with run_lock(parent):
+    from contextlib import ExitStack
+    with ExitStack() as locks:
+        locks.enter_context(run_lock(parent))
         assets=json.loads(subprocess.check_output([sys.executable,"-c",probe,str(original),str(parent)],
             cwd=old_checkout,timeout=90,text=True))
         old=read(original)
@@ -42,22 +44,38 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
         link=dict(run=str(parent),step=8,registration_sha256=sha(parent/"registration.json"),
             receipt_sha256=sha(parent/"receipt_000008.json"))
         original_sha=sha(original);specs={};authorities={}
-        for label in (("uninterrupted",) if stability else ("uninterrupted","split")):
-            s=construct_spec(old,src["head"],assets,parent,link,original,original_sha,core,label,persistent=predecessor is not None,stability=stability)
-            authorities[label]=validate_transition(s,src,ROOT,persistent=predecessor is not None);specs[label]=s
+        profile=stability_profile(stability,sequential=sequential) if stability else None
+        if sequential:
+            from scripts.x369_queue_transition import construct_sequential_spec
+            prior=predecessor["operational"]["sequential_parent"];link=prior["link"]
+            current_parent=Path(link["run"]).resolve(strict=True)
+            require(not output.is_relative_to(current_parent) and not current_parent.is_relative_to(output),
+                "fresh separate sequential output")
+            locks.enter_context(run_lock(current_parent))
+            ps=read(current_parent/"registration.json")["spec"]
+            require(ps["queue_transition"]["original_spec"]==str(original) and
+                ps["queue_transition"]["original_spec_sha256"]==original_sha and
+                ps["spv_forward"]["core_root"]==str(core),"same original spec and core")
+            s=construct_sequential_spec(ps,src["head"],current_parent,link,profile)
+            authorities["uninterrupted"]=validate_transition(s,src,ROOT,persistent=True);specs["uninterrupted"]=s
+        else:
+            for label in (("uninterrupted",) if stability else ("uninterrupted","split")):
+                s=construct_spec(old,src["head"],assets,parent,link,original,original_sha,core,label,persistent=predecessor is not None,stability=stability)
+                authorities[label]=validate_transition(s,src,ROOT,persistent=predecessor is not None);specs[label]=s
         # Exact CPU literal source bank materialization; no HIP or Vulkan.
         from scripts.x369_p0_active import load_model,initialise
         from scripts.x369_queue_transition import MODEL
         from models.x369_bank_snapshot import InitialBanks
         from scripts.x369_startup import host_admission
-        cp=parent/"step_000008.pt"
+        cp=Path(specs["uninterrupted"]["teacher"]["path"])
+        initial_model=authorities["uninterrupted"].get("model_sha256",MODEL)
         host_admission(cp,extra_bytes=old["spv_forward"]["allocation_bytes"])
         model,_=initialise(load_model(cp,mmap=True),specs["uninterrupted"])
         model.eval()
-        snapshot=InitialBanks(model,MODEL)
+        snapshot=InitialBanks(model,initial_model)
         # Three retained payloads; charge actual checkpoint size plus a
         # conservative extra checkpoint and 4 GiB free reserve.
-        need=4*(parent/"step_000008.pt").stat().st_size+4*2**30
+        need=4*cp.stat().st_size+4*2**30
         require(shutil.disk_usage(output.parent).free>=need,"diagnostic payload reserve")
         output.mkdir(mode=0o700,exist_ok=False)
         for label,s in specs.items():publish(output/(label+".json"),s)
@@ -66,9 +84,10 @@ print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
             original_spec_sha256=original_sha,original_checkpoint_sha256=CHECKPOINT,
             initial_bank_snapshot_sha256=sha(output/"initial-bank-snapshot.json"),
             specs={label:sha(output/(label+".json")) for label in specs},authorities=authorities,
-            steps=[8,stability_profile(stability)["end"]] if stability else [8,12,16],gpu_children_started=0,release_admitted=False)
+            steps=[profile["start"],profile["end"]] if profile else [8,12,16],gpu_children_started=0,release_admitted=False)
+        if sequential:plan.update(input_checkpoint_sha256=sha(cp),initial_model_sha256=initial_model)
         if predecessor is not None:
-            plan.update(schema=stability_profile(stability)["plan"] if stability else "x369.step8-persistent-plan.v1",predecessor=predecessor)
+            plan.update(schema=profile["plan"] if profile else "x369.step8-persistent-plan.v1",predecessor=predecessor)
         publish(output/"plan.json",plan)
     print(json.dumps(dict(status="prepared_cpu_only",output=str(output),plan_sha256=sha(output/"plan.json"),
         gpu_children_started=0,release_admitted=False)))

@@ -36,11 +36,15 @@ STABILITY_PROFILES={
     528:("stability30m",2100,2700),
 }
 
-def stability_profile(updates):
+def stability_profile(updates,*,sequential=False):
     if updates is True:updates=12
     require(type(updates) is int and updates in STABILITY_PROFILES,"registered stability update count")
+    require(type(sequential) is bool and (not sequential or updates in (176,528)),
+            "only ten/thirty-minute sequential successors")
     stem,wait,observer=STABILITY_PROFILES[updates]
-    return dict(updates=updates,end=8+updates,wait=wait,observer=observer,
+    start={176:96,528:272}[updates] if sequential else 8
+    if sequential:stem+="-sequential"
+    return dict(updates=updates,start=start,end=start+updates,sequential=sequential,wait=wait,observer=observer,
         plan="x369.step8-"+stem+"-plan.v1",
         transition="x369.step8-"+stem+"-transition.v1")
 
@@ -49,7 +53,8 @@ def stability_profile(updates):
 def require(ok,msg):
     if not ok:raise ValueError(msg)
 
-STABILITY_BY_PLAN={stability_profile(n)["plan"]:stability_profile(n) for n in STABILITY_PROFILES}
+STABILITY_BY_PLAN={p["plan"]:p for p in
+    [stability_profile(n) for n in STABILITY_PROFILES]+[stability_profile(n,sequential=True) for n in (176,528)]}
 STABILITY_BY_TRANSITION={v["transition"]:v for v in STABILITY_BY_PLAN.values()}
 
 def sha(path):
@@ -110,6 +115,43 @@ def construct_spec(old,src_head,assets,parent,link,original_spec,original_sha,co
         if k not in ("teacher","config"):new[k]["path"]=str(v)
     return new
 
+def construct_sequential_spec(parent_spec,src_head,parent,link,profile):
+    require(profile["sequential"] is True and parent_spec["source_head"]==src_head and
+        link["step"]==profile["start"],"exact sequential source and cursor")
+    new=copy.deepcopy(parent_spec)
+    start=profile["start"];cp=parent/f"step_{start:06d}.pt"
+    new.update(steps=profile["end"],chunk_steps=profile["updates"],
+        teacher=dict(path=str(cp),sha256=sha(cp)),continuation=copy.deepcopy(link))
+    new["queue_transition"]["schema"]=profile["transition"]
+    return new
+
+def validate_sequential_transition(s,src,root,profile):
+    """Only the observed terminal original learner checkpoint may be the
+    next profile's initial state; no new learning rule or cursor replay."""
+    from scripts.x369_persistent_transition import historical_sequential_parent
+    q=s["queue_transition"];link=s["continuation"]
+    require(set(link)=={"run","step","registration_sha256","receipt_sha256"} and
+        link["step"]==profile["start"],"exact sequential cursor")
+    parent=Path(link["run"]).resolve(strict=True)
+    require(str(parent)==link["run"] and parent.name=="uninterrupted","canonical observed parent run")
+    h=historical_sequential_parent(parent.parent,profile,src["head"])
+    require(link==h["link"] and s["teacher"]==dict(path=h["checkpoint"],sha256=h["checkpoint_sha256"]),
+            "exact observed parent registration, receipt and checkpoint")
+    old=read(parent/"registration.json")
+    require(old["source"]==src and old["spec"]["source_head"]==s["source_head"]==src["head"] and
+        old["method"]=="adaptive_unified" and old["objective"]=="ar" and old["geometry"]=="c2_c3_residual",
+        "same sealed original learning owner")
+    previous=validate_transition(old["spec"],src,root,persistent=True)
+    require(s==construct_sequential_spec(old["spec"],src["head"],parent,link,profile),
+        "sequential spec may only advance cursor, checkpoint and profile")
+    return dict(schema=q["schema"],variant=q["variant"],registration_sha256=link["registration_sha256"],
+        receipt_sha256=link["receipt_sha256"],original_spec_sha256=q["original_spec_sha256"],
+        checkpoint_sha256=h["checkpoint_sha256"],model_sha256=h["model_sha256"],
+        original_source=ORIGINAL,implementation_head=previous["implementation_head"],
+        execution_source=src["head"],execution_core=previous["execution_core"],queue_policy=POLICY["policy"],
+        parent_plan_sha256=h["plan_sha256"],parent_result_sha256=h["result_sha256"],
+        same_learning_mathematics_claimed=True,physical_parity_paid=False)
+
 def validate_spec(old,s,*,persistent=False):
     q=s["queue_transition"]
     profile=STABILITY_BY_TRANSITION.get(q["schema"])
@@ -145,7 +187,12 @@ def validate_spec(old,s,*,persistent=False):
     require(normalize(old)==normalize(s),"unapproved original spec difference")
 
 def validate_transition(s,src,root,*,persistent=False):
-    q=s["queue_transition"];link=s["continuation"];parent=Path(link["run"]).resolve(strict=True)
+    q=s["queue_transition"]
+    profile=STABILITY_BY_TRANSITION.get(q["schema"])
+    if profile is not None and profile["sequential"]:
+        require(persistent,"sequential original profile requires dedicated isolated owner")
+        return validate_sequential_transition(s,src,root,profile)
+    link=s["continuation"];parent=Path(link["run"]).resolve(strict=True)
     require(str(parent)==link["run"],"canonical parent")
     mp=parent/"registration.json";rp=parent/"receipt_000008.json";cp=parent/"step_000008.pt"
     require(sha(mp)==link["registration_sha256"] and sha(rp)==link["receipt_sha256"] and sha(cp)==CHECKPOINT,

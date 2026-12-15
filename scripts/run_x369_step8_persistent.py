@@ -42,6 +42,9 @@ def prepare_persistent(a):
     diagnostic=getattr(a,"diagnostic_prior",None)
     stability=getattr(a,"stability_updates",12) if getattr(a,"stability_prior",None) is not None or diagnostic is not None else False
     require(stability or getattr(a,"stability_updates",12)==12,"extended profile requires exact prior")
+    sequential=getattr(a,"sequential_stability",False)
+    require(not sequential or (stability in (176,528) and a.stability_prior is not None and diagnostic is None),
+            "sequential successor needs exact successful prior")
     if diagnostic is not None:
         require(a.admitted_new_boot and stability==88 and a.stability_prior is None,
                 "explicit fixed five-minute diagnostic from independently admitted cold boot")
@@ -53,10 +56,10 @@ def prepare_persistent(a):
         require(not a.admitted_new_boot,"distinct exact prior complete lease, not a new boot claim")
         from scripts.x369_device_lease import local_lease
         l=local_lease()
-        with l.lock():predecessor["operational"]=observed_stability_prior(l,a.stability_prior,updates=stability)
+        with l.lock():predecessor["operational"]=observed_stability_prior(l,a.stability_prior,updates=stability,sequential=sequential)
         predecessor["stability_prior"]=str(a.stability_prior.resolve(strict=True))
     elif a.admitted_new_boot:predecessor["operational"]=admitted_new_boot()
-    prepare(a,predecessor=predecessor,stability=stability)
+    prepare(a,predecessor=predecessor,stability=stability,sequential=sequential)
     root=a.output.resolve();plan=read(root/"plan.json")
     src=source_identity(ROOT,plan["source_head"]);tests=test_inventory()
     shader=dict(validate(binary_dir=root/"shader-binaries"),source_head=src["head"],core_head=read(root/"uninterrupted.json")["spv_forward"]["core_head"])
@@ -108,12 +111,13 @@ def check_artifact(root,phase,plan):
     # Registration model identity is the original model digest, not the
     # serialized checkpoint file digest.
     from scripts.x369_queue_transition import MODEL
-    require(reg["initial_model_sha256"]==MODEL and reg["method"]=="adaptive_unified"
+    initial_model=plan.get("initial_model_sha256",MODEL)
+    require(reg["initial_model_sha256"]==initial_model and reg["method"]=="adaptive_unified"
             and reg["objective"]=="ar","actual original registered owners")
     if case:
         path=out/f"preflight_{start:06d}_{case}.json";q=read(path);r=q["result"]
         require(q["case"]==case and q["step"]==start and q["registration_sha256"]==sha(out/"registration.json")
-                and q["model_before_sha256"]==MODEL and q["disposable_model_after_sha256"]==MODEL
+                and q["model_before_sha256"]==initial_model and q["disposable_model_after_sha256"]==initial_model
                 and q["checkpoint_written"] is False and r["passed"] is True
                 and r["isolated_forced_restore"]["restored_bitwise"] is True,"actual restored preflight")
         if case=="spv_model":
@@ -314,9 +318,11 @@ def run(a):
                             observed=read(root/"uninterrupted.observed.json")
                             end=phase_end(plan,phase)
                             rr=read(root/"uninterrupted.performance-refusal.json") if refused else read(root/"uninterrupted"/f"receipt_{end:06d}.json")
-                            rows=[v for v in rr["trace"] if 8<v["step"]<=end]
-                            require([v["step"] for v in rows]==list(range(9,end+1))
+                            start=profile["start"]
+                            rows=[v for v in rr["trace"] if start<v["step"]<=end]
+                            require([v["step"] for v in rows]==list(range(start+1,end+1))
                                     and all("stability_memory_after_step" in v for v in rows),"complete stability trace")
+                            if not refused:require(any(v["accepted"] is True and v["parameter_delta_norm"]>0 for v in rows),"actual productive stability learning")
                             seconds=sum(v["seconds"] for v in rows);tokens=sum(v["target_tokens"] for v in rows)
                             setup=sum(v.get("resident_setup_seconds",0) for v in rows);close=sum(v.get("resident_close_seconds",0) for v in rows)
                             require(seconds>setup+close,"positive resident learning time")
@@ -325,10 +331,14 @@ def run(a):
                                 memory_samples_complete=all(all(x is not None for x in v["stability_memory_after_step"].values()) for v in rows),
                                 plan_sha256=sha(root/"plan.json"),source_head=src["head"],boot_id=l.boot_id,
                                 groups={p:sha(root/(p+".observed.json")) for p in phases},
-                                updates=end-8,target_tokens=tokens,charged_seconds=seconds,setup_seconds=setup,close_seconds=close,
+                                updates=end-start,target_tokens=tokens,charged_seconds=seconds,setup_seconds=setup,close_seconds=close,
                                 charged_tok_s=tokens/seconds,resident_tok_s=tokens/(seconds-setup-close),
                                 checkpoint_sha256=observed["checkpoint_sha256"],production_checkpoint_promoted=False,
                                 physical_recovery_certified=False,release_admitted=False)
+                            if profile["sequential"]:
+                                result.update(start_step=start,end_step=end,
+                                    parent_checkpoint_sha256=plan["input_checkpoint_sha256"],
+                                    sequential_continuation=True)
                             if profile is not None and profile["updates"]>=16:
                                 result["lifetime_receipts"]={p:sha(root/(p+".lifetime.json")) for p in phases}
                         else:
@@ -363,6 +373,7 @@ def main():
     a.add_argument("--admitted-new-boot",action="store_true",help="bind existing independent fresh-boot admission; never admit or clear a lease")
     a.add_argument("--stability-prior",type=Path,help="fixed 12-update stability profile from exact clean observed prior; no lease override")
     a.add_argument("--stability-updates",type=int,choices=(12,16,88,176,528),default=12)
+    a.add_argument("--sequential-stability",action="store_true",help="resume actual observed five/ten-minute checkpoint; no step8 replay")
     a.add_argument("--diagnostic-prior",type=Path,help="exact failed five-minute run; requires independent cold boot and archived latch")
     b=sub.add_parser("run")
     for key in ("output","gfx803-root","local-output"):b.add_argument("--"+key,type=Path,required=True)

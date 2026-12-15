@@ -56,6 +56,18 @@ def session_id(root,phase,attempt,model_sha):
         separators=(",",":")).encode()).hexdigest()
 
 def checkpoint_identity(root,phase,s,out,start):
+    plan=read(root/"plan.json")
+    profile=STABILITY_BY_PLAN.get(plan.get("schema"))
+    if profile is not None and profile["sequential"]:
+        authority=plan["authorities"]["uninterrupted"];link=s["continuation"]
+        parent=Path(link["run"]);cp=Path(s["teacher"]["path"]).resolve(strict=True)
+        rp=parent/f"receipt_{start:06d}.json";q=read(rp)
+        require(start==profile["start"]==link["step"] and cp==parent/f"step_{start:06d}.pt" and
+            sha(parent/"registration.json")==link["registration_sha256"]==authority["registration_sha256"] and
+            sha(rp)==link["receipt_sha256"]==authority["receipt_sha256"] and
+            sha(cp)==s["teacher"]["sha256"]==q["checkpoint_sha256"]==authority["checkpoint_sha256"]==plan["input_checkpoint_sha256"] and
+            q["model_sha256"]==authority["model_sha256"]==plan["initial_model_sha256"],"actual observed sequential checkpoint")
+        return cp,q["checkpoint_sha256"],q["model_sha256"]
     if start==8:
         cp=Path(s["teacher"]["path"]).resolve(strict=True)
         require(sha(cp)==CHECKPOINT,"actual original checkpoint")
@@ -94,8 +106,8 @@ class PersistentFactory:
         require(step==self.start and Path(checkpoint).resolve()==self.cp and sha(self.cp)==self.cp_sha
                 and no_radv(),"exact CPU model before final source upload")
         self.snapshot=InitialBanks(model,self.model_sha)
-        if step==8:
-            require(self.snapshot.manifest==read(self.root/"initial-bank-snapshot.json"),"original initial bank manifest")
+        if step==self.s["continuation"]["step"]:
+            require(self.snapshot.manifest==read(self.root/"initial-bank-snapshot.json"),"exact initial bank manifest")
 
     def open(self,model,B,T,policy):
         import torch
@@ -288,7 +300,7 @@ def hip_worker(root,phase):
             return
         if f.case:
             artifact=f.out/f"preflight_{f.start:06d}_{f.case}.json";cp_hash=None
-            require(f.native_receipt["model_sha256"]==MODEL,"disposable preflight native mirror restored")
+            require(f.native_receipt["model_sha256"]==f.model_sha,"disposable preflight native mirror restored")
         else:
             end=phase_end(f.plan,phase)
             artifact=f.out/f"receipt_{end:06d}.json"

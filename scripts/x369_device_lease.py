@@ -335,10 +335,11 @@ class Lease:
             stability=profile is not None
             horizon=profile["end"] if profile else None
             transition=profile["transition"] if profile else None
-            if stability and (phase!="uninterrupted" or plan.get("steps")!=[8,horizon]
-                    or s.get("steps")!=horizon or s.get("chunk_steps")!=horizon-8
+            if stability and (phase!="uninterrupted" or plan.get("steps")!=[profile["start"],horizon]
+                    or s.get("steps")!=horizon or s.get("chunk_steps")!=profile["updates"]
                     or s.get("queue_transition",{}).get("schema")!=transition):return False
-            start=12 if phase=="split16" else 8;end=horizon if stability else (12 if phase=="split12" else 16)
+            start=profile["start"] if stability else 12 if phase=="split16" else 8
+            end=horizon if stability else (12 if phase=="split12" else 16)
             from math import isfinite
             rows=rr["trace"]
             return (sha(rp)==proof["artifact_sha256"]==returned["artifact_sha256"]

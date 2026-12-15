@@ -322,3 +322,108 @@ class LatestReplay63Binding(unittest.TestCase):
                 witness.write_bytes(b"fixture")
                 rec["fault_sha256"].pop()
                 with self.assertRaises(ValueError):diagnostic_cold_boot(lease,prior)
+
+
+class SequentialDurationPolicy(unittest.TestCase):
+    def fixture(self,root,updates,sequential=False):
+        from scripts.x369_queue_transition import stability_profile
+        profile=stability_profile(updates,sequential=sequential)
+        run=root/"uninterrupted";run.mkdir(parents=True)
+        start,end=profile["start"],profile["end"]
+        head="a"*40;model="b"*64
+        def write(path,value):path.write_text(json.dumps(value))
+        spec=dict(source_head=head,steps=end,chunk_steps=updates,batch=64,min_training_tok_s=900,
+            spv_forward=dict(tile_tokens=16,port_mode="parallel2"),
+            queue_transition=dict(schema=profile["transition"],variant="uninterrupted",
+                original_spec="/original/spec.json",original_spec_sha256="c"*64))
+        write(root/"uninterrupted.json",spec)
+        plan=dict(schema=profile["plan"],steps=[start,end],source_head=head,
+            specs={"uninterrupted":sha(root/"uninterrupted.json")})
+        write(root/"plan.json",plan);pin=sha(root/"plan.json")
+        reg=run/"registration.json";write(reg,dict(spec=spec,source=dict(head=head),
+            method="adaptive_unified",objective="ar",geometry="c2_c3_residual"))
+        cp=run/f"step_{end:06d}.pt";cp.write_bytes(b"fixture checkpoint")
+        rp=run/f"receipt_{end:06d}.json"
+        trace=[dict(step=i,baseline_route_guard=True,registered_source_objective_acceptance=True,
+            native_model_calls=1,backward_calls=0,target_tokens=4032,seconds=4.0,
+            accepted=True,parameter_delta_norm=0.125) for i in range(1,end+1)]
+        write(rp,dict(registration_sha256=sha(reg),step=end,start_step=start,trace=trace,
+            checkpoint_sha256=sha(cp),model_sha256=model))
+        state=dict(pid=41,source_head=head,output=str(run),status="complete",exit_returncode=0,
+            boot_id="boot",device="0000:01:00.0",requires_passive_observer=True,physical_retirement_certified=False,
+            kernel_observation=dict(complete=True,fault_lines=[],observer_session_id="obs",
+                process_group_observation=dict(pgid=41,leader_reaped=True,group_absent=True,abnormal=False)))
+        write(root/"uninterrupted.lease.json",state)
+        native=root/"uninterrupted.native.json"
+        write(native,dict(model_sha256=model,closed=True,fences_retired=True,hip_initialized=False,
+            settled=dict(step=end),pgid=41))
+        ret=root/"uninterrupted.returned.json"
+        write(ret,dict(schema="x369.persistent-group-returned.v1",passed=True,phase="uninterrupted",
+            plan_sha256=pin,artifact_sha256=sha(rp),checkpoint_sha256=sha(cp),native_sha256=sha(native),pid=41,boot_id="boot"))
+        obs=root/"uninterrupted.observed.json"
+        write(obs,dict(schema="x369.persistent-group-observed.v1",passed=True,phase="uninterrupted",
+            plan_sha256=pin,artifact_sha256=sha(rp),checkpoint_sha256=sha(cp),
+            lease_copy_sha256=sha(root/"uninterrupted.lease.json"),returned_sha256=sha(ret)))
+        life=root/"uninterrupted.lifetime.json"
+        write(life,dict(plan_sha256=pin,observed_sha256=sha(obs)))
+        write(root/"result.json",dict(schema="x369.step8-stability-result.v1",plan_sha256=pin,
+            source_head=head,boot_id="boot",passed=True,stability_execution_passed=True,performance_passed=True,
+            memory_samples_complete=True,updates=updates,charged_tok_s=1008.0,target_tokens=4032*updates,
+            charged_seconds=4.0*updates,checkpoint_sha256=sha(cp),groups={"uninterrupted":sha(obs)},
+            lifetime_receipts={"uninterrupted":sha(life)}))
+        return profile,head,spec,cp
+
+    def test_sequential_profile_scopes(self):
+        from scripts.x369_queue_transition import stability_profile
+        from scripts.x369_persistent_transition import phase_order,phase_end,phase_scope
+        for updates,start,end in ((176,96,272),(528,272,800)):
+            p=stability_profile(updates,sequential=True)
+            self.assertEqual((p["start"],p["end"]),(start,end))
+            self.assertEqual(stability_profile(updates)["start"],8)
+            with tempfile.TemporaryDirectory() as td:
+                root=Path(td);plan=dict(schema=p["plan"],steps=[start,end],specs={"uninterrupted":"sha"})
+                (root/"plan.json").write_text(json.dumps(plan))
+                self.assertEqual(phase_order(plan),PHASES[:3])
+                self.assertEqual(phase_end(plan,"uninterrupted"),end)
+                self.assertEqual([phase_scope(root,x)[3] for x in PHASES[:3]],[start]*3)
+                with self.assertRaises(ValueError):phase_order(dict(plan,steps=[8,end]))
+        with self.assertRaises(ValueError):stability_profile(88,sequential=True)
+
+    def test_reopen_exact_parent_and_construct_successor(self):
+        from scripts.x369_queue_transition import stability_profile,construct_sequential_spec,validate_sequential_transition
+        from scripts.x369_persistent_transition import historical_sequential_parent
+        from unittest.mock import patch
+        for previous,successor in ((88,176),(176,528)):
+            with tempfile.TemporaryDirectory() as td:
+                root=Path(td);p,head,old,cp=self.fixture(root,previous,sequential=previous==176)
+                profile=stability_profile(successor,sequential=True)
+                h=historical_sequential_parent(root,profile,head)
+                self.assertEqual(h["checkpoint_sha256"],sha(cp))
+                new=construct_sequential_spec(old,head,cp.parent,h["link"],profile)
+                self.assertEqual(new["steps"],profile["end"])
+                self.assertEqual(new["chunk_steps"],successor)
+                self.assertEqual(new["continuation"]["step"],p["end"])
+                with patch("scripts.x369_queue_transition.validate_transition",return_value=dict(implementation_head="impl",execution_core="core")):
+                    authority=validate_sequential_transition(new,dict(head=head),root,profile)
+                    self.assertEqual(authority["checkpoint_sha256"],sha(cp))
+                    with self.assertRaises(ValueError):validate_sequential_transition(dict(new,min_training_tok_s=1),dict(head=head),root,profile)
+                with self.assertRaises(ValueError):historical_sequential_parent(root,profile,"other")
+                for path in (cp,root/"result.json",root/"uninterrupted.native.json",root/"uninterrupted.observed.json",root/"uninterrupted.lease.json"):
+                    raw=path.read_bytes()
+                    if path==cp:path.write_bytes(b"changed")
+                    else:
+                        obj=json.loads(raw)
+                        if path.name=="result.json":obj["charged_tok_s"]=899.0
+                        else:obj["unexpected"]=True
+                        path.write_text(json.dumps(obj))
+                    with self.assertRaises(ValueError):historical_sequential_parent(root,profile,head)
+                    path.write_bytes(raw)
+                self.assertEqual(historical_sequential_parent(root,profile,head),h)
+
+    def test_independent_replay_not_sequential_parent(self):
+        from scripts.x369_queue_transition import stability_profile
+        from scripts.x369_persistent_transition import historical_sequential_parent
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);_,head,_,_=self.fixture(root,176,sequential=False)
+            with self.assertRaises((ValueError,FileNotFoundError)):
+                historical_sequential_parent(root,stability_profile(528,sequential=True),head)
