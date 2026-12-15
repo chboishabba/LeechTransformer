@@ -54,8 +54,16 @@ def runtime_identity(icd,driver,driver_sha,env,*,require_nix=True):
         runtime["nix_closure"]=read_runtime(env,icd,driver)
     return runtime
 
-def validate_packet_extent(packet, windows=WINDOWS):
-    require(packet.get("schema")=="x369.credit-batch.v2" and
+def credit_mode(a):
+    """Explicit objective, never inferred from a result table."""
+    future=getattr(a,"future_credit",False)
+    require(type(future) is bool,"explicit future objective")
+    return ("x369.credit-future.v1",423,"parallel-future-credit","parallel-future-generation-plan") if future else (
+        "x369.credit-batch.v2",81,"parallel-credit","parallel-generation-plan")
+
+def validate_packet_extent(packet, windows=WINDOWS, *, schema="x369.credit-batch.v2"):
+    require(schema in ("x369.credit-batch.v2","x369.credit-future.v1") and
+        packet.get("schema")==schema and
         packet.get("vocab")==2048 and packet.get("width")==384 and
         packet.get("digits")==7 and packet.get("windows")==windows and
         type(windows) is int and 1<=windows<=WINDOWS and
@@ -86,6 +94,7 @@ def prepare(a):
     require(any(isinstance(n,ast.FunctionDef) and n.name=="select_compute_family" for n in tree.body),
         "restored explicit queue policy required")
     require(a.gfx803_observer_head==OBSERVER_HEAD,"existing exact observer owner")
+    schema,rows,credit_cmd,generation_cmd=credit_mode(a)
     generation=a.generation_prepared is not None
     require(not generation or (a.block_input is None and a.repair_requests is None),"generation, not block repair")
     if generation:manifest,stream,cp=generation_source(a)
@@ -101,7 +110,7 @@ def prepare(a):
         workload=generation_scope(a,local,source_head,cp)
         with tempfile.TemporaryDirectory(prefix="x369-display-generation-") as tmp:
             plan_dir=Path(tmp)/"plan"
-            subprocess.run([str(binary),"parallel-generation-plan",str(stream),manifest["training_identity"],
+            subprocess.run([str(binary),generation_cmd,str(stream),manifest["training_identity"],
                 str(cp),str(a.generation_steps),str(plan_dir),"10000000","1000000000","24",
                 *map(str,a.generation_prompt)],check=True,timeout=45)
             raw=(plan_dir/"dispatch.json").read_bytes();oracle=(plan_dir/"oracle.json").read_bytes()
@@ -113,12 +122,12 @@ def prepare(a):
     else:
         workload=campaign_scope(a,local,source_head)
         first=workload["first_end"]-workload["start"]
-        cmd=[str(binary),"parallel-credit-range-plan",str(stream),str(workload["start"]),str(workload["first_end"])] if workload["minutes"] else [
-            str(binary),"parallel-credit-plan",str(stream),str(WINDOWS)]
+        cmd=[str(binary),credit_cmd+"-range-plan",str(stream),str(workload["start"]),str(workload["first_end"])] if workload["minutes"] else [
+            str(binary),credit_cmd+"-plan",str(stream),str(WINDOWS)]
         raw=subprocess.check_output(cmd,timeout=30)
-        packet=json.loads(raw);validate_packet_extent(packet,first)
+        packet=json.loads(raw);validate_packet_extent(packet,first,schema=schema)
         prepared=a.credit_prepared_sha256;shader=r["credit_spv_sha256"]
-        scope=dict(windows=first,transitions=packet["transitions"],input_bytes=1008,output_bytes=2268)
+        scope=dict(windows=first,transitions=packet["transitions"],input_bytes=1008,output_bytes=4*7*rows)
     require(local.check_current_cold_boot()==before and sha(local.state)==lease_sha,"lease changed during capture")
     desktop=subprocess.check_output(["systemctl","show","display-manager.service",
         "--property=ActiveState","--value"],timeout=5,text=True).strip()
