@@ -1,7 +1,8 @@
 """Two exact disjoint acquisitions in one independently observed workspace.
 
-Host previews seal future packet identities, never supply device scores.
-Actual replay must produce the previewed bytes before the next packet.
+Host previews seal future packet identities and a separate exact native
+oracle. Actual device tables must equal that oracle byte for byte before
+publishing the next checkpoint. No oracle data enters a dispatch.
 Only the terminal independently observed receipt can admit new GPU work.
 """
 import hashlib,json,os,shutil,struct,subprocess,time
@@ -14,24 +15,50 @@ from scripts.x369_history_extension import validate_source_union
 
 def requested(a):return getattr(a,"weld_next_prepared",None) is not None
 
-def source(a,m):
+def source(a,m,*,admission=True):
     p=a.weld_next_prepared.resolve(strict=True)
     from scripts.x369_native_corpus_run import verified
     n=verified(p/"manifest.json",a.weld_next_prepared_sha256)
-    delta,dev=validate_source_union(p,n,a.generation_prepared,m,a.core_head,m.get("window_index"))
+    if admission:
+        delta,dev=validate_source_union(p,n,a.generation_prepared,m,a.core_head,m.get("window_index"))
+    else:
+        # Registration already proved the union. Reopen all immutable
+        # bytes rather than rebuilding its normalized-key relation.
+        parent=a.generation_prepared
+        require(verified(parent/"manifest.json",a.generation_prepared_sha256)==m and
+            n["extension"]["parent_prepared_sha256"]==a.generation_prepared_sha256 and
+            n["extension"]["parent_training_identity"]==m["training_identity"],
+            "exact registered source union identity")
+        for root,manifest in ((parent,m),(p,n)):
+            for split in ("train","development","heldout"):
+                require(sha(root/(split+".tokens"))==manifest["splits"][split]["sha256"],"registered source bytes")
+            if "asset_ledger_sha256" in manifest:require(sha(root/"asset-ledger.json")==manifest["asset_ledger_sha256"],"registered source assets")
+            if "window_index" in manifest:
+                from scripts.x369_history_extension import INDEX_NAME
+                require(sha(root/INDEX_NAME)==manifest["window_index"]["sha256"],"registered source index")
+        delta=p/"delta.tokens";dev=p/"development.tokens"
+        require(sha(delta)==n["extension"]["delta_sha256"],"registered delta bytes")
     return n,delta,dev
 
 def preview(binary,m,delta,dev,cp,old_id,out):
     out.mkdir()
     target=out/"weld-model.x369";packet=out/"dispatch.json"
     started=time.perf_counter()
-    raw=subprocess.check_output(list(map(str,[binary,"history-local-discovery-preview",cp.with_suffix(".credit"),
-        cp,delta,dev,old_id,m["training_identity"],packet,target,*owner.LIMITS])),timeout=90)
-    q=json.loads(raw)
+    transcript=out/"expected-table.u32"
+    report=out/"discovery-quality.jsonl";stderr=out/"discovery-commit.stderr"
+    with report.open("xb") as f,stderr.open("xb") as err:
+        subprocess.run(list(map(str,[binary,"history-local-discovery-seal",cp.with_suffix(".credit"),
+            cp,delta,dev,old_id,m["training_identity"],packet,target,*owner.LIMITS,transcript])),
+            stdout=f,stderr=err,check=True,timeout=90)
+    q=json.loads(report.read_bytes())
     require(q["schema"]=="x369.history-weld-quality.v1" and q["tokens"]==q["packed_ft_parity_tokens"]==
         m["splits"]["development"]["transitions"],"native preview reopen parity")
+    audit=owner.stream_audit(stderr,m)
     return dict(packet_sha256=sha(packet),model_sha256=sha(target),credit_sha256=sha(target.with_suffix(".credit")),
-        stdout_sha256=hashlib.sha256(raw).hexdigest(),preview_seconds=time.perf_counter()-started)
+        stdout_sha256=sha(report),stderr_sha256=sha(stderr),expected_table_sha256=sha(transcript),
+        input_model_sha256=sha(cp),input_credit_sha256=sha(cp.with_suffix(".credit")),
+        input_delta_sha256=sha(delta),input_dev_sha256=sha(dev),
+        stream_credit_audit=audit,preview_seconds=time.perf_counter()-started)
 
 def describe(a,m,n,first,second):
     return dict(schema="x369.two-acquisition-workspace.v1",next_prepared=str(a.weld_next_prepared),
@@ -57,7 +84,7 @@ def register(a,binary,m,delta,cp,tmp):
     return describe(a,m,n,first,second),original,(tmp/"second"/"dispatch.json").read_bytes()
 
 def packets(a,p,m,packet_module,first_raw,second_raw):
-    n,_,_=source(a,m)
+    n,_,_=source(a,m,admission=False)
     c=p["chain"];first,second=c["previews"]
     require(c==describe(a,m,n,first,second) and
         all(type(x["preview_seconds"]) in (int,float) and 0<x["preview_seconds"]<=90 for x in (first,second)) and
@@ -65,8 +92,54 @@ def packets(a,p,m,packet_module,first_raw,second_raw):
         hashlib.sha256(second_raw).hexdigest()==second["packet_sha256"],"sealed chained preview and source extent")
     stages=[packet_module.history_discovery_shards(json.loads(raw)) for raw in (first_raw,second_raw)]
     require(all(extent["candidate_count"]>0 for _,extent in stages),"nonempty actual acquisitions")
+    root=(a.display_candidate.parent if getattr(a,"display_candidate",None) is not None else a.output)/"preview"
+    for directory,expected,(_,extent),manifest in zip(("first","second"),(first,second),stages,(m,n)):
+        verify_preview(root/directory,expected,extent,manifest)
+    require(second["input_model_sha256"]==first["model_sha256"] and second["input_credit_sha256"]==first["credit_sha256"],
+        "sealed second native input identity")
     cap=packet_module.discovery_workspace_capacity(shard["packet"] for shards,_ in stages for shard,_ in shards)
     return n,stages,list(cap)
+
+PREVIEW_FILES={"dispatch.json":"packet_sha256","weld-model.x369":"model_sha256",
+    "weld-model.credit":"credit_sha256","discovery-quality.jsonl":"stdout_sha256",
+    "discovery-commit.stderr":"stderr_sha256","expected-table.u32":"expected_table_sha256"}
+
+def verify_preview(root,p,extent,m):
+    require(all(sha(root/name)==p[key] for name,key in PREVIEW_FILES.items()),"immutable native preview bytes")
+    require((root/"expected-table.u32").stat().st_size==12*(extent["candidate_count"]+int(extent["decision_rows"]>0)) and
+        owner.stream_audit(root/"discovery-commit.stderr",m)==p["stream_credit_audit"],
+        "complete sealed transcript and original audit")
+
+def commit_sealed(a,binary,m,stream,cp,table,out,root,expected,extent,reopen):
+    verify_preview(root,expected,extent,m)
+    dev=a.generation_prepared/"development.tokens"
+    require(sha(cp)==expected["input_model_sha256"] and sha(cp.with_suffix(".credit"))==expected["input_credit_sha256"] and
+        sha(stream)==expected["input_delta_sha256"] and sha(dev)==expected["input_dev_sha256"],"actual staged checkpoint/source binding")
+    # The native verifier compares every byte of the ACTUAL device table.
+    # Expected scores were computed once in the same original record pass,
+    # not supplied to the shader. Any mismatch refuses all publication.
+    raw=subprocess.check_output([str(binary),"history-discovery-verify-seal",
+        str(root/"expected-table.u32"),str(table)],timeout=90)
+    verified=json.loads(raw)
+    require(verified==dict(schema="x369.sealed-device-table.v1",bytes=table.stat().st_size,full_score_parity=True) and
+        sha(table)==expected["expected_table_sha256"],"exact actual GPU score and decision transcript")
+    m2,s2,cp2=reopen()
+    require((m2,s2,cp2)==(m,stream,cp),"actual source changed")
+    # Deterministic replay of the same scores selects the same model.
+    # Publish the already reopened native model and canonical credit,
+    # only after complete actual device parity and source revalidation.
+    for name in ("weld-model.x369","weld-model.credit","discovery-quality.jsonl","discovery-commit.stderr"):
+        with (root/name).open("rb") as f,(out/name).open("xb") as dst:
+            shutil.copyfileobj(f,dst,1<<20);dst.flush();os.fsync(dst.fileno())
+        require(sha(out/name)==expected[PREVIEW_FILES[name]],"exact verified native publication")
+    with (out/"sealed-device-table.json").open("xb") as f:f.write(raw);f.flush();os.fsync(f.fileno())
+    require(sha(cp)==expected["input_model_sha256"] and sha(cp.with_suffix(".credit"))==expected["input_credit_sha256"] and
+        sha(stream)==expected["input_delta_sha256"] and sha(dev)==expected["input_dev_sha256"],"actual source changed during publication")
+    return dict(model_sha256=expected["model_sha256"],credit_sha256=expected["credit_sha256"],
+        stdout_sha256=expected["stdout_sha256"],full_score_parity=True,counts_as_new_training=True,
+        new_transitions=m["extension"]["new_transitions"],new_asset_groups=m["extension"]["new_asset_groups"],
+        stream_credit_audit=expected["stream_credit_audit"],commit_mode="sealed_full_table",
+        sealed_device_table_sha256=sha(out/"sealed-device-table.json"))
 
 def stage_args(a,out,cp,*,second=False,prior_pin=None):
     v=SimpleNamespace(**vars(a))
@@ -127,13 +200,15 @@ def run(a,binary,m,delta,cp,p,handles,device_owner,packet_module,resident_class,
         v=stage_args(a,out,staged,second=bool(i))
         if i:
             def reopen():
-                actual,stream,_=source(a,m)
+                actual,stream,_=source(a,m,admission=False)
                 require(sha(staged)==p["chain"]["previews"][0]["model_sha256"] and
                     sha(staged.with_suffix(".credit"))==p["chain"]["previews"][0]["credit_sha256"],
                     "actual preceding acquisition state")
                 return actual,stream,staged
             manifest2,stream,_=reopen();require(manifest2==manifest,"exact second source")
-        else:stream=delta
+        else:
+            stream=delta
+            def reopen():return owner.source(v)
         gpu_started=time.perf_counter()
         resident,values,counters=run_acquisition(resident,create,shards,extent,device_owner.stage)
         require(counters["discovery_workspace_builds"]==int(i==0),"one workspace across acquisitions")
@@ -145,7 +220,8 @@ def run(a,binary,m,delta,cp,p,handles,device_owner,packet_module,resident_class,
             if extent["decision_rows"]:f.write(struct.pack("<III",0x58334450,extent["score_rows"],extent["decision_rows"]))
             f.write(values.astype("<u4",copy=False).tobytes());f.flush();os.fsync(f.fileno())
         del values
-        result=owner.commit(v,binary,manifest,stream,staged,table,out,source_reopen=reopen if i else None)
+        proof=a.display_candidate.parent/"preview"/("second" if i else "first")
+        result=commit_sealed(v,binary,manifest,stream,staged,table,out,proof,expected,extent,reopen)
         require(all(result[k]==expected[k] for k in ("model_sha256","credit_sha256","stdout_sha256")),
             "actual GPU replay must equal sealed native preview before next acquisition")
         staged=out/"weld-model.x369"
@@ -175,7 +251,12 @@ def publish(a,p,pid,observer_id,local,lease,publish_one):
         require(sha(out/"history-discovery-diagnostic.json")==child["stage_diagnostics"][i-1],
             "unchanged staged native evidence")
         q=json.loads((out/"history-discovery-diagnostic.json").read_bytes())
-        require(all(q[k]==p["chain"]["previews"][i-1][k] for k in ("model_sha256","credit_sha256","stdout_sha256","packet_sha256")),
+        expected=p["chain"]["previews"][i-1]
+        require(all(q[k]==expected[k] for k in ("model_sha256","credit_sha256","stdout_sha256","packet_sha256")) and
+            q["commit_mode"]=="sealed_full_table" and q["table_sha256"]==expected["expected_table_sha256"] and
+            sha(out/"sealed-device-table.json")==q["sealed_device_table_sha256"] and
+            json.loads((out/"sealed-device-table.json").read_bytes())==dict(schema="x369.sealed-device-table.v1",
+                bytes=(out/"gpu-history-discovery.u32").stat().st_size,full_score_parity=True),
             "sealed preview/actual parity at observation")
         for name in ("display-progress.json","display-runtime.json"):shutil.copyfile(root/name,out/name)
         relative=Path("runtime")/("observer_"+observer_id)/"finish.json"
@@ -200,4 +281,9 @@ def publish(a,p,pid,observer_id,local,lease,publish_one):
         receipts=[dict(path=str(f),sha256=sha(f)) for f in receipts],
         new_target_tokens=totals,charged_seconds=seconds,charged_target_tokens_per_second=totals/seconds,
         bounded_rate_pass=totals/seconds>=900,discovery_workspace_builds=1,
+        registration_seconds=p["chain_registration_seconds"],child_seconds=child["end_to_end_seconds"],
+        native_preview_seconds=[v["preview_seconds"] for v in p["chain"]["previews"]],
+        acquisition_seconds=[json.loads((root/f"acquisition-{i}"/"history-discovery-diagnostic.json").read_bytes())["device_acquisition_seconds"] for i in (1,2)],
+        commit_seconds=[json.loads((root/f"acquisition-{i}"/"history-discovery-diagnostic.json").read_bytes())["table_and_native_commit_seconds"] for i in (1,2)],
+        commit_mode="sealed_full_table",
         sustained_training_qualified=False,original_b64_qualified=False,physical_retirement_certified=False))

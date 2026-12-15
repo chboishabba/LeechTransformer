@@ -108,9 +108,15 @@ def prepare(a):
         workload=generation_scope(a,local,source_head,cp)
         if "discovery_driver_sha256" in workload:
             require(runtime["driver_sha256"]==workload["discovery_driver_sha256"],"same admitted discovery driver")
-        with tempfile.TemporaryDirectory(prefix="x369-history-discovery-") as tmp:
-            if chained:chain_info,raw,next_raw=chain.register(a,binary,manifest,stream,cp,Path(tmp))
-            else:raw=history_device.plan(a,binary,manifest,stream,cp,Path(tmp)/"dispatch.json")
+        if chained:
+            # Keep native proof artifacts in the new external candidate
+            # directory. An incomplete registration has no candidate.json.
+            a.output.mkdir(parents=True,exist_ok=False)
+            proofs=a.output/"preview";proofs.mkdir()
+            chain_info,raw,next_raw=chain.register(a,binary,manifest,stream,cp,proofs)
+        else:
+            with tempfile.TemporaryDirectory(prefix="x369-history-discovery-") as tmp:
+                raw=history_device.plan(a,binary,manifest,stream,cp,Path(tmp)/"dispatch.json")
         packet=json.loads(raw)
         import importlib.util
         spec=importlib.util.spec_from_file_location("admitted_history_discovery_packet",core/"gpu_dashi_x369_packet.py")
@@ -163,7 +169,7 @@ def prepare(a):
     else:credit_source(a)
     require(local.check_current_cold_boot()==before and sha(local.state)==lease_sha,
         "lease changed before candidate publication")
-    a.output.mkdir(parents=True,exist_ok=False)
+    if not chained:a.output.mkdir(parents=True,exist_ok=False)
     packet_path=a.output/"dispatch.json"
     with packet_path.open("xb") as f:f.write(raw)
     if chained:

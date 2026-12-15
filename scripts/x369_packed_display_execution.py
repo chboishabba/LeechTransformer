@@ -80,9 +80,9 @@ def privileged_counters(pid,generation,device):
 class PersistentCounter:
     """Only the existing pinned helper is privileged, not the GPU child."""
     def __init__(self):
-        self.process=None;self.identity=None;self.failed=False;self.reads=0
+        self.process=None;self.identity=None;self.failed=False;self.reads=0;self.closed=False
     def read(self,pid,generation,device):
-        require(not self.failed,"counter session failed; no retry")
+        require(not self.failed and not self.closed,"counter session failed/closed; no retry")
         try:
             identity=(pid,generation,device)
             if self.process is None:
@@ -109,6 +109,8 @@ class PersistentCounter:
             self.failed=True
             raise
     def close(self):
+        if self.closed:return
+        self.closed=True
         if self.process is None:return
         p=self.process
         try:
@@ -214,6 +216,7 @@ class DisplayProgress:
                 privileged_session_reads=0 if self.counter_session is None else self.counter_session.reads,
                 privileged_session_builds=int(self.counter_session is not None and self.counter_session.process is not None),
                 scanout_verified=False,physical_retirement_certified=False))
+        self.close()
         return dict(positive_during=self.during,positive_after=after)
 
 def loaded_runtime(handles,runtime):

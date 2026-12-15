@@ -49,7 +49,7 @@ def serve(collect_one,source,sink,*,seconds=3600):
         left=deadline-time.monotonic()
         if left<=0 or not select.select([source],[],[],left)[0]:return
         # One byte at a time, no arbitrary paths, commands or changing PID.
-        op=source.read(1)
+        op=os.read(source.fileno(),1)
         if not op:return
         require(op==b"r","invalid counter session operation")
         sink.write((json.dumps(collect_one(),allow_nan=False)+"\n").encode("ascii"))

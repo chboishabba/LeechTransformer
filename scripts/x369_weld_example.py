@@ -28,7 +28,9 @@ def native_gate(core,h,streamed_preflight=None,streamed_sha256=None):
         return dict(core_head=head,preflight=h["preflight"],preflight_sha256=h["preflight_sha256"])
     gate=Path(streamed_preflight).resolve(strict=True)
     q=verified(gate/"receipt.json",streamed_sha256)
-    require(h["core_head"]==BASE_CORE and head in STREAMED_CORES and
+    require(h["core_head"] in (BASE_CORE,*STREAMED_CORES) and head in STREAMED_CORES and
+        subprocess.run(["git","-C",str(core),"merge-base","--is-ancestor",h["core_head"],head],
+            timeout=5,check=False).returncode==0 and
         q["schema"]=="x369.host-preflight.v1" and q["status"]=="PASS_HOST_PREFLIGHT_ONLY" and
         q["gpu_executed"] is False and q["device_created"] is False and
         {"rust-tests","resident-fence-policy"}<={v["name"] for v in q["steps"] if v["status"]=="PASS"},
