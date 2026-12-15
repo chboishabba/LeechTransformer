@@ -247,3 +247,45 @@ Small fibres (up to 1024 distinct records) use a fixed 12 KiB shared-memory bito
 Local independent checks executed: 56 original geometry sources, 2765 feature summaries, 234 packed permutations and 702 malformed permutation refusals, 192 event-mode cases PASS; includes 65536 vocabulary boundary, missing addresses, 1024/1025 split, exact compare-exchange schedule and independent dictionary-count oracle. The local test used extracted projection/permutation and reduction reference functions, not actual Vulkan execution or the full repository gate. Additional Rust page-remapping and full packet/reference tests are integrated into the existing resident-decision gate. No Rust/GLSL/Agda compilation or actual full source plan execution in author environment.
 
 The existing single x369_qualify_resident_candidate entry point pins the new core and now runs resident-discovery-capacity as the first integrated stage, before repeating already demonstrated persistence and continuation. All six integrated stages remain mandatory for acceptance; final identity rechecks the sealed plan. Run the original command on fresh pinned checkouts, fresh output and unchanged original admitted source. Do not reuse an old preflight receipt. Actual full-corpus counts and physical timing remain unmeasured; no guarantee against a remaining aggregate bound, build error or timeout. No GPU admission change, no new-source/sustained training or exact original GELU equivalence claim.
+
+## 15 December — same-boot supervisor sampling-gap disposition
+
+The 09:20 resident discovery attempt reported an initial KWin observation gap
+after long host validation. This is a different refusal from the previous
+Python-only and RADV SIGSEGV cases. The existing supervisor latch prevents
+blind continuation. Move the first timed KWin sample under supervision,
+after the second expensive validation, immediately before spawn. Do not
+increase the gap threshold or falsify missing samples.
+
+The new [same-boot observation-gap owner](../scripts/x369_supervisor_gap_requalify.py)
+accepts only one exact same-boot supervisor termination marker for an
+independently observed reaped resident child (SIGKILL, non-deadline).
+Require the actual original display-progress.json with an initial
+before-to-during sampling gap, exact original journal capture, retained
+boot authority, no kernel faults or coredump, present empty KFD inventory,
+and current positive progress of the same KWin client. The old marker
+does not encode the primary error; the display evidence and operator
+acknowledgement distinguish this case, not a generic supervisor marker.
+If any evidence is absent or inconsistent, stop and inspect. Do not
+rewrite the historical report. This is residual-risk operational
+admission, not a proof of physical retirement or successful prior workload.
+
+Run under the existing local operator, in the actual clean checkout, using
+the existing authenticated KWin reader. Locate the display-progress.json
+belonging to the failed 09:20 attempt, not a later or unrelated run.
+
+    sudo -v
+    python3 -m scripts.x369_supervisor_gap_requalify \
+      --marker "$HOME/.local/state/x369/device-leases/0000:01:00.0/supervisor-fault-5693939c3afa4dc782d1e97c43c14e2b.json" \
+      --display-progress "$FAILED_RUN/display-progress.json" \
+      --accept-observation-gap-risk
+
+Use the existing Nix interpreter if that is the checkout's normal runtime.
+Both supervisor and ordinary lease locks are held. Exact original state,
+marker and display/journal bytes are retained in a fresh archive; the old
+latch is moved only after the new state is durable. The next child still
+requires the original monitored boot and closes the journal gap under
+the normal supervisor. No manual deletion, device reset, or reboot.
+Regenerate the display plan for the new exact committed source head before
+resuming discovery. Do not reuse a plan bound to the old checkout.
+CPU test sources added, not GPU execution or physical qualification.
