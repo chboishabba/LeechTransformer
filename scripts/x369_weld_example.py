@@ -103,7 +103,7 @@ def common(plan):
         "--generation-checkpoint", v["checkpoint"], "--generation-checkpoint-sha256", v["checkpoint_sha256"],
         "--weld-qualification", v["integrated"], "--weld-qualification-sha256", v["integrated_sha256"],
         "--weld-discovery-prior", v["discovery"], "--weld-discovery-prior-sha256", v["discovery_sha256"],
-        "--generation-steps", str(STEPS), "--generation-prompt", *map(str, plan["prompt_ids"])]
+        "--generation-steps", str(plan["steps"]), "--generation-prompt", *map(str, plan["prompt_ids"])]
     if v.get("parent_prepared") is not None:
         args.extend(["--weld-parent-prepared",v["parent_prepared"]])
     if v.get("generation_prior") is not None:
@@ -155,11 +155,12 @@ def prepare(a):
     ids = tok.encode(a.prompt, out_type=int)
     require(0 < len(ids) <= 64 and all(0 <= x < m["vocab"] for x in ids), "bounded original prompt")
     require(not out.is_relative_to(ROOT) and not out.is_relative_to(core), "fresh external output")
+    require(0 < a.steps <= 4096, "bounded generation steps")
     plan = dict(schema="x369.weld-runnable-example.v1",source_head=git(ROOT,"rev-parse","HEAD"),
         handoff=str(handoff),handoff_sha256=a.handoff_sha256,tokenizer=str(tp),
         tokenizer_sha256=m["tokenizer_sha256"],tokenizer_python=str(py) if py is not None else None,
         tokenizer_python_sha256=py_pin,vocab=m["vocab"],prompt=a.prompt,
-        prompt_ids=ids,steps=STEPS,inputs=dict(core=str(core),**gate,integrated=prior,
+        prompt_ids=ids,steps=a.steps,inputs=dict(core=str(core),**gate,integrated=prior,
         integrated_sha256=prior_pin,prepared=str(prepared),prepared_sha256=prepared_pin,parent_prepared=parent_prepared,
         checkpoint=str(discovery/"weld-model.x369"),checkpoint_sha256=q["model_sha256"],
         discovery=str(discovery),discovery_sha256=a.discovery_sha256,
@@ -180,7 +181,7 @@ def execute(a):
     p = a.plan.resolve(strict=True)
     plan = verified(p,a.plan_sha256)
     require(plan["schema"]=="x369.weld-runnable-example.v1" and plan["gpu_executed"] is False and
-            plan["source_head"]==git(ROOT,"rev-parse","HEAD") and plan["steps"]==STEPS,
+            plan["source_head"]==git(ROOT,"rev-parse","HEAD") and 1 <= plan["steps"] <= 4096,
             "exact registered example")
     require(a.accept_residual_gpu_risk,"explicit current operational review and risk acceptance")
     h=verified(Path(plan["handoff"]),plan["handoff_sha256"])
@@ -203,7 +204,7 @@ def execute(a):
             "original prompt encoding")
     c=verified(Path(plan["candidate"]),plan["candidate_sha256"])
     require(c["source_head"]==plan["source_head"] and c["workload"]["prompt"]==plan["prompt_ids"] and
-            c["workload"]["steps"]==STEPS and c["workload"]["discovery_receipt_sha256"]==v["discovery_sha256"] and
+            c["workload"]["steps"]==plan["steps"] and c["workload"]["discovery_receipt_sha256"]==v["discovery_sha256"] and
             c["workload"]["checkpoint_sha256"]==v["checkpoint_sha256"] and
             c["workload"].get("generation_prior")==v.get("generation_prior") and
             c["workload"].get("generation_receipt_sha256")==v.get("generation_prior_sha256"),
@@ -226,7 +227,7 @@ def execute(a):
             r.get("generation_prior")==v.get("generation_prior") and
             d["prompt"]==plan["prompt_ids"] and sha(p)==a.plan_sha256 and
             sha(Path(plan["tokenizer"]))==plan["tokenizer_sha256"],"observed actual example identity")
-    result=completion(d,STEPS,plan["vocab"])
+    result=completion(d,plan["steps"],plan["vocab"])
     require(all(r[k]==result[k] for k in result),"example acceptance parity")
     report=dict(schema="x369.weld-runnable-example-result.v1",
         status="PASS_BOUNDED_RESIDENT_GENERATION_EXAMPLE" if result["bounded_example_pass"] else "REFUSE_BOUNDED_GENERATION_TARGET",
@@ -246,6 +247,7 @@ def main():
         q.add_argument("--"+n,type=Path,required=True)
     for n in ("handoff-sha256","discovery-sha256","gfx803-observer-head","display-driver-sha256","prompt"):
         q.add_argument("--"+n,required=True)
+    q.add_argument("--steps",type=int,default=STEPS)
     q.add_argument("--tokenizer-python",type=Path,help="existing local CPU Python with SentencePiece; never used for GPU execution")
     for n in ("extended-prepared","parent-prepared","parent-device"):
         q.add_argument("--"+n,type=Path)

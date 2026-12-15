@@ -128,7 +128,7 @@ def weld_source(a):
         cp=a.generation_checkpoint.resolve(strict=True)
         device_generation.admit(a,parent,p,cp)
         require(a.block_input is None and a.repair_requests is None and type(a.generation_steps) is int and
-            1<=a.generation_steps<=128 and a.generation_prompt and len(a.generation_prompt)<=64 and
+            1<=a.generation_steps<=4096 and a.generation_prompt and len(a.generation_prompt)<=64 and
             all(type(x) is int and 0<=x<p["vocab"] for x in a.generation_prompt),"bounded extended generation scope")
         return p,prepared/"train.tokens",cp
     root=a.weld_qualification.resolve(strict=True)
@@ -163,7 +163,7 @@ def weld_source(a):
         require(a.generation_steps is None and a.generation_prompt is None,"discovery does not generate")
         require(sha(root/"discovery-plan.json")==q["discovery_plan"]["sha256"],"qualified weighted discovery packet identity")
     else:
-        require(type(a.generation_steps) is int and 1<=a.generation_steps<=128 and
+        require(type(a.generation_steps) is int and 1<=a.generation_steps<=4096 and
             a.generation_prompt and len(a.generation_prompt)<=64 and
             all(type(x) is int and 0<=x<m["vocab"] for x in a.generation_prompt),"bounded weld generation scope")
     return m,stream,cp

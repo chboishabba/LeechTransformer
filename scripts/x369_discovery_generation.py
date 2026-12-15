@@ -13,7 +13,7 @@ from scripts.x369_packed_display_plan import require, sha
 # Exact reviewed source successor only; never relabel old native evidence.
 BASE_CORE="d22eaa71e17a5a68643990b99c848d5fb4617f06"
 STREAMED_CORE="8389ccdb499eae607f1218e4b62ab48b21da9f6b"
-CHAIN_CORE="5c05f8e824cd34ba271d905a5847a1294a0fd4e5"
+CHAIN_CORE="eff329e8c2087275ee81790d992dbfa4742e4f2d"
 STREAMED_CORES=(STREAMED_CORE,CHAIN_CORE)
 
 def parent_native_identity(a,q):
@@ -227,7 +227,7 @@ def training_completion(diag, transitions):
 def completion(diag, steps, vocab):
     """Operational parity is not useful generation or sustained training."""
     generated = diag["generated"]
-    require(type(steps) is int and 1 <= steps <= 128 and
+    require(type(steps) is int and 1 <= steps <= 4096 and
             isinstance(generated, list) and all(type(x) is int and 0 <= x < vocab for x in generated) and
             diag["requested_steps"] == steps and diag["generated_tokens"] == len(generated) <= steps and
             type(diag["invalid_readout_stop"]) is bool and
