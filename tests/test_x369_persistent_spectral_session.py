@@ -121,4 +121,22 @@ class PersistentSessionTest(unittest.TestCase):
             self.assertEqual(d["retained_mask"],4)
             self.assertEqual(d["packets"][2],tuple(x.reshape(-1,8)[:,4:6].flatten().tolist()))
 
+    def test_future_word_fixed_consumer_adjoint(self):
+        from models.x369_persistent_spectral_session import NativeSpectralSession
+        exe=os.environ.get("SL_SPECTRAL_SESSION_BIN")
+        if not exe:self.skipTest("explicit native SLR owned session binary required")
+        g=("01"*32,"02"*32,1,2)
+        x=torch.arange(1,9,dtype=torch.float64)
+        w=torch.tensor([0.,0.,0.,0.,2.,-3.,0.,0.],dtype=x.dtype)
+        actor=[12,5,2,3,0,1,6,7]
+        with NativeSpectralSession(x,w,generation=g,executable=exe,owned=True) as s:
+            d=s.future_owned(current_generation=g,actors=[actor],pair_budget=2,word=[0])
+            self.assertEqual(d["packets"],{0:(-5.,6.),2:(1.,2.)})
+            self.assertEqual(d["adjoint_packets"],{0:(2.,-3.),2:(-0.,0.)})
+            self.assertEqual(2*d["packets"][2][0]-3*d["packets"][2][1],
+                             d["adjoint_packets"][0][0]+2*d["adjoint_packets"][0][1])
+            self.assertIsNone(s.future_owned(current_generation=g,actors=[actor],pair_budget=1,word=[0]))
+            d=s.future_owned(current_generation=g,actors=[actor],pair_budget=2,word=[])
+            self.assertEqual(d["packets"],{0:(1.,2.),2:(5.,6.)})
+
 if __name__=="__main__":unittest.main()
