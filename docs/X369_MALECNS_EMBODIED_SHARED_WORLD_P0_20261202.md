@@ -1,5 +1,10 @@
 # X369 reciprocal MaleCNS embodied P0
 
+## 15 December — controlling hybrid cognition synchronization
+
+The [controlling hybrid cognition roadmap](https://github.com/chboishabba/dashi_agda/blob/ee753e8128d2fc8afd0618eb0f604fc3e8fe0072/Docs/roadmaps/X369PlatonicJEPAExternalTeacherTOEWeld20261201.md) unifies this reciprocal programme with [existing language/geometry](X369_EXTERNAL_TEACHER_GEOMETRY_P0_20261201.md) and [packed learner](X369_TERNARY_SOURCE_ATTACHMENT_P0_20261213.md). FlyStudent already calls the original backbone, with sensory/history bias, action readout and observation-space consequence prediction. H4 requires actual consumer-preserving float-to-packed attachment (not assumed equivalence); H6 separately tests donor-absent motor and symbolic skill with independent outcome and matched no-transfer/shuffle controls. Retain original BRAIN source ownership. Do not block standalone language on body acceptance.
+
+
 > **Current controlling status:** see the final consumer-anchored resident learning synchronization below. Earlier sections are retained as historical evidence.
 
 Canonical cross-repo roadmap: https://github.com/chboishabba/dashiBRAIN/blob/30eaf0216417e4ff72c3f3017649970a4558f174/docs/malecns_lila_embodied_shared_world_p0_20261202.md
