@@ -494,3 +494,46 @@ Exact dashiCORE candidate: `8389ccdb499eae607f1218e4b62ab48b21da9f6b` on `resear
 - Independent local Python fixtures checked 120 merge/projection cases, 360 malformed archive refusals, 1,029 shard boundary and stale-prefix cases, and exact chronological archive union of 2,465,190 targets with five duplicate/group refusals. These are not native compiled tests or device qualification. Native Rust and GLSL compilation remain unexecuted in the current environment.
 
 The archive verification remains linear in retained source and may recur during admission; its wall cost and 75/90-second bounded execution limits are unmeasured on the actual corpus. The original B64 resident learner, exact charged 900 tok/s, 5/10/30-minute sequential profiles, cross-acquisition device retention, physical checkpoint-resume parity and coherent sustained generation remain open. The existing original B64 short resume probe is not a sustained profile. No CI, workstation run or qualified checkpoint mutation performed.
+
+
+## 15 December — actual remaining readiness audit
+
+Do not reconstruct the original B64 resident trainer or confuse its
+acceptance with categorical learning. Leech PR 13 head
+83bf607d088156c4fa9647945071407bda6be36c already owns original
+B64/T63/tile16/parallel2 sustained profiles: d6e455abd registers
+88/176/528 updates (end steps 96/184/536). They are independent replays
+from step 8, not sequential checkpoint continuation. Existing paired
+resume comparison is a separate owner. Last documented original failure
+is a near-zero orientation mismatch (~1.19e-7), followed by selective
+exact binary32 product-sign repair and source sealing. The candidate's
+native/physical parity and charged 900 tok/s remain unqualified. Do not
+infer the current lease from its historical blocked incident or bypass
+the actual current operational admission.
+
+The fixed-source 128-token example requires no streamed-core migration:
+the qualified d22eaa71 core, original integrated handoff, actual raw
+device discovery receipt, tokenizer and matching current observed lease
+are the direct path. Actual full generation, quality and speed remain
+unmeasured. No physical launch requested by this audit.
+
+New normalized source-window index is a sorted canonical stream of
+SHA-256 keys, including original train/development/heldout windows.
+Initial extension bootstraps the disk-backed index from all exact old
+bytes. Every new index is independently derived at admission; only an
+exact previous accepted receipt that attests the parent's index allows
+index reuse on the next acquisition. Legacy parents bootstrap instead.
+Retained canonical archive bytes remain hashed and source groups checked;
+the reuse eliminates repeated SQLite reconstruction, old per-window
+hashing and token-level checks on unchanged source. It does not make
+all admission cost sublinear. No GPU computation or new learner added.
+
+Local tests: exact current discovery helper blob ce0985ee and existing
+test blob e0b28d71 passed 10/10. Four archive test methods passed against
+locally extracted index/archive functions with fixture dependencies;
+test blob a068223c matches the local test. Controls include exact
+bootstrap/reuse byte equality, reuse with SQLite connection forbidden,
+14 duplicate/group refusals, three corrupt index refusals and three
+changed source refusals. Integrated repository suite, native Rust and
+GLSL compilation, actual source/lease and physical qualification remain
+unpaid. No CI, no new workstation run, no checkpoint mutation.

@@ -551,6 +551,11 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease):
                 parent_generation_receipt_sha256=w.get("generation_receipt_sha256"),
                 delta_sha256=w["delta_sha256"])
             rate=device_generation.training_completion(q,m["extension"]["new_transitions"])
+            if "window_index" in m:
+                from scripts.x369_history_extension import INDEX_NAME
+                require(sha(a.generation_prepared/INDEX_NAME)==m["window_index"]["sha256"],
+                        "exact admitted source index at observed return")
+                lineage["window_index"]=m["window_index"]
             if a.core_head==device_generation.STREAMED_CORE:
                 audit=owner.stream_audit(out/"discovery-commit.stderr",m)
                 require(q.get("stream_credit_audit")==audit,"observed streamed native audit")
