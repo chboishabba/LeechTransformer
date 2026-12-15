@@ -487,10 +487,10 @@ def publish_generation_acceptance(a,p,pid,observer_id,local,lease):
             manifest,_,cp=weld_source(a)
             host=json.loads((a.weld_qualification/"receipt.json").read_bytes())
             prior,device_lineage=device_generation.admit(a,host,manifest,cp)
-            require(all(w[k]==v for k,v in device_lineage.items()) and
-                prior["lease_sha256"]==p["lease_sha256"] and prior["boot_id"]==local.boot_id and
-                device_lineage["discovery_driver_sha256"]==p["runtime"]["driver_sha256"],
-                "device discovery predecessor unchanged through generation")
+            device_lineage=device_generation.generation_publication_predecessor(a,prior,device_lineage,
+                w,p["lease_sha256"],local.boot_id)
+            require(device_lineage["discovery_driver_sha256"]==p["runtime"]["driver_sha256"],
+                "same admitted discovery driver through generation")
             lineage.update(device_lineage)
             example=device_generation.completion(q,w["steps"],manifest["vocab"])
             example.pop("generated_tokens")  # already published by the original receipt owner

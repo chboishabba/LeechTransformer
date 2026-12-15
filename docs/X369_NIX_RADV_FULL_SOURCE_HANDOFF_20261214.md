@@ -537,3 +537,42 @@ bootstrap/reuse byte equality, reuse with SQLite connection forbidden,
 changed source refusals. Integrated repository suite, native Rust and
 GLSL compilation, actual source/lease and physical qualification remain
 unpaid. No CI, no new workstation run, no checkpoint mutation.
+
+
+## Read-only generation chain (initial runnable lane)
+
+The exact qualified d22eaa71 source remains sufficient for the fixed-source
+example, with its actual integrated handoff, actual observed discovery
+checkpoint, tokenizer and current independently admitted lease. No
+streamed core migration, original learner redesign, or replay of discovery
+is needed merely to generate from that checkpoint.
+
+After a successful independently observed read-only generation, the
+original discovery lease is no longer current. Reuse the existing
+generation-return bridge for a second prompt by adding
+`--generation-prior /actual/previous-execution` and
+`--generation-prior-sha256 <sha256 of its display-weld-generation-accepted.json>`
+to x369_weld_example prepare. Keep the original discovery, integrated
+handoff, tokenizer and learned checkpoint pins unchanged. Register a
+fresh candidate for each new prompt, not a previously consumed plan.
+The bridge validates the exact discovery receipt, model/credit, boot,
+native output/history parity, loaded driver and independent observation.
+Publication checks the registered predecessor lease rather than the
+new lease created by the child. The latest generation return can also
+authorize the existing genuine disjoint-source delta, but only through
+its own registered candidate and source admission.
+
+Do not use an unrelated GPU job, a stale receipt, or an unobserved output
+as a predecessor. No retry, automatic recovery, reset or current-lease
+override. Multiple successful prompts permit an actual frozen prompt
+quality assay; they do not establish language coherence, original
+B64 learning, or cross-acquisition allocation retention.
+
+Local CPU receipt helper and test files were materialized and verified
+against their exact Git blobs (48559d49 and 203cae08). Eleven unittest
+methods passed, with mocked git ancestry and local lease/evidence
+fixtures; includes two sequential read-only returns, exact post-child
+publication, wrong registration/boot/lease, stale predecessor and
+tampered evidence refusals. No full supervisor, actual workstation
+receipt, GPU, native Rust or shader compilation run. The author
+environment lacks cargo, rustc, glslc and spirv-val; no CI.

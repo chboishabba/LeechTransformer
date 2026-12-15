@@ -603,7 +603,7 @@ def main():
     p.add_argument("--weld-discovery-prior",type=Path,help="actual fixed-source device discovery result directory")
     p.add_argument("--weld-discovery-prior-sha256",help="trusted exact device discovery receipt digest")
     p.add_argument("--weld-parent-prepared",type=Path)
-    p.add_argument("--weld-generation-prior",type=Path,help="observed read-only generation return before next device delta")
+    p.add_argument("--weld-generation-prior",type=Path,help="observed read-only return before another prompt or a new device delta")
     p.add_argument("--weld-generation-prior-sha256")
     p.add_argument("--block-input",type=Path)
     p.add_argument("--block-input-sha256")
@@ -670,8 +670,8 @@ def main():
         a.weld_parent_prepared=a.weld_parent_prepared.resolve(strict=True)
     gen_bridge=[a.weld_generation_prior is not None,a.weld_generation_prior_sha256 is not None]
     if any(gen_bridge):
-        if not all(gen_bridge) or not a.weld_discovery or a.weld_parent_prepared is None or not (a.prepare_display_plan or all(execution)):
-            p.error("read-only generation bridge requires a new supervised device delta")
+        if not all(gen_bridge) or not ((a.weld_discovery and a.weld_parent_prepared is not None) or all(device_prior)) or not (a.prepare_display_plan or all(execution)):
+            p.error("read-only generation bridge requires a supervised device delta or actual-checkpoint generation")
         a.weld_generation_prior=a.weld_generation_prior.resolve(strict=True)
     if any(weld):
         if not all(weld) or not display_generation or not (a.prepare_display_plan or all(execution)):

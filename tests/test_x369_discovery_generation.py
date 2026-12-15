@@ -166,6 +166,53 @@ class DeviceGenerationTests(unittest.TestCase):
                     owner.continuation_predecessor(self.a,self.local,"b"*40,self.cp)
                 g[k]=old;seal_bridge()
 
+    def test_two_read_only_returns_and_post_child_publication(self):
+        with patch.object(owner.subprocess,"run",return_value=SimpleNamespace(returncode=0)):
+            q,lineage=self.admit()
+            self.assertEqual(owner.generation_publication_predecessor(self.a,q,lineage,lineage,
+                q["lease_sha256"],"boot"),lineage)
+            def make_return(i,previous):
+                bridge=self.root/f"generation-{i}";bridge.mkdir()
+                self.local.state.write_bytes(f"completed {i}".encode())
+                g=dict(schema="x369.packed-display-weld-generation-accepted.v1",
+                    discovery_receipt_sha256=lineage["discovery_receipt_sha256"],
+                    discovery_prior=lineage["discovery_prior"],checkpoint_sha256=q["model_sha256"],
+                    core_head=q["core_head"],prepared_sha256=q["prepared_sha256"],boot_id=q["boot_id"],
+                    discovery_credit_sha256=q["credit_sha256"],source_head="b"*40,
+                    lease_sha256=sha(self.local.state),observer_id="gen")
+                if previous is not None:g.update(previous)
+                d=dict(schema="x369.resident.weld-generation.v1",checkpoint_sha256=g["checkpoint_sha256"],
+                    source_head=g["core_head"],prepared_sha256=g["prepared_sha256"],preflight_sha256="p",
+                    native_device_execution=True,output_parity=True,history_parity=True)
+                for name,key,value in (
+                    ("generation-diagnostic.json","diagnostic_sha256",d),
+                    ("display-progress.json","display_sha256",dict(positive_during=True,positive_after=True)),
+                    ("display-runtime.json","runtime_sha256",dict(graphics_compute_verified=True,driver_sha256="driver")),
+                    ("runtime/observer_gen/finish.json","observer_finish_sha256",
+                        dict(session_id="gen",boot_id="boot",host_observation_complete=True,errors=[]))):
+                    f=bridge/name;f.parent.mkdir(parents=True,exist_ok=True);f.write_text(json.dumps(value));g[key]=sha(f)
+                f=bridge/"display-weld-generation-accepted.json";f.write_text(json.dumps(g))
+                return bridge,sha(f),g
+            old=None
+            for i in (1,2):
+                bridge,pin,g=make_return(i,old)
+                self.a.weld_generation_prior=bridge;self.a.weld_generation_prior_sha256=pin
+                w=owner.current(self.a,self.local,"b"*40,self.host,self.manifest,self.cp)
+                self.assertEqual(w["generation_receipt_sha256"],pin)
+                self.assertEqual(w["discovery_receipt_sha256"],self.a.weld_discovery_prior_sha256)
+                registered=sha(self.local.state)
+                self.local.state.write_bytes(b"next child independently returned")
+                self.assertEqual(owner.generation_publication_predecessor(self.a,q,lineage,w,registered,"boot"),w)
+                for bad_work,bad_lease,bad_boot in ((lineage,registered,"boot"),(w,"wrong","boot"),(w,registered,"wrong")):
+                    with self.assertRaises(ValueError):owner.generation_publication_predecessor(self.a,q,lineage,bad_work,bad_lease,bad_boot)
+                with self.assertRaises(ValueError):owner.current(self.a,self.local,"b"*40,self.host,self.manifest,self.cp)
+                old=dict(generation_prior=str(bridge),generation_receipt_sha256=pin)
+            self.a.weld_generation_prior_sha256=None
+            with self.assertRaises(ValueError):owner.current(self.a,self.local,"b"*40,self.host,self.manifest,self.cp)
+            self.a.weld_generation_prior_sha256=pin
+            (bridge/"generation-diagnostic.json").write_text("{}")
+            with self.assertRaises(ValueError):owner.generation_publication_predecessor(self.a,q,lineage,w,registered,"boot")
+
     def test_extended_device_checkpoint_is_not_host_copy(self):
         self.a.weld_parent_prepared=self.root/"parent"
         self.manifest["extension"]=dict(new_transitions=1000,new_asset_groups=2,delta_sha256="delta")

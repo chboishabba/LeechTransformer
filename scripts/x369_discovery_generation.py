@@ -119,8 +119,7 @@ def current_predecessor(q, local, source_head):
 
 def current(a, local, source_head, host, manifest, cp):
     q, lineage = admit(a, host, manifest, cp)
-    current_predecessor(q,local,source_head)
-    return lineage
+    return read_only_predecessor(a,local,source_head,q,lineage)
 
 def continuation_predecessor(a, local, source_head, cp):
     """Require an observed device predecessor for a new device delta.
@@ -137,18 +136,21 @@ def continuation_predecessor(a, local, source_head, cp):
     parent_core,parent_gate=parent_native_identity(a,old)
     q, lineage = observed(root, a.weld_qualification_sha256, parent_core,
         parent_gate, sha(manifest_path), manifest, cp)
-    bridge = getattr(a,"weld_generation_prior",None)
-    if bridge is None:
-        current_predecessor(q,local,source_head)
-        return lineage
+    return read_only_predecessor(a,local,source_head,q,lineage)
+
+def generation_return(bridge,pin,q,lineage):
+    """Immutable evidence only; current lease is checked by the caller.
+
+    A return remains a read-only consumer of the same original discovery,
+    including when earlier read-only returns preceded it.
+    """
     bridge = bridge.resolve(strict=True)
     f = bridge / "display-weld-generation-accepted.json"
-    pin = a.weld_generation_prior_sha256
     require(sha(f)==pin,"exact observed generation return")
     g = json.loads(f.read_bytes())
     require(g["schema"]=="x369.packed-display-weld-generation-accepted.v1" and
-        g["discovery_receipt_sha256"]==a.weld_qualification_sha256 and
-        g["discovery_prior"]==str(root) and g["checkpoint_sha256"]==q["model_sha256"] and
+        g["discovery_receipt_sha256"]==lineage["discovery_receipt_sha256"] and
+        g["discovery_prior"]==lineage["discovery_prior"] and g["checkpoint_sha256"]==q["model_sha256"] and
         g["core_head"]==q["core_head"] and g["prepared_sha256"]==q["prepared_sha256"] and
         g["boot_id"]==q["boot_id"] and g["discovery_credit_sha256"]==q["credit_sha256"],
         "generation return must consume the same learned checkpoint")
@@ -173,10 +175,35 @@ def continuation_predecessor(a, local, source_head, cp):
     o=json.loads(finish.read_bytes())
     require(o["session_id"]==obs and o["boot_id"]==g["boot_id"] and
         o["host_observation_complete"] is True and not o["errors"],"generation observation complete")
-    current_predecessor(g,local,source_head)
     require(sha(f)==pin,"generation predecessor changed")
-    lineage.update(generation_prior=str(bridge),generation_receipt_sha256=pin)
-    return lineage
+    return g,dict(generation_prior=str(bridge),generation_receipt_sha256=pin)
+
+def read_only_predecessor(a,local,source_head,q,lineage):
+    bridge=getattr(a,"weld_generation_prior",None)
+    pin=getattr(a,"weld_generation_prior_sha256",None)
+    require((bridge is None)==(pin is None),"paired read-only generation return")
+    if bridge is None:
+        current_predecessor(q,local,source_head)
+        return lineage
+    g,returned=generation_return(bridge,pin,q,lineage)
+    current_predecessor(g,local,source_head)
+    return {**lineage,**returned}
+
+def generation_publication_predecessor(a,q,lineage,workload,registered_lease,boot_id):
+    """After a successful child the lease has advanced. Reopen the exact
+    registered pre-child evidence, never equate it with the new lease."""
+    bridge=getattr(a,"weld_generation_prior",None)
+    pin=getattr(a,"weld_generation_prior_sha256",None)
+    require((bridge is None)==(pin is None),"paired read-only generation return")
+    prior=q;extra={}
+    if bridge is not None:
+        prior,extra=generation_return(bridge,pin,q,lineage)
+    expected={**lineage,**extra}
+    require(all(workload.get(k)==v for k,v in expected.items()) and
+        ("generation_receipt_sha256" in workload)==bool(extra) and
+        prior["lease_sha256"]==registered_lease and prior["boot_id"]==boot_id,
+        "exact observed generation predecessor at registration")
+    return expected
 
 def training_completion(diag, transitions):
     """Bounded new target-token rate, not weighted scores or original B64 training."""

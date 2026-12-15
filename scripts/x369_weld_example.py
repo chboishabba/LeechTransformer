@@ -106,6 +106,9 @@ def common(plan):
         "--generation-steps", str(STEPS), "--generation-prompt", *map(str, plan["prompt_ids"])]
     if v.get("parent_prepared") is not None:
         args.extend(["--weld-parent-prepared",v["parent_prepared"]])
+    if v.get("generation_prior") is not None:
+        args.extend(["--weld-generation-prior",v["generation_prior"],
+            "--weld-generation-prior-sha256",v["generation_prior_sha256"]])
     return args
 
 def prepare(a):
@@ -140,6 +143,9 @@ def prepare(a):
     require(q["parent_receipt_sha256"]==prior_pin and q["core_head"]==gate["core_head"] and
             q["preflight_sha256"]==gate["preflight_sha256"] and q["training_identity"]==m["training_identity"],
             "actual discovery source and checkpoint parent")
+    require((a.generation_prior is None)==(a.generation_prior_sha256 is None),
+            "paired observed read-only generation predecessor")
+    bridge=None if a.generation_prior is None else str(a.generation_prior.resolve(strict=True))
     tp = a.tokenizer.resolve(strict=True)
     py = a.tokenizer_python.absolute() if a.tokenizer_python is not None else None
     # Keep the venv's executable path (resolving the symlink can change
@@ -157,6 +163,7 @@ def prepare(a):
         integrated_sha256=prior_pin,prepared=str(prepared),prepared_sha256=prepared_pin,parent_prepared=parent_prepared,
         checkpoint=str(discovery/"weld-model.x369"),checkpoint_sha256=q["model_sha256"],
         discovery=str(discovery),discovery_sha256=a.discovery_sha256,
+        generation_prior=bridge,generation_prior_sha256=a.generation_prior_sha256,
         observer_root=str(a.gfx803_observer_root.resolve(strict=True)),observer_head=a.gfx803_observer_head))
     out.mkdir(parents=True,exist_ok=False)
     candidate = out/"candidate"
@@ -197,7 +204,10 @@ def execute(a):
     c=verified(Path(plan["candidate"]),plan["candidate_sha256"])
     require(c["source_head"]==plan["source_head"] and c["workload"]["prompt"]==plan["prompt_ids"] and
             c["workload"]["steps"]==STEPS and c["workload"]["discovery_receipt_sha256"]==v["discovery_sha256"] and
-            c["workload"]["checkpoint_sha256"]==v["checkpoint_sha256"],"exact registered example scope")
+            c["workload"]["checkpoint_sha256"]==v["checkpoint_sha256"] and
+            c["workload"].get("generation_prior")==v.get("generation_prior") and
+            c["workload"].get("generation_receipt_sha256")==v.get("generation_prior_sha256"),
+            "exact registered example scope")
     out=a.output.resolve()
     require(not out.exists() and not out.is_relative_to(ROOT) and not out.is_relative_to(Path(v["core"])),
             "fresh external execution output")
@@ -212,6 +222,8 @@ def execute(a):
             r["candidate_sha256"]==plan["candidate_sha256"] and
             r["checkpoint_sha256"]==v["checkpoint_sha256"] and
             r["discovery_receipt_sha256"]==v["discovery_sha256"] and
+            r.get("generation_receipt_sha256")==v.get("generation_prior_sha256") and
+            r.get("generation_prior")==v.get("generation_prior") and
             d["prompt"]==plan["prompt_ids"] and sha(p)==a.plan_sha256 and
             sha(Path(plan["tokenizer"]))==plan["tokenizer_sha256"],"observed actual example identity")
     result=completion(d,STEPS,plan["vocab"])
@@ -238,6 +250,8 @@ def main():
     for n in ("extended-prepared","parent-prepared","parent-device"):
         q.add_argument("--"+n,type=Path)
     q.add_argument("--parent-device-sha256")
+    q.add_argument("--generation-prior",type=Path,help="actual most recent observed read-only generation on the same checkpoint")
+    q.add_argument("--generation-prior-sha256")
     q.add_argument("--streamed-preflight",type=Path)
     q.add_argument("--streamed-preflight-sha256")
     q=sub.add_parser("execute")
