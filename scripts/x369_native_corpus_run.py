@@ -106,6 +106,17 @@ def invoke(a):
         "parallel generation requires independently supplied causal source context; no silent lexical fallback")
     if parallel:require(g.get("parallel_corpus_functional") is True,
         "parallel native functional acceptance missing")
+    semantic=getattr(a,"semantic_future",False)
+    horizon=getattr(a,"future_horizon",1);weight=getattr(a,"future_weight",1)
+    if semantic:
+        require(parallel and a.command in ("train","evaluate") and p.get("alignment_supplied") is True
+            and p.get("evidence_ablation") is False and p.get("source_admission")=="archival_native_context_readback"
+            and p.get("alignment_sha256") and p.get("alignment_provenance")
+            and p["splits"]["train"]["authenticated_support_axes"]>0
+            and type(horizon) is int and 1<=horizon<=64 and type(weight) is int and weight>0,
+            "semantic future objective requires reviewed causal source alignment")
+        require("credit-batch-functional" in {s["name"] for s in g["steps"] if s["status"]=="PASS"},
+            "future native acceptance missing")
     out=a.output.resolve();out.mkdir(mode=0o700,parents=True,exist_ok=False)
     checkpoint=None
     if a.checkpoint:
@@ -114,12 +125,14 @@ def invoke(a):
     if a.command=="train":
         path=prepared/"train.tokens"
         require(digest(path)==p["splits"]["train"]["sha256"],"train stream changed")
-        cmd=[b,"parallel-train" if parallel else "train",path,identity,out,str(a.max_new),*limits,checkpoint or "-"]
+        cmd=[b,"parallel-semantic-future-train" if semantic else "parallel-train" if parallel else "train",path,identity,out,str(a.max_new),*limits,checkpoint or "-"]
+        if semantic:cmd.extend([str(horizon),str(weight)])
     elif a.command=="evaluate":
         require(checkpoint is not None,"evaluation checkpoint required")
         path=prepared/(a.split+".tokens")
         require(digest(path)==p["splits"][a.split]["sha256"],"evaluation stream changed")
-        cmd=[b,"parallel-eval" if parallel else "eval",path,identity,checkpoint,str(p["majority_train_token"]),*limits]
+        cmd=[b,"parallel-semantic-future-eval" if semantic else "parallel-eval" if parallel else "eval",path,identity,checkpoint,str(p["majority_train_token"]),*limits]
+        if semantic:cmd.extend([str(horizon),str(weight)])
     elif a.command=="audit":
         require(checkpoint is not None,"audit checkpoint required")
         for key in ("train","development"):
@@ -133,6 +146,9 @@ def invoke(a):
         binary_sha256=g["corpus_binary_sha256"],checkpoint_sha256=a.checkpoint_sha256,
         budget=dict(cells=a.cells,work=a.work,scope=a.scope),gpu_executed=False,
         heldout_used_for_training=False,architecture=p['architecture'])
+    if semantic:registration.update(future_objective="authenticated-support-five-trit-v1",future_horizon=horizon,
+        future_weight=weight,source_alignment_sha256=p["alignment_sha256"],
+        pre_target_alignment_independently_proved=p.get("pre_target_alignment_independently_proved",False))
     if a.command=="evaluate":registration["split"]=a.split
     if a.command=="audit":registration["split"]="development"
     if a.command=="generate":registration.update(prompt=a.prompt,steps=a.steps)
@@ -194,6 +210,10 @@ def main():
         q.add_argument("--checkpoint",type=Path);q.add_argument("--checkpoint-sha256")
         q.add_argument("--timeout-seconds",type=float,default=90.0)
         for k,v in (("cells",2000000),("work",100000000),("scope",16)):q.add_argument("--"+k,type=int,default=v)
+        if name in ("train","evaluate"):
+            q.add_argument("--semantic-future",action="store_true")
+            q.add_argument("--future-horizon",type=int,default=1)
+            q.add_argument("--future-weight",type=int,default=1)
         if name=="train":q.add_argument("--max-new",type=int,default=8)
         elif name=="evaluate":q.add_argument("--split",choices=SPLITS,required=True)
         elif name=="generate":
