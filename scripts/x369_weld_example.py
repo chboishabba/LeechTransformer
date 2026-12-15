@@ -38,7 +38,7 @@ def native_gate(core,h,streamed_preflight=None,streamed_sha256=None):
 def reopen_gate(v,h):
     from scripts.x369_discovery_generation import STREAMED_CORES
     core=Path(v["core"])
-    kwargs=([Path(v["preflight"]),v["preflight_sha256"]] if v["core_head"] in STREAMED_CORES else [])
+    kwargs=([Path(v["preflight"]),v["preflight_sha256"]] if v["core_head"] in STREAMED_CORES and h["core_head"]!=v["core_head"] else [])
     require(all(v[k]==value for k,value in native_gate(core,h,*kwargs).items()),"exact registered native gate")
 
 def publish(path, value):
