@@ -1,5 +1,10 @@
 # External teacher transport into the single LILA/DASHI network — P0
 
+## 15 December — controlling hybrid cognition synchronization
+
+The [controlling hybrid cognition roadmap](https://github.com/chboishabba/dashi_agda/blob/ee753e8128d2fc8afd0618eb0f604fc3e8fe0072/Docs/roadmaps/X369PlatonicJEPAExternalTeacherTOEWeld20261201.md) supersedes the isolated teacher/JEPA cut. Reuse the actual language objective, [embodied shared-world owner](X369_MALECNS_EMBODIED_SHARED_WORLD_P0_20261202.md), FlyStudent consequence prediction and reciprocal source writeback; no separate learner. P0 execution readiness remains independent of body qualification. H1–H5 define the implementation tranche, H6 the matched evaluation. Frozen teacher geometry and finite spectral oracles are donors, not autonomous target encoders.
+
+
 Original Leech-LILA: Anatolii Kornienko (10.5281/zenodo.18784424).
 DASHI/369 extensions retain original attribution; Stanford Hazy Research,
 [Plato's Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key)
