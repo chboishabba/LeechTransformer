@@ -1,0 +1,65 @@
+{"schema":"x369.stage.v1","stage":"pytorch.source_evaluation","event":"begin","monotonic_ns":569639363467433,"realtime_ns":1796429679502260440,"pid":2555225,"step":null,"span_id":0}
+{"schema":"x369.stage.v1","stage":"pytorch.route_sign_readback","event":"begin","monotonic_ns":569639385919880,"realtime_ns":1796429679524712680,"pid":2555225,"step":null,"span_id":1}
+{"schema":"x369.stage.v1","stage":"pytorch.route_sign_readback","event":"end","monotonic_ns":569639386304556,"realtime_ns":1796429679525096931,"pid":2555225,"step":null,"span_id":1}
+{"schema":"x369.stage.v1","stage":"pytorch.source_evaluation","event":"end","monotonic_ns":569639386730634,"realtime_ns":1796429679525523001,"pid":2555225,"step":null,"span_id":0}
+{"schema":"x369.stage.v1","stage":"pytorch.source_final_even","event":"begin","monotonic_ns":569639387487727,"realtime_ns":1796429679526280124,"pid":2555225,"step":null,"span_id":2}
+{"schema":"x369.stage.v1","stage":"pytorch.source_final_even","event":"end","monotonic_ns":569639388110611,"realtime_ns":1796429679526902989,"pid":2555225,"step":null,"span_id":2}
+{"schema":"x369.stage.v1","stage":"pytorch.source_evaluation","event":"begin","monotonic_ns":569639388147382,"realtime_ns":1796429679526939711,"pid":2555225,"step":null,"span_id":3}
+{"schema":"x369.stage.v1","stage":"pytorch.route_sign_readback","event":"begin","monotonic_ns":569639392221314,"realtime_ns":1796429679531013753,"pid":2555225,"step":null,"span_id":4}
+{"schema":"x369.stage.v1","stage":"pytorch.route_sign_readback","event":"end","monotonic_ns":569639392287196,"realtime_ns":1796429679531079532,"pid":2555225,"step":null,"span_id":4}
+{"schema":"x369.stage.v1","stage":"pytorch.source_evaluation","event":"end","monotonic_ns":569639392347868,"realtime_ns":1796429679531140190,"pid":2555225,"step":null,"span_id":3}
+{"schema":"x369.stage.v1","stage":"pytorch.relative_credit","event":"begin","monotonic_ns":569639423969451,"realtime_ns":1796429679562761942,"pid":2555225,"step":null,"span_id":5}
+{"schema":"x369.stage.v1","stage":"pytorch.relative_credit","event":"end","monotonic_ns":569639424414848,"realtime_ns":1796429679563207284,"pid":2555225,"step":null,"span_id":5}
+.{"schema":"x369.stage.v1","stage":"vulkan.coordinate_patch","event":"begin","monotonic_ns":569641782327694,"realtime_ns":1796429681921120323,"pid":2555225,"step":null,"span_id":6}
+{"schema":"x369.stage.v1","stage":"vulkan.coordinate_patch","event":"end","monotonic_ns":569641783787093,"realtime_ns":1796429681922579799,"pid":2555225,"step":null,"span_id":6}
+{"schema":"x369.stage.v1","stage":"vulkan.coordinate_patch","event":"begin","monotonic_ns":569641784066013,"realtime_ns":1796429681922858397,"pid":2555225,"step":null,"span_id":7}
+{"schema":"x369.stage.v1","stage":"vulkan.coordinate_patch","event":"end","monotonic_ns":569641784156920,"realtime_ns":1796429681922949314,"pid":2555225,"step":null,"span_id":7}
+.{"schema":"x369.stage.v1","stage":"vulkan.bind","event":"begin","monotonic_ns":569641829348303,"realtime_ns":1796429681968141070,"pid":2555225,"step":null,"span_id":8}
+{"schema":"x369.stage.v1","stage":"vulkan.bind","event":"end","monotonic_ns":569641830337850,"realtime_ns":1796429681969130377,"pid":2555225,"step":null,"span_id":8}
+{"schema":"x369.stage.v1","stage":"vulkan.bind","event":"begin","monotonic_ns":569641830425145,"realtime_ns":1796429681969217481,"pid":2555225,"step":null,"span_id":9}
+{"schema":"x369.stage.v1","stage":"vulkan.bind","event":"end","monotonic_ns":569641830726995,"realtime_ns":1796429681969519426,"pid":2555225,"step":null,"span_id":9}
+{"schema":"x369.stage.v1","stage":"vulkan.bind","event":"begin","monotonic_ns":569641830843497,"realtime_ns":1796429681969635838,"pid":2555225,"step":null,"span_id":10}
+{"schema":"x369.stage.v1","stage":"vulkan.bind","event":"end","monotonic_ns":569641831213514,"realtime_ns":1796429681970005964,"pid":2555225,"step":null,"span_id":10}
+..{"schema":"x369.stage.v1","stage":"source.acceptance_compare","event":"begin","monotonic_ns":569641831961094,"realtime_ns":1796429681970753662,"pid":2555225,"step":null,"span_id":11}
+{"schema":"x369.stage.v1","stage":"source.acceptance_compare","event":"end","monotonic_ns":569641832835974,"realtime_ns":1796429681971628546,"pid":2555225,"step":null,"span_id":11}
+{"schema":"x369.stage.v1","stage":"source.acceptance_compare","event":"begin","monotonic_ns":569641832921151,"realtime_ns":1796429681971713607,"pid":2555225,"step":null,"span_id":12}
+{"schema":"x369.stage.v1","stage":"source.acceptance_compare","event":"end","monotonic_ns":569641832957281,"realtime_ns":1796429681971749596,"pid":2555225,"step":null,"span_id":12}
+{"schema":"x369.stage.v1","stage":"source.acceptance_compare","event":"begin","monotonic_ns":569641832989100,"realtime_ns":1796429681971781439,"pid":2555225,"step":null,"span_id":13}
+{"schema":"x369.stage.v1","stage":"source.acceptance_compare","event":"end","monotonic_ns":569641833056285,"realtime_ns":1796429681971848628,"pid":2555225,"step":null,"span_id":13}
+{"schema":"x369.stage.v1","stage":"source.acceptance_compare","event":"begin","monotonic_ns":569641833634021,"realtime_ns":1796429681972426399,"pid":2555225,"step":null,"span_id":14}
+{"schema":"x369.stage.v1","stage":"source.acceptance_compare","event":"end","monotonic_ns":569641833719588,"realtime_ns":1796429681972512012,"pid":2555225,"step":null,"span_id":14}
+{"schema":"x369.stage.v1","stage":"source.acceptance_compare","event":"begin","monotonic_ns":569641835851837,"realtime_ns":1796429681974644497,"pid":2555225,"step":null,"span_id":15}
+{"schema":"x369.stage.v1","stage":"source.acceptance_compare","event":"end","monotonic_ns":569641835960249,"realtime_ns":1796429681974752596,"pid":2555225,"step":null,"span_id":15}
+{"schema":"x369.stage.v1","stage":"source.acceptance_compare","event":"begin","monotonic_ns":569641836136192,"realtime_ns":1796429681974928573,"pid":2555225,"step":null,"span_id":16}
+{"schema":"x369.stage.v1","stage":"source.acceptance_compare","event":"end","monotonic_ns":569641836191222,"realtime_ns":1796429681974983576,"pid":2555225,"step":null,"span_id":16}
+.{"schema":"x369.stage.v1","stage":"vulkan.bind","event":"begin","monotonic_ns":569641884753847,"realtime_ns":1796429682023546492,"pid":2555225,"step":null,"span_id":17}
+{"schema":"x369.stage.v1","stage":"vulkan.bind","event":"end","monotonic_ns":569641886367431,"realtime_ns":1796429682025160358,"pid":2555225,"step":null,"span_id":17}
+.
+----------------------------------------------------------------------
+Ran 6 tests in 2.775s
+
+OK
+{"schema":"x369.stage.v1","stage":"child.command","event":"observed","monotonic_ns":569648698569375,"realtime_ns":1796429688837362057,"pid":2555379,"step":null,"argv":["/home/c/Documents/code/DASHIg/LeechTransformer_5012be2a/scripts/x369_geometric_p0.py","preflight","--spec","/mnt/truenas/comet-net/experiments/x369_native_translation_20261126/gate_f_spv_b64_5012be2a_20261205.execution/b64_factored_bmm_t16_parallel2.json","--output","/mnt/truenas/comet-net/experiments/x369_native_translation_20261126/gate_f_spv_b64_5012be2a_20261205.execution/b64_factored_bmm_t16_parallel2","--method","adaptive_unified","--objective","ar","--prefix","32","--rounds","4","--sigma","0.001","--eval-rows","32","--preflight-case","registered_update"]}
+{"schema":"x369.stage.v1","stage":"child.identity","event":"observed","monotonic_ns":569653525175570,"realtime_ns":1796429693663968129,"pid":2555379,"step":null,"action":"preflight","case":"registered_update","source_head":"5012be2a385272f2ccb3dcc002bf475f89c9dea2","spec_sha256":"d13b2a192234d5cce004d9a09943ff0e8ef7b052f5e1dbafd04eb1549764475c","spec_path":"/mnt/truenas/comet-net/experiments/x369_native_translation_20261126/gate_f_spv_b64_5012be2a_20261205.execution/b64_factored_bmm_t16_parallel2.json","output":"/mnt/truenas/comet-net/experiments/x369_native_translation_20261126/gate_f_spv_b64_5012be2a_20261205.execution/b64_factored_bmm_t16_parallel2","runtime":{"name":"AMD Radeon RX 580 Series","architecture":"gfx803","memory_bytes":8589934592,"torch":"2.14.0+gitd70fd61","hip":"7.16.26385","deterministic_algorithms":true},"spv_policy":{"allocation_bytes":2147483648,"combined_budget_bytes":7516192768,"core_head":"6a47eb1bcc435c32c80fe679d87c6b0b33d3def5","core_root":"/home/c/Documents/code/dashiCORE_6a47eb1b","device_index":0,"kind":"resident_ar_consumer_cut_v2","port_mode":"parallel2","tile_tokens":16}}
+HW Exception by GPU node-1 (Agent handle: 0x3dbc6b00) reason :GPU Hang
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/c/Documents/code/DASHIg/LeechTransformer_5012be2a/scripts/x369_gate_f_run.py", line 346, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "/home/c/Documents/code/DASHIg/LeechTransformer_5012be2a/scripts/x369_gate_f_run.py", line 345, in main
+    a=p.parse_args();{"prepare":prepare,"advance":run,"compare":compare}[a.action](a)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/c/Documents/code/DASHIg/LeechTransformer_5012be2a/scripts/x369_gate_f_run.py", line 134, in prepare
+    evidence=select_execution(s,probe_root,batches=batches,modes=modes,chunk=a.chunk,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/c/Documents/code/DASHIg/LeechTransformer_5012be2a/scripts/x369_executor_select.py", line 103, in select_execution
+    a=child(label,"registered_update",sp,d)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/c/Documents/code/DASHIg/LeechTransformer_5012be2a/scripts/x369_executor_select.py", line 74, in child
+    if os.environ.get("X369_STOP_ON_CHILD_FAILURE")=="1":require(status=="complete","failed child preserved; stop")
+                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/c/Documents/code/DASHIg/LeechTransformer_5012be2a/scripts/x369_corpus_admission.py", line 21, in require
+    raise ValueError(why)
+ValueError: failed child preserved; stop

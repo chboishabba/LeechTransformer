@@ -1,0 +1,53 @@
+#version 450
+// Native FP32 source operators; row-major activations, input-major affine weights.
+// Independent output lanes. No Torch or CPU execution.
+layout(local_size_x=64) in;
+layout(std430,binding=0) readonly buffer A { float a[]; };
+layout(std430,binding=1) readonly buffer P { float w[]; };
+layout(std430,binding=2) writeonly buffer C { float c[]; };
+layout(std430,binding=3) readonly buffer B { float b[]; };
+layout(push_constant) uniform Params { uint op; uint N; uint I; uint O; uint offset; uint flags; float scale; uint extra; } p;
+float erf_approx(float v){
+    float t=1.0/(1.0+0.3275911*abs(v));
+    return sign(v)*(1.0-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*exp(-v*v));
+}
+void main(){
+    uint i=gl_GlobalInvocationID.x+gl_GlobalInvocationID.y*gl_NumWorkGroups.x*64u;
+    if(i>=p.N*p.O)return;
+    uint r=i/p.O,j=i%p.O;
+    float v=0.0;
+    if(p.op==0u){ // embedding + position, input ids stored as uint bits
+        uint token=floatBitsToUint(a[r]);
+        v=w[token*p.O+j]+w[p.I*p.O+(r%p.extra)*p.O+j];
+    }else if(p.op==1u){ // source LayerNorm population variance
+        float mean=0.0,var=0.0;
+        for(uint k=0;k<p.I;k++)mean+=a[r*p.I+k];
+        mean/=float(p.I);
+        for(uint k=0;k<p.I;k++){float q=a[r*p.I+k]-mean;var+=q*q;}
+        var/=float(p.I);
+        v=(a[i]-mean)*inversesqrt(var+p.scale)*w[j]+w[p.I+j];
+    }else if(p.op==2u){ // affine with optional GELU
+        for(uint k=0;k<p.I;k++)v+=a[r*p.I+k]*w[k*p.O+j];
+        if((p.flags&1u)!=0u)v+=w[p.I*p.O+j];
+        if((p.flags&2u)!=0u)v=0.5*v*(1.0+erf_approx(v*0.7071067811865475));
+    }else if(p.op==3u){ // residual with gain
+        v=a[i]+p.scale*b[i];
+    }else if(p.op==4u){ // source canonical even chart
+        float s=0.0;
+        for(uint k=0;k<p.I;k++)if(a[r*p.I+k]!=0.0){s=sign(a[r*p.I+k]);break;}
+        v=s*a[i];
+    }else if(p.op==5u){ // original Q/K 24D right chart; V untouched
+        uint D=p.I/3u;
+        if(j>=2u*D)v=a[i];
+        else{
+            uint base=(j/24u)*24u;
+            for(uint k=0;k<24u;k++)v+=a[r*p.I+base+k]*w[k*24u+j%24u];
+        }
+    }else if(p.op==6u){ // explicitly initialized state
+        v=0.0;
+    }else if(p.op==7u){ // guarded teacher + alpha*(student-teacher)
+        // a is teacher, b student; source residual added separately
+        v=p.scale==1.0?b[i]:a[i]+p.scale*(b[i]-a[i]);
+    }
+    c[i]=v;
+}

@@ -1,0 +1,177 @@
+"""Narrow authority for the *one* retained step8 queue diagnostic.
+
+Not a general continuation exception. Original Leech-LILA / DASHI C3.
+Pure policy checks are usable without torch or Vulkan.
+"""
+import copy,hashlib,json,subprocess
+from pathlib import Path
+
+ORIGINAL="ca603439528ed5137b2506f9df64f6e3e27b5080"
+OLD_CORE="6a47eb1bcc435c32c80fe679d87c6b0b33d3def5"
+CORE="32656cb5519c2e017fd28e9bf5e06a8ca159690e"
+BASE="1e1b2186a76a84d99ca64c57c302796ea0b57a25"
+CHECKPOINT="88e74c7ffd4cce3e9f1c40ac678fc123fc574cd90969b848137b9d09abbf1e52"
+MODEL="78ddd16b889b94ec09c42fa8a96df625d586d4b286efd90fd4dc28abc3281f73"
+RADV="0580ed99c59877b82218f842bbbc3625ee5e3b1230d0290176b016cc51bb445b"
+FAILED_BOOT="c2a7e2a9-a250-4fd3-9c99-ff2d0db725b9"
+GFX="739e3d78a906cb2c0eddc05d56522e31cb3d0a29"
+OBSERVER="0d320de39ff19073bfd14c0de2fe3bf878b74c3d"
+SEAL="docs/receipts/x369_step8_queue_transition_source.json"
+CHANGED={"models/x369_spv_model.py","scripts/x369_gate_f_run.py","scripts/x369_geometric_p0.py"}
+ADDED={"scripts/x369_dispatch_plan.py","scripts/x369_parallel2_contract.py",
+       "scripts/x369_queue_transition.py","scripts/run_x369_step8_queue_transition.py"}
+POLICY=dict(policy="graphics_compute_required",fence_timeout_ns=1_000_000_000)
+
+def require(ok,msg):
+    if not ok:raise ValueError(msg)
+
+def sha(path):
+    with Path(path).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+
+def read(path):
+    from scripts.x369_corpus_admission import strict_json
+    return strict_json(Path(path).read_bytes())
+
+def git(root,*args):
+    return subprocess.check_output(["git","-C",str(root),*args],timeout=20)
+
+def check_source_delta(old,src):
+    require(old["head"]==ORIGINAL,"original source head")
+    before=old["files"];after=src["files"]
+    require(set(before)-set(after)==set() and set(after)-set(before)==ADDED,
+            "exact added source inventory")
+    require({k for k in before if before[k]!=after[k]}==CHANGED,
+            "exact changed source inventory")
+
+def source_seal(root,src):
+    # The seal is committed separately from the implementation to avoid
+    # a self-referential commit hash. The spec pins the actual clean HEAD;
+    # all executable bytes must equal the sealed implementation revision.
+    seal=json.loads(git(root,"show",src["head"]+":"+SEAL))
+    require(set(seal)=={"schema","implementation_head","base_head"}
+            and seal["schema"]=="x369.queue-transition-source.v1" and seal["base_head"]==BASE,
+            "sealed transition implementation")
+    impl=seal["implementation_head"]
+    require(len(impl)==40 and git(root,"rev-parse",impl+"^").decode().strip()==BASE,
+            "implementation parent")
+    require(not git(root,"diff","--name-only",impl,src["head"],"--","models","scripts","spv/comp").strip(),
+            "unsealed executable changes")
+    return impl
+
+def changed_policy(old,new_core_root):
+    p=copy.deepcopy(old)
+    require(p["kind"]=="resident_ar_consumer_cut_v2" and p["core_head"]==OLD_CORE
+        and p["tile_tokens"]==16 and p.get("port_mode")=="parallel2" and "queue_diagnostic" not in p,
+        "original B64/T16/parallel2 backend")
+    require(Path(new_core_root).is_absolute(),"absolute diagnostic core path")
+    p.update(core_root=str(new_core_root),core_head=CORE,queue_diagnostic=copy.deepcopy(POLICY))
+    return p
+
+def construct_spec(old,src_head,assets,parent,link,original_spec,original_sha,core_root,variant):
+    require(variant in ("uninterrupted","split"),"bounded variant")
+    new=copy.deepcopy(old)
+    for k in ("checkpoint_retention","campaign_milestones"):new.pop(k,None)
+    new.update(source_head=src_head,steps=16,chunk_steps=8 if variant=="uninterrupted" else 4,
+        teacher=dict(path=str(parent/"step_000008.pt"),sha256=CHECKPOINT),config=None,
+        continuation=copy.deepcopy(link),spv_forward=changed_policy(old["spv_forward"],core_root),
+        queue_transition=dict(schema="x369.step8-queue-transition.v1",variant=variant,
+            original_spec=str(original_spec),original_spec_sha256=original_sha))
+    for k,v in assets.items():
+        if k not in ("teacher","config"):new[k]["path"]=str(v)
+    return new
+
+def validate_spec(old,s):
+    q=s["queue_transition"]
+    require(set(q)=={"schema","variant","original_spec","original_spec_sha256"}
+            and q["schema"]=="x369.step8-queue-transition.v1"
+            and q["variant"] in ("uninterrupted","split"),"transition schema")
+    require("continuation" not in old and "queue_transition" not in old
+            and old["source_head"]==ORIGINAL and old["batch"]==64
+            and old.get("recurrent_executor")=="factored_bmm"
+            and old.get("min_training_tok_s",0)>=900 and old.get("deterministic_algorithms",True) is True
+            and not any(old.get(k) for k in ("optimizer_control","joint_secant","adamw_fibre","sparse_credit","resident_forward","paired_training","stream_training_window","hyperfabric_residual","moment_retrieval","plato_keys")),
+            "original registered adaptive lane")
+    require(s["steps"]==16 and s["chunk_steps"]==(8 if q["variant"]=="uninterrupted" else 4)
+            and s["config"] is None and "checkpoint_retention" not in s and "campaign_milestones" not in s,
+            "bounded step8 to step16; retain diagnostic payloads")
+    link=s["continuation"]
+    require(set(link)=={"run","step","registration_sha256","receipt_sha256"} and link["step"]==8,
+            "original absolute cursor")
+    require(s["teacher"]==dict(path=str(Path(link["run"])/"step_000008.pt"),sha256=CHECKPOINT),
+            "literal original checkpoint authority")
+    require(s["spv_forward"]==changed_policy(old["spv_forward"],s["spv_forward"]["core_root"]),
+            "only changed execution policy")
+    # Compare every other spec field, not a projection of known settings.
+    ignored={"source_head","steps","chunk_steps","teacher","config","continuation",
+             "spv_forward","queue_transition","checkpoint_retention","campaign_milestones"}
+    def normalize(v):
+        p={k:copy.deepcopy(x) for k,x in v.items() if k not in ignored}
+        for k in ("tokenizer","train_ids","dev_ids","evaluation_plan"):
+            if k in p:p[k].pop("path",None)
+        return p
+    require(normalize(old)==normalize(s),"unapproved original spec difference")
+
+def validate_transition(s,src,root):
+    q=s["queue_transition"];link=s["continuation"];parent=Path(link["run"]).resolve(strict=True)
+    require(str(parent)==link["run"],"canonical parent")
+    mp=parent/"registration.json";rp=parent/"receipt_000008.json";cp=parent/"step_000008.pt"
+    require(sha(mp)==link["registration_sha256"] and sha(rp)==link["receipt_sha256"] and sha(cp)==CHECKPOINT,
+            "immutable parent bytes")
+    old=read(mp);receipt=read(rp)
+    original=Path(q["original_spec"]).resolve(strict=True)
+    require(sha(original)==q["original_spec_sha256"] and read(original)==old["spec"],
+            "original registered spec bytes")
+    require(old["objective"]=="ar" and old["method"]=="adaptive_unified" and old["geometry"]=="c2_c3_residual"
+            and 8 in old["schedule"] and receipt["step"]==8 and len(receipt["trace"])==8
+            and receipt["registration_sha256"]==link["registration_sha256"]
+            and receipt["checkpoint_sha256"]==CHECKPOINT and receipt["model_sha256"]==MODEL,
+            "retained original step8 receipt")
+    validate_spec(old["spec"],s)
+    check_source_delta(old["source"],src)
+    impl=source_seal(root,src)
+    core=Path(s["spv_forward"]["core_root"]).resolve(strict=True)
+    require(git(core,"rev-parse","HEAD").decode().strip()==CORE
+            and not git(core,"status","--porcelain","--untracked-files=no").strip(),"exact clean diagnostic core")
+    return dict(schema=q["schema"],variant=q["variant"],registration_sha256=link["registration_sha256"],
+        receipt_sha256=link["receipt_sha256"],original_spec_sha256=q["original_spec_sha256"],
+        checkpoint_sha256=CHECKPOINT,original_source=ORIGINAL,implementation_head=impl,
+        execution_source=src["head"],execution_core=CORE,queue_policy=POLICY["policy"],
+        same_learning_mathematics_claimed=True,physical_parity_paid=False)
+
+def check_preflight(root,plan):
+    p=root/"uninterrupted";reg=read(p/"registration.json")
+    require(reg["spec"]==read(root/"uninterrupted.json") and sha(root/"uninterrupted.json")==plan["specs"]["uninterrupted"],
+            "preflight registration")
+    reg_sha=sha(p/"registration.json")
+    for case in ("spv_model","spv_local"):
+        q=read(p/f"preflight_000008_{case}.json");r=q["result"]
+        require(q["case"]==case and q["step"]==8 and q["registration_sha256"]==reg_sha
+                and q["model_before_sha256"]==MODEL and q["checkpoint_written"] is False and r["passed"] is True,
+                "actual step8 preflight "+case)
+        if case=="spv_model":
+            require(all(r.get(k) is True for k in ("route_ids_exact","signs_exact","replay_bitwise",
+                "retained_suffix_bitwise","retained_source_guard_bitwise","native_head_update_verified","coordinate_patch_verified")),
+                "exact route/sign/native source admission")
+        else:
+            require(r["restored_bitwise"] is True and (not r["route_available"] or r["route_cut_verified"] is True),
+                "local retained route admission")
+    return {case:sha(p/f"preflight_000008_{case}.json") for case in ("spv_model","spv_local")}
+
+def validate_child(s,spec,args,lease):
+    import os
+    variant=s["queue_transition"]["variant"];root=spec.parent;plan=read(root/"plan.json")
+    require(spec==root/(variant+".json") and args.output.resolve()==root/variant
+            and sha(spec)==plan["specs"][variant] and s["source_head"]==plan["source_head"]
+            and (root/"run-start.json").is_file() and not (root/"result.json").exists(),
+            "one-shot diagnostic plan and output")
+    require(lease is not None and lease.boot_id!=FAILED_BOOT and lease.device=="0000:01:00.0"
+            and os.environ.get("X369_RADV_SHA256")==RADV and os.environ.get("X369_STAGE_TRACE")=="1"
+            and os.environ.get("X369_TRANSITION_PLAN_SHA")==sha(root/"plan.json")
+            and not os.environ.get("RADV_QUEUE_DISABLE"),"explicit diagnostic environment")
+    require(args.objective=="ar" and args.method=="adaptive_unified" and args.resident_chunks==1,
+            "single supervised diagnostic child")
+    if args.action=="preflight":
+        require(variant=="uninterrupted" and args.preflight_case in ("spv_model","spv_local"),"step8 source/local admission only")
+    else:
+        require(args.action=="train","diagnostic train only")
+        check_preflight(root,plan)

@@ -31,6 +31,7 @@ import torch.nn.functional as F
 from models.history_orbit_moe import HistoryOrbitMoE
 from models.e8_shared_orbit_history_moe import E8SharedOrbitHistoryMoE
 from models.dense_to_signed_experts import canonical_even_input
+from models.x369_fibre_attention import length as attention_length
 
 
 @dataclass
@@ -58,8 +59,16 @@ class LeechConfig:
     moe_late_history_cap: float | None = None
     moe_even_layer0_scale: float = 1.0
     moe_even_layer1_scale: float = 1.0
+    # Optional additive geometric router; legacy checkpoint default off.
+    moe_hyperfabric_residual: str | None = None
+    attention_mode: str = "kv"
+    moment_feature: str = "369"
 
     def __post_init__(self) -> None:
+        if self.attention_mode not in ("kv","fibre","moment369"):raise ValueError("attention mode")
+        if self.moment_feature not in ("369","signed2"):raise ValueError("moment feature")
+        if self.moe_hyperfabric_residual not in (None,"pair","e8") or (self.moe_hyperfabric_residual is not None and (self.d_model!=384 or self.moe_route_geometry!="c2_c3_residual" or self.moe_shared_e8_history or self.moe_experts<2)):
+            raise ValueError("hyperfabric residual requires independent native384 C3")
         assert self.d_model % self.n_heads == 0
         head_dim = self.d_model // self.n_heads
         assert head_dim % 24 == 0, "head_dim должен быть кратен 24"
@@ -80,6 +89,8 @@ def generate_leech_kernel(dim: int = 24) -> torch.Tensor:
 class LeechAttention(nn.Module):
     def __init__(self, cfg: LeechConfig):
         super().__init__()
+        self.attention_mode = cfg.attention_mode
+        self.moment_feature = cfg.moment_feature
         self.n_heads = cfg.n_heads
         self.head_dim = cfg.d_model // cfg.n_heads
         self.scale = self.head_dim**-0.5
@@ -103,12 +114,22 @@ class LeechAttention(nn.Module):
         x: torch.Tensor,
         past_kv: tuple[torch.Tensor, torch.Tensor] | None = None,
         use_cache: bool = False,
+        attention_mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | None]:
         """
         Если use_cache=True, возвращает (out, present_kv).
         past_kv/present_kv: (k, v) в форме [B, H, T, head_dim].
         """
+        if self.attention_mode != "kv":
+            from models.x369_fibre_attention import direct,moment
+            if getattr(self,"_native_kv_append_owner",None) is not None:raise ValueError("KV slab only on KV source")
+            return (direct if self.attention_mode=="fibre" else moment)(self,x,past_kv,use_cache,attention_mask)
         B, T, _ = x.shape
+        past_len = attention_length(past_kv)
+        if attention_mask is not None and ((past_kv is not None and not use_cache) or
+                attention_mask.shape != (T,T+past_len) or attention_mask.dtype != torch.bool or
+                attention_mask.device != x.device or not bool(attention_mask.any(-1).all())):
+            raise ValueError("explicit block mask requires valid query/key dimensions")
         qkv = self.qkv(x).reshape(B, T, 3, self.n_heads, self.head_dim)
         qkv = qkv.permute(2, 0, 3, 1, 4)
         q, k, v = qkv.unbind(0)  # [B,H,T,hd]
@@ -123,7 +144,11 @@ class LeechAttention(nn.Module):
         k = k.reshape(B, self.n_heads, T, self.head_dim)
 
         if use_cache:
-            if past_kv is not None:
+            append_owner = getattr(self, "_native_kv_append_owner", None)
+            if append_owner is not None:
+                if self.training:raise ValueError("native KV append requires frozen inference")
+                k,v = append_owner.append(k,v,past_kv)
+            elif past_kv is not None:
                 past_k, past_v = past_kv
                 k = torch.cat([past_k, k], dim=2)
                 v = torch.cat([past_v, v], dim=2)
@@ -131,7 +156,9 @@ class LeechAttention(nn.Module):
             T_k = k.size(2)
             # если T == 1 и кэш используется, "будущих" ключей нет -> маска не нужна
             scores = (q @ k.transpose(-2, -1)) * self.scale  # [B,H,T,T_k]
-            if T > 1:
+            if attention_mask is not None:
+                scores = scores.masked_fill(~attention_mask, float("-inf"))
+            elif T > 1:
                 # On resumed multi-token chunks, query row 0 is at
                 # past_len, not position zero. Zero-offset slicing
                 # mistakenly masks all earlier keys in such chunks.
@@ -141,7 +168,8 @@ class LeechAttention(nn.Module):
         else:
             present = None
             scores = (q @ k.transpose(-2, -1)) * self.scale
-            scores = scores.masked_fill(self.causal_mask[:, :, :T, :T] == 0, float("-inf"))
+            mask = self.causal_mask[:, :, :T, :T] != 0 if attention_mask is None else attention_mask
+            scores = scores.masked_fill(~mask, float("-inf"))
 
         attn = F.softmax(scores, dim=-1)
         attn = self.dropout(attn)
@@ -179,7 +207,8 @@ class LeechBlock(nn.Module):
                     cfg.d_model, cfg.moe_experts, cfg.moe_top_k,
                     cfg.moe_expert_width,
                     route_geometry=getattr(cfg, "moe_route_geometry", "raw"),
-                    transition_rank=getattr(cfg, "moe_transition_rank", None))
+                    transition_rank=getattr(cfg, "moe_transition_rank", None),
+                    hyperfabric_residual=cfg.moe_hyperfabric_residual)
         self.even_student = None
         self.quality_gate = None
         self.last_local_distillation_loss = None
@@ -207,6 +236,8 @@ class LeechBlock(nn.Module):
         return_expert_history: bool = False,
         student_only: bool = False,
         dense_only_skip_unused_moe: bool = False,
+        attention_mask: torch.Tensor | None = None,
+        refinement_prefix: int | None = None,
     ):
         # A separate end-to-end rollout trains every student layer even
         # when its quality-admission gate is still zero. This bypasses the
@@ -217,7 +248,8 @@ class LeechBlock(nn.Module):
                 student_only or self.quality_gate is None or
                 float(self.quality_gate.detach()) != 0.):
             raise ValueError("skip-unused-MoE requires zero-gate dense fallback")
-        attn_out, present = self.attn(self.ln1(x), past_kv=past_kv, use_cache=use_cache)
+        attn_out, present = self.attn(self.ln1(x), past_kv=past_kv, use_cache=use_cache,
+                                      attention_mask=attention_mask)
         x = x + attn_out
         normalized = self.ln2(x)
         if self.moe is None:
@@ -236,7 +268,32 @@ class LeechBlock(nn.Module):
             if return_expert_history:
                 return x, present, expert_history
             return x, present
-        expert_out, new_history, _, _, _ = self.moe(normalized, expert_history, train_sign=self.training)
+        if refinement_prefix is None:
+            expert_out, new_history, _, _, _ = self.moe(normalized, expert_history, train_sign=self.training)
+        else:
+            # Branch each candidate position from the same committed prefix
+            # history. Candidate histories do NOT advance the source revision.
+            # This exposes one batched selected-expert request per layer/round.
+            # A cached candidate-only call retains immutable committed
+            # prefix KV/history. All candidate histories fork from it.
+            cached_branch = use_cache and past_kv is not None and expert_history is not None
+            if (not isinstance(self.moe,HistoryOrbitMoE) or
+                    not 0<=refinement_prefix<normalized.shape[1] or
+                    (cached_branch and (self.training or refinement_prefix!=0 or
+                     attention_mask is None or not bool(attention_mask.all()))) or
+                    (not cached_branch and (use_cache or expert_history is not None or past_kv is not None))):
+                raise ValueError("invalid independent candidate history boundary")
+            B,T,D=normalized.shape;p=refinement_prefix
+            if p:
+                prefix_out,new_history,_,_,_=self.moe(normalized[:,:p],train_sign=self.training)
+            else:
+                prefix_out=normalized[:,:0]
+                new_history=(expert_history if cached_branch else
+                    normalized.new_zeros(B,self.moe.num_experts,D))
+            n=T-p
+            branch=new_history[:,None].expand(B,n,self.moe.num_experts,D).reshape(B*n,self.moe.num_experts,D)
+            values,_,_,_,_=self.moe.step(normalized[:,p:].reshape(B*n,D),branch,train_sign=self.training)
+            expert_out=torch.cat((prefix_out,values.reshape(B,n,D)),dim=1)
         student_delta = expert_out
         if self.even_student is not None:
             # The independent even channel is essential: signed experts
@@ -400,6 +457,10 @@ class LeechGPT(nn.Module):
         return_expert_histories: bool = False,
         student_only: bool = False,
         student_only_layers: tuple[int, ...] | None = None,
+        attention_mask: torch.Tensor | None = None,
+        denoise_mask: torch.Tensor | None = None,
+        refinement_prefix: int | None = None,
+        connectome_bias: torch.Tensor | None = None,
     ) -> tuple[
         torch.Tensor,
         torch.Tensor,
@@ -415,11 +476,34 @@ class LeechGPT(nn.Module):
                 raise ValueError("student_only_layers needs unique valid layers and student_only=True")
         b, t = idx.size()
         assert t <= self.cfg.block_size
+        if attention_mask is not None or denoise_mask is not None or refinement_prefix is not None:
+            if (use_cache or past_key_values is not None or past_expert_histories is not None or
+                    targets is not None or use_resonator or student_only_layers is not None):
+                raise ValueError("block refinement uses fresh histories and external masked objective")
+            if denoise_mask is not None and (denoise_mask.shape!=idx.shape or
+                    denoise_mask.dtype!=torch.bool or denoise_mask.device!=idx.device):
+                raise ValueError("denoise mask shape/device")
+            if refinement_prefix is not None:
+                p=refinement_prefix
+                if (type(p) is not int or not 0<=p<t or attention_mask is None or denoise_mask is None
+                        or bool(denoise_mask[:,:p].any())):
+                    raise ValueError("invalid block refinement boundary")
+                i=torch.arange(t,device=idx.device)
+                expected=(i[None,:]<=i[:,None]) | ((i[:,None]>=p)&(i[None,:]>=p))
+                if not torch.equal(attention_mask,expected):raise ValueError("refinement attention boundary")
 
+        if past_key_values is not None and not use_cache:raise ValueError("attention continuation requires use_cache")
         if use_cache:
             past_len = 0
-            if past_key_values is not None and len(past_key_values) > 0:
-                past_len = past_key_values[0][0].size(2)
+            if past_key_values is not None:
+                if len(past_key_values)!=len(self.blocks) or any(v is None for v in past_key_values):
+                    raise ValueError("complete attention state per layer required")
+                past_len = attention_length(past_key_values[0])
+                if any(attention_length(v)!=past_len for v in past_key_values):raise ValueError("attention positions disagree")
+                if self.cfg.attention_mode=="moment369":
+                    from models.x369_fibre_attention import MomentState
+                    if any(not isinstance(v,MomentState) or v.total!=past_key_values[0].total or v.feature!=self.cfg.moment_feature for v in past_key_values):
+                        raise ValueError("moment historical count/feature disagreement")
             if past_len + t > self.cfg.block_size:
                 raise ValueError(
                     f"KV-cache поддерживается только пока (past_len+t) <= block_size ({self.cfg.block_size}). "
@@ -427,7 +511,18 @@ class LeechGPT(nn.Module):
                 )
             x = self.tok_emb(idx) + self.pos_emb[:, past_len : past_len + t, :]
         else:
-            x = self.tok_emb(idx) + self.pos_emb[:, :t, :]
+            emb = self.tok_emb(idx)
+            if denoise_mask is not None:emb = emb.masked_fill(denoise_mask[...,None],0.)
+            x = emb + self.pos_emb[:, :t, :]
+
+        # Opt-in embodied input chart. Default language path is unchanged.
+        if connectome_bias is not None:
+            if (use_cache or past_key_values is not None or refinement_prefix is not None
+                    or denoise_mask is not None or attention_mask is not None
+                    or connectome_bias.shape != (b, self.cfg.d_model)
+                    or connectome_bias.device != x.device or connectome_bias.dtype != x.dtype):
+                raise ValueError("connectome bias requires a fresh causal observation")
+            x = x + connectome_bias[:, None, :]
 
         moe_enabled = getattr(self.cfg, "moe_experts", 0) >= 2
         if moe_enabled and use_cache and past_key_values is not None and past_expert_histories is None:
@@ -443,8 +538,8 @@ class LeechGPT(nn.Module):
             if moe_enabled:
                 prior_history = None if past_expert_histories is None else past_expert_histories[i]
                 x, present, updated_history = block(
-                    x, past_kv=pkv, use_cache=use_cache,
-                    expert_history=prior_history, return_expert_history=True,
+                    x, past_kv=pkv, use_cache=use_cache,attention_mask=attention_mask,
+                    refinement_prefix=refinement_prefix,expert_history=prior_history, return_expert_history=True,
                     student_only=(student_only and
                         (student_only_layers is None or i in student_only_layers)),
                     dense_only_skip_unused_moe=(
@@ -456,7 +551,8 @@ class LeechGPT(nn.Module):
                         float(block.quality_gate.detach()) == 0.))
                 new_expert_histories.append(updated_history)
             else:
-                x, present = block(x, past_kv=pkv, use_cache=use_cache)
+                x, present = block(x, past_kv=pkv, use_cache=use_cache,attention_mask=attention_mask,
+                                   refinement_prefix=refinement_prefix)
             if use_cache:
                 assert present is not None
                 new_past.append(present)

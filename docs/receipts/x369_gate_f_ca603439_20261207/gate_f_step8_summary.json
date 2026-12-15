@@ -1,0 +1,47 @@
+{
+  "schema": "x369.gate-f-bounded-summary.v1",
+  "source_head": "ca603439528ed5137b2506f9df64f6e3e27b5080",
+  "dashi_core_head": "6a47eb1bcc435c32c80fe679d87c6b0b33d3def5",
+  "gfx803_observer_head": "0d320de39ff19073bfd14c0de2fe3bf878b74c3d",
+  "gfx803_new_boot_checker_head": "0a1fc480e53f6f002acdd5a05178dd1ef980e345",
+  "boot_id": "c2a7e2a9-a250-4fd3-9c99-ff2d0db725b9",
+  "kernel_release": "7.3.7-2-cachyos-bore",
+  "radv_isolated": {
+    "version": "Mesa 26.2.5-arch3.1",
+    "pkg": "vulkan-radeon-3:26.2.5-1-x86_64_v3.pkg.tar.zst",
+    "pkg_sha256": "e94c62f27eb0f2047883451080d75732a06ad701cf211a5649a0052d3fcbc679",
+    "so_sha256": "0580ed99c59877b82218f842bbbc3625ee5e3b1230d0290176b016cc51bb445b"
+  },
+  "radv_system_desktop": {
+    "version": "Mesa 26.3.1-arch3.5",
+    "so_sha256": "92bf5276064add5cc0c8202ebae7d894b899bdece95fb8699251b123b9f8016b",
+    "observed_spv_local_result_on_01836300": "ValueError: native retained route baseline differs (0 kernel faults)"
+  },
+  "bounded_gate_f_exit_0": {
+    "output_dir": "/mnt/truenas/comet-net/experiments/x369_native_translation_20261126/gate_f_spv_b64_ca603439_cold_radv2625",
+    "observed_gpu_children": 24,
+    "kernel_fault_lines": 0,
+    "prepare_tok_s": 914.5669432576859,
+    "prepare_inner_seconds": 35.269151414006046,
+    "prepare_accepted_updates": 6,
+    "spv_local_passed": true,
+    "parity_passed": true,
+    "parity_checks": {
+      "config": true,
+      "model_state_dict": true,
+      "optimizer_state_dict": true,
+      "rng_state": true,
+      "sampler": true,
+      "step": true
+    },
+    "step0_dev_perplexity": 99.6669966118015,
+    "step0_dev_ce_nats": 4.6018345952034,
+    "step0_dev_top1": 0.15432787698412698,
+    "step0_dev_top5": 0.3464781746031746,
+    "step8_tok_s": 943.8270993076493,
+    "step8_inner_seconds": 34.17575107099765,
+    "step8_accepted_updates": 6,
+    "step8_checkpoint_sha256": "88e74c7ffd4cce3e9f1c40ac678fc123fc574cd90969b848137b9d09abbf1e52",
+    "step8_model_sha256": "78ddd16b889b94ec09c42fa8a96df625d586d4b286efd90fd4dc28abc3281f73"
+  }
+}

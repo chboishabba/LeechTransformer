@@ -1,0 +1,51 @@
+#version 450
+// Static six-row coefficient bank, original interleaved packed x/h.
+// Reuses the exact second-stage carry selector without any per-token
+// coefficient repacking or host route readback. One input row per dispatch.
+layout(local_size_x=64) in;
+layout(std430,binding=0) readonly buffer Input { uvec2 x[]; };
+layout(std430,binding=1) readonly buffer Hist { uvec2 h[]; };
+layout(std430,binding=2) readonly buffer Coeff { uvec2 c[]; };
+layout(std430,binding=3) writeonly buffer Partial { ivec2 outv[]; };
+layout(push_constant) uniform Params { uint width;uint words;uint bits;uint experts; } p;
+shared ivec2 sums[64];
+uint phaseMask(uint i,uint target){
+ uint j=(target+3u-(32u*i)%3u)%3u;
+ return j==0u?0x49249249u:(j==1u?0x92492492u:0x24924924u);
+}
+uvec2 rotateWord(uvec2 lo,uvec2 a,uvec2 hi,uint i,bool inverse){
+ uint left=p.width-32u*i;
+ uint valid=left>=32u?0xffffffffu:(1u<<left)-1u;
+ uvec2 m=uvec2(phaseMask(i,inverse?0u:2u));
+ if(inverse)return ((((a<<1u)|(lo>>31u))&~m)|(((a>>2u)|(hi<<30u))&m))&uvec2(valid);
+ return ((((a>>1u)|(hi<<31u))&~m)|(((a<<2u)|(lo>>30u))&m))&uvec2(valid);
+}
+uvec2 productWord(uvec2 a,uvec2 b){
+ uint s=a.x&b.x;return uvec2(s,s&~(a.y^b.y));
+}
+int dotWord(uvec2 a,uvec2 b){
+ uint s=a.x&b.x;return bitCount(s)-2*bitCount((a.y^b.y)&s);
+}
+int evenDot(uvec2 a,uvec2 b){return 2*bitCount(a.x&b.y)-bitCount(a.x&b.x);}
+uvec2 weight(uint k,uint b,uint i){return c[(k*p.bits+b)*p.words+i];}
+void main(){
+ uint e=gl_WorkGroupID.x,b=gl_WorkGroupID.y,l=gl_LocalInvocationID.x;
+ if(e>=p.experts||b>=p.bits)return;
+ ivec2 v=ivec2(0);
+ for(uint i=l;i<p.words;i+=64u){
+  uint j=e*p.words+i;
+  uvec2 X=x[i],H=h[j];
+  uvec2 xl=uvec2(0),xr=uvec2(0),hl=uvec2(0),hr=uvec2(0);
+  if(i>0u){xl=x[i-1u];hl=h[j-1u];}
+  if(i+1u<p.words){xr=x[i+1u];hr=h[j+1u];}
+  uvec2 Q=rotateWord(xl,X,xr,i,false);
+  uvec2 H1=rotateWord(hl,H,hr,i,false);
+  uvec2 H2=rotateWord(hl,H,hr,i,true);
+  v.x+=evenDot(H,weight(0u,b,i))+dotWord(productWord(Q,H),weight(1u,b,i))
+       +dotWord(productWord(Q,H1),weight(2u,b,i))+dotWord(productWord(Q,H2),weight(3u,b,i));
+  v.y+=dotWord(X,weight(4u,b,i))+dotWord(H,weight(5u,b,i));
+ }
+ sums[l]=v;barrier();
+ for(uint s=32u;s>0u;s>>=1u){if(l<s)sums[l]+=sums[l+s];barrier();}
+ if(l==0u)outv[e*p.bits+b]=sums[0];
+}

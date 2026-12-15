@@ -1,0 +1,33 @@
+{
+  "architecture": "parallel-panel-v2-w384",
+  "binary_sha256": "865a1a052714c26dc73f59bf2e8f5d23d165498f0983e3275149edf992ca6ed7",
+  "budget": {
+    "cells": 10000000,
+    "scope": 24,
+    "work": 1000000000
+  },
+  "checkpoint_sha256": null,
+  "command": "train",
+  "core_head": "c5ad2b71eee159c958fb4027aa7071f05427c8f5",
+  "gpu_executed": false,
+  "heldout_used_for_training": false,
+  "max_new": 1,
+  "preflight_sha256": "5d85b120022860f99b13e69f3fa3abfa1f3cf12b06c47e65e2fe338db7126eaa",
+  "prepared_sha256": "ca1db47ac7009404bbfd4c61f58b4f2c389bc1b81a08becef57e39f9a672df0d",
+  "reported_checkpoints": [
+    {
+      "path": "credit_00000001.x369",
+      "sha256": "01119bc82c76c9b6248d36c683ca37652877e0a859aad7fcf76a447a3180d3c1",
+      "windows": 1
+    }
+  ],
+  "reported_rows": 1,
+  "returncode": 0,
+  "schema": "x369.native-corpus-run.v1",
+  "status": "PASS",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stdout_sha256": "494d06ca95b16a7e7d346af84636da7ee9a06e33ee9a2191d5f26a088d3db0e1",
+  "timeout_seconds": 90.0,
+  "training_identity": "49d32b64baa3828977734452b3332159aa918777bcf757136589b0047ee08109",
+  "unreported_checkpoints": []
+}

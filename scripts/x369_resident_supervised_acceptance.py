@@ -1,0 +1,455 @@
+"""Bounded diagnostic resident X369 attachment to existing gfx803 lease.
+Source-written; native/shader/device acceptance required separately.
+No reset, recovery override, CPU fallback or independent device owner.
+Original Leech-LILA: Anatolii Kornienko; DASHI extension.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from scripts import x369_device_lease as lease
+from scripts.x369_gfx803_observer import passive_observation
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def preflight(a):
+    core=a.core.resolve();d=a.preflight.resolve()
+    if subprocess.check_output(["git","rev-parse","HEAD"],cwd=core,text=True,timeout=5).strip()!=a.core_head:
+        raise ValueError("wrong native source checkout")
+    if sha(d/"receipt.json")!=a.preflight_sha256:raise ValueError("preflight receipt identity")
+    r=json.loads((d/"receipt.json").read_text())
+    if (r.get("schema")!="x369.host-preflight.v1" or r.get("status")!="PASS_HOST_PREFLIGHT_ONLY"
+        or r.get("gpu_executed") is not False or r.get("device_created") is not False):
+        raise ValueError("host preflight not accepted")
+    required={"rust-tests","rust-release","native-sign-zero-boundary","conditional-reference",
+        "junction-reference","constituent-reference","bidi-credit-reference","reconciliation-reference",
+        "persistent-credit-reference","native-corpus-functional","learned-dispatch-packet","host-packet-admission",
+        "shader-build","shader-validation"}
+    if not required<={s["name"] for s in r["steps"] if s["status"]=="PASS"}:
+        raise ValueError("preflight acceptance incomplete")
+    for name,expected in r["owners"].items():
+        p=(core/name).resolve()
+        if not p.is_relative_to(core) or sha(p)!=expected:raise ValueError("preflight source mismatch: "+name)
+    for filename,key in [("dispatch.json","dispatch_sha256"),("oracle.json","oracle_sha256"),
+                         ("x369_selected_ports.spv","spv_sha256"),("shader-receipt.json","shader_receipt_sha256")]:
+        if sha(d/filename)!=r[key]:raise ValueError("preflight artifact mismatch: "+filename)
+    if a.credit_prepared is not None or getattr(a,"future_credit",False):
+        if not {"credit-batch-functional","credit-shader-build","credit-shader-validation"}<={s["name"] for s in r["steps"] if s["status"]=="PASS"}:
+            raise ValueError("credit kernel acceptance incomplete")
+        for filename,key in [("x369_credit_batch.spv","credit_spv_sha256"),
+                             ("credit-shader-receipt.json","credit_shader_receipt_sha256")]:
+            if sha(d/filename)!=r[key]:raise ValueError("credit shader identity")
+        if sha(d/"rust"/"release"/"x369_corpus")!=r["corpus_binary_sha256"]:
+            raise ValueError("credit native binary identity")
+    if a.generation_prepared is not None:
+        if not {"generation-packet-functional","generation-shader-build","generation-shader-validation"}<={s["name"] for s in r["steps"] if s["status"]=="PASS"}:
+            raise ValueError("generation acceptance incomplete")
+        for filename,key in [("x369_generation.spv","generation_spv_sha256"),
+                             ("generation-shader-receipt.json","generation_shader_receipt_sha256")]:
+            if sha(d/filename)!=r[key]:raise ValueError("generation shader identity")
+        if sha(d/"rust"/"release"/"x369_corpus")!=r["corpus_binary_sha256"]:
+            raise ValueError("generation native binary identity")
+    if a.block_input is not None:
+        if not {"block-section-functional","block-shader-build","block-shader-validation"}<={s["name"] for s in r["steps"] if s["status"]=="PASS"}:
+            raise ValueError("block-section acceptance incomplete")
+        for filename,key in [("x369_block_section.spv","block_spv_sha256"),
+                             ("block-shader-receipt.json","block_shader_receipt_sha256")]:
+            if sha(d/filename)!=r[key]:raise ValueError("block shader identity")
+    if a.repair_requests is not None:
+        if not {"device-repair-reference","block-section-functional","repair-shader-build","repair-shader-validation"}<={s["name"] for s in r["steps"] if s["status"]=="PASS"}:
+            raise ValueError("fused repair acceptance incomplete")
+        for filename,key in [("x369_block_repair.spv","repair_spv_sha256"),
+                             ("repair-shader-receipt.json","repair_shader_receipt_sha256")]:
+            if sha(d/filename)!=r[key]:raise ValueError("repair shader identity")
+    return core,d,r
+
+def credit_source(a):
+    path=a.credit_prepared.resolve(strict=True)
+    if sha(path/"manifest.json")!=a.credit_prepared_sha256:
+        raise ValueError("credit prepared manifest identity")
+    m=json.loads((path/"manifest.json").read_text())
+    if (m.get("schema")!="x369.native-corpus.v1" or
+        m.get("architecture")!="parallel-panel-v2-w384" or m.get("evidence_ablation") is not True or
+        m.get("episode_steps")!=2 or not 1<=a.credit_windows<=m["splits"]["train"]["windows"] or
+        m["splits"]["train"]["present_support_axes"]!=0 or
+        m["splits"]["train"]["authenticated_support_axes"]!=0):
+        raise ValueError("credit batch requires admitted 384-wide all-missing transported source")
+    stream=path/"train.tokens"
+    if sha(stream)!=m["splits"]["train"]["sha256"]:raise ValueError("credit source stream changed")
+    return m,stream
+
+def generation_source(a):
+    src=SimpleNamespace(credit_prepared=a.generation_prepared,
+        credit_prepared_sha256=a.generation_prepared_sha256,credit_windows=1)
+    m,stream=credit_source(src)
+    cp=a.generation_checkpoint.resolve(strict=True)
+    if sha(cp)!=a.generation_checkpoint_sha256:raise ValueError("generation checkpoint identity")
+    if a.block_input is not None:
+        if not a.block_input.is_file() or a.block_input.stat().st_size>8<<20 or sha(a.block_input)!=a.block_input_sha256:
+            raise ValueError("block anchor source identity")
+    else:
+        if not 1<=a.generation_steps<=64 or not a.generation_prompt or len(a.generation_prompt)+a.generation_steps-1>64:
+            raise ValueError("bounded resident generation length")
+        if any(not 0<=x<m["vocab"] for x in a.generation_prompt):
+            raise ValueError("prompt outside original vocabulary")
+    if a.repair_requests is not None:
+        for path,digest in [(a.repair_witness,a.repair_witness_sha256),(a.repair_requests,a.repair_requests_sha256)]:
+            if not path.is_file() or path.stat().st_size>1<<20 or sha(path)!=digest:
+                raise ValueError("repair source identity")
+    return m,stream,cp
+
+def child(a):
+    # The existing supervisor passes its locked open file description.
+    # Reject accidental direct child invocation without the inherited guard.
+    import fcntl
+    core,d,r=preflight(a)
+    local=lease.local_lease()
+    p=local.root/"supervisor.lock"
+    if a.guard_fd is None or not os.path.samestat(os.fstat(a.guard_fd),p.stat()):
+        raise ValueError("inherited existing supervisor guard required")
+    fcntl.flock(a.guard_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    display=None
+    if a.display_candidate is not None:
+        from scripts.x369_packed_display_execution import validate_execution
+        display=validate_execution(a,core,d,r,ROOT)
+    sys.path.insert(0,str(core))
+    if display is not None and display["workload"]["minutes"]:
+        from scripts.x369_packed_credit_campaign import execute
+        execute(a,core,d,r,display)
+        return
+    from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet
+    from gpu_dashi_shader_build import build
+    from scripts.x369_packed_display_plan import credit_mode
+    schema,rows,credit_cmd,generation_cmd=credit_mode(a)
+    credit=a.credit_prepared is not None
+    block=a.block_input is not None
+    repair=a.repair_requests is not None
+    generation=a.generation_prepared is not None and not block
+    began=time.perf_counter()
+    if credit:
+        manifest,stream=credit_source(a)
+        binary=d/"rust"/"release"/"x369_corpus"
+        raw=subprocess.check_output([str(binary),credit_cmd+"-plan",str(stream),str(a.credit_windows)],timeout=30)
+        if display is not None and hashlib.sha256(raw).hexdigest()!=display["packet_sha256"]:
+            raise ValueError("actual credit dispatch differs from registered bytes")
+        packet=json.loads(raw)
+        if packet.get("schema")!=schema:raise ValueError("credit objective mismatch")
+        validate_credit_packet(packet)
+        lease.write_atomic(a.output/"credit-dispatch.json",packet)
+        packet_sha=sha(a.output/"credit-dispatch.json")
+        kind="x369_ternary_credit_batch";shader_sha=r["credit_spv_sha256"]
+    elif repair:
+        from gpu_dashi_x369_packet import validate_repair_packet
+        manifest,stream,cp=generation_source(a)
+        binary=d/"rust"/"release"/"x369_corpus"
+        plan=a.output/"repair-plan"
+        subprocess.run([str(binary),"parallel-block-repair-plan",str(stream),manifest["training_identity"],
+            str(cp),str(a.block_input),str(a.repair_witness),str(a.repair_requests),str(plan),
+            "10000000","1000000000","24"],check=True,timeout=45)
+        packet=json.loads((plan/"dispatch.json").read_text());validate_repair_packet(packet)
+        packet_sha=sha(plan/"dispatch.json");oracle_sha=sha(plan/"oracle.json")
+        kind="x369_ternary_block_repair";shader_sha=r["repair_spv_sha256"]
+    elif block:
+        from gpu_dashi_x369_packet import validate_block_packet
+        manifest,stream,cp=generation_source(a)
+        binary=d/"rust"/"release"/"x369_corpus"
+        dispatch=a.output/"block-dispatch.json"
+        subprocess.run([str(binary),"parallel-block-plan",str(stream),manifest["training_identity"],
+            str(cp),str(a.block_input),str(dispatch),"10000000","1000000000","24"],check=True,timeout=45)
+        packet=json.loads(dispatch.read_text())
+        validate_block_packet(packet)
+        packet_sha=sha(dispatch)
+        kind="x369_ternary_block_section";shader_sha=r["block_spv_sha256"]
+    elif generation:
+        manifest,stream,cp=generation_source(a)
+        binary=d/"rust"/"release"/"x369_corpus"
+        plan=a.output/"generation-plan"
+        subprocess.run([str(binary),generation_cmd,str(stream),manifest["training_identity"],
+            str(cp),str(a.generation_steps),str(plan),"10000000","1000000000","24",
+            *map(str,a.generation_prompt)],check=True,timeout=45)
+        packet=json.loads((plan/"dispatch.json").read_text())
+        validate_generation_packet(packet)
+        packet_sha=sha(plan/"dispatch.json")
+        oracle_sha=sha(plan/"oracle.json")
+        kind="x369_ternary_generation";shader_sha=r["generation_spv_sha256"]
+        if display is not None and (packet_sha!=display["packet_sha256"] or oracle_sha!=display["oracle_sha256"]):
+            raise ValueError("actual generation plan differs from registered bytes")
+    else:
+        packet=json.loads((d/"dispatch.json").read_text())
+        validate_packet(packet)
+        packet_sha=r["dispatch_sha256"];kind="x369_ternary_selected_ports";shader_sha=r["spv_sha256"]
+    code,s=build(kind,"u32")
+    if hashlib.sha256(code).hexdigest()!=shader_sha:
+        raise ValueError("runtime shader identity differs from host preflight")
+    # No oracle values enter the production dispatch object or shader.
+    from gpu_vulkan_dispatcher import create_vulkan_handles,VulkanDispatchConfig
+    from gpu_dashi_x369_resident import ResidentX369
+    if display is not None:
+        from scripts.x369_nix_radv_runtime import loaded_identity
+        loaded_identity(display["runtime"],driver_required=False)
+    with lease.device_session() as owner:
+        owner.arm(stage="resident_x369_device_create",packet_sha256=packet_sha,
+                  shader_sha256=shader_sha,source_head=a.core_head)
+        handles=create_vulkan_handles(VulkanDispatchConfig(device_index=a.device_index,
+            memory_mode="device_local",expected_pci_bdf=owner.device,
+            **({"queue_policy":display["queue_policy"]["policy"]} if display is not None else {})))
+        if display is not None:
+            from scripts.x369_packed_display_execution import loaded_runtime
+            try:identity=loaded_runtime(handles,display["runtime"])
+            except BaseException:
+                handles.close();raise
+            lease.write_atomic(a.output/"display-runtime.json",identity)
+        owner.stage("resident_x369_build")
+        resident=ResidentX369(handles,packet,diagnostic=not (credit or block),
+            expected_shader_sha256=shader_sha,
+            **({"fence_timeout_ns":display["queue_policy"]["fence_timeout_ns"]} if display is not None else {}))
+        owner.stage("resident_x369_submit_retire")
+        result=resident.run()
+        owner.stage("resident_x369_close")
+        # If close refuses, retain resources; never force a destroy/reset.
+        resident.close()
+        handles.close()
+        owner.stage("resident_x369_independent_oracle")
+        if credit:
+            # No CPU-computed values enter the shader. After physical
+            # readback verify every GPU row with the original native
+            # consumer reference before publishing a normal checkpoint.
+            values=result.pop("outputs");histories=result.pop("histories")
+            if len(values)!=1 or histories or values[0].shape!=(packet["digits"],rows):
+                raise RuntimeError("resident credit table extent")
+            table=a.output/"gpu-credit.u32"
+            with table.open("xb") as f:
+                f.write(values[0].astype("<u4",copy=False).tobytes());f.flush();os.fsync(f.fileno())
+            manifest2,stream2=credit_source(a)
+            if manifest2!=manifest or stream2!=stream:raise RuntimeError("credit source changed")
+            raw=subprocess.check_output([str(binary),credit_cmd+"-commit",str(stream),
+                manifest["training_identity"],str(a.credit_windows),str(table),str(a.output/"checkpoint"),
+                "10000000","1000000000","24"],timeout=60)
+            accepted=json.loads(raw)
+            cp=a.output/"checkpoint"/accepted["checkpoint"]
+            elapsed=time.perf_counter()-began
+            lease.write_atomic(a.output/"credit-diagnostic.json",dict(schema="x369.resident.credit.v1",
+                preflight_sha256=a.preflight_sha256,prepared_sha256=a.credit_prepared_sha256,
+                source_head=a.core_head,packet_sha256=packet_sha,table_sha256=sha(table),
+                checkpoint_sha256=sha(cp),native_device_execution=True,
+                full_table_parity=True,credit_packet_schema=packet["schema"],physical_retirement_certified=False,
+                end_to_end_seconds=elapsed,actual_training_transitions_per_second=accepted["tokens"]/elapsed,
+                acceptance_includes_cpu_reference=True,**accepted,
+                **{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
+            return
+        if repair:
+            if sha(plan/"dispatch.json")!=packet_sha or sha(plan/"oracle.json")!=oracle_sha:
+                raise RuntimeError("repair plan changed")
+            m2,s2,cp2=generation_source(a)
+            if m2!=manifest or s2!=stream or cp2!=cp:raise RuntimeError("repair source changed")
+            expected=json.loads((plan/"oracle.json").read_text())
+            y=[v.tolist() for v in result.pop("outputs")];h=[v.tolist() for v in result.pop("histories")]
+            if y!=expected["outputs"] or h!=expected["histories"]:
+                raise RuntimeError("resident repair original frontier parity mismatch")
+            rows=[row[i:i+4] for row in y[0] for i in range(0,len(row),4)]
+            elapsed=time.perf_counter()-began
+            accepted=sum(row[0]==1 for row in rows)
+            lease.write_atomic(a.output/"repair-diagnostic.json",dict(schema="x369.resident.repair.v1",
+                source_head=a.core_head,preflight_sha256=a.preflight_sha256,prepared_sha256=a.generation_prepared_sha256,
+                checkpoint_sha256=a.generation_checkpoint_sha256,anchors_sha256=a.block_input_sha256,
+                witness_sha256=a.repair_witness_sha256,requests_sha256=a.repair_requests_sha256,
+                packet_sha256=packet_sha,oracle_sha256=oracle_sha,output_parity=True,
+                native_device_execution=True,native_triples_checked=expected["native_triples_checked"],
+                blocks=packet["blocks"],rounds=packet["rounds"],accepted_requests=accepted,
+                empty_requests=sum(row[0]==2 for row in rows),frontier_refusals=sum(row[0]==3 for row in rows),
+                not_attempted=sum(row[0]==0 for row in rows),changed_original_factors=sum(row[1] for row in rows if row[0]==1),
+                zero_change_requests=sum(row[0]==1 and row[1]==0 for row in rows),
+                end_to_end_seconds=elapsed,accepted_requests_per_second=accepted/elapsed,
+                physical_retirement_certified=False,**{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
+            return
+        if block:
+            if sha(dispatch)!=packet_sha:raise RuntimeError("block dispatch changed")
+            m2,s2,cp2=generation_source(a)
+            if m2!=manifest or s2!=stream or cp2!=cp:raise RuntimeError("block source changed")
+            values=result.pop("outputs");histories=result.pop("histories")
+            if len(values)!=1 or histories or values[0].shape!=(packet["blocks"],packet["digits"]):
+                raise RuntimeError("resident block root-mask extent")
+            table=a.output/"gpu-block-masks.u32"
+            with table.open("xb") as f:
+                f.write(values[0].astype("<u4",copy=False).tobytes());f.flush();os.fsync(f.fileno())
+            raw=subprocess.check_output([str(binary),"parallel-block-commit",str(stream),
+                manifest["training_identity"],str(cp),str(a.block_input),str(table),
+                "10000000","1000000000","24"],timeout=60)
+            accepted=json.loads(raw);elapsed=time.perf_counter()-began
+            lease.write_atomic(a.output/"block-diagnostic.json",dict(schema="x369.resident.block.v1",
+                preflight_sha256=a.preflight_sha256,prepared_sha256=a.generation_prepared_sha256,
+                checkpoint_sha256=a.generation_checkpoint_sha256,anchors_sha256=a.block_input_sha256,
+                packet_sha256=packet_sha,table_sha256=sha(table),source_head=a.core_head,
+                native_device_execution=True,root_mask_parity=True,physical_retirement_certified=False,
+                blocks=packet["blocks"],length=packet["length"],end_to_end_seconds=elapsed,
+                completed_unknown_tokens_per_second=accepted["completed_unknown_tokens"]/elapsed,
+                **accepted,**{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
+            return
+        if generation:
+            if sha(plan/"oracle.json")!=oracle_sha or sha(plan/"dispatch.json")!=packet_sha:
+                raise RuntimeError("generation plan changed")
+            m2,s2,cp2=generation_source(a)
+            if m2!=manifest or s2!=stream or cp2!=cp:raise RuntimeError("generation source changed")
+            expected=json.loads((plan/"oracle.json").read_text())
+            y=[v.tolist() for v in result.pop("outputs")]
+            h=[v.tolist() for v in result.pop("histories")]
+            if y!=expected["outputs"] or h!=expected["histories"]:
+                raise RuntimeError("resident generation token/history parity mismatch")
+            generated=[id for id,status in y[0] if status==1]
+            gpu_seconds=result["submit_to_fence_ms"]/1000
+            wall_seconds=result["wall_ms"]/1000
+            lease.write_atomic(a.output/"generation-diagnostic.json",dict(schema="x369.resident.generation.v1",
+                preflight_sha256=a.preflight_sha256,prepared_sha256=a.generation_prepared_sha256,
+                checkpoint_sha256=a.generation_checkpoint_sha256,packet_sha256=packet_sha,oracle_sha256=oracle_sha,
+                source_head=a.core_head,output_parity=True,history_parity=True,native_device_execution=True,
+                prompt=a.generation_prompt,generated=generated,invalid_readout_stop=any(status==2 for _,status in y[0]),
+                requested_steps=a.generation_steps,generated_tokens=len(generated),
+                actual_generated_tokens_per_second=len(generated)/gpu_seconds if gpu_seconds>0 else None,
+                resident_wall_tokens_per_second=len(generated)/wall_seconds if wall_seconds>0 else None,
+                end_to_end_seconds=time.perf_counter()-began,physical_retirement_certified=False,
+                **{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
+            return
+        expected=json.loads((d/"oracle.json").read_text())
+        y=[v.tolist() for v in result.pop("outputs")]
+        h=[v.tolist() for v in result.pop("histories")]
+        if y!=expected["outputs"] or h!=expected["histories"]:
+            raise RuntimeError("resident selected output/history parity mismatch")
+        lease.write_atomic(a.output/"diagnostic.json",dict(schema="x369.resident.diagnostic.v1",
+            preflight_sha256=a.preflight_sha256,output_parity=True,history_parity=True,
+            native_device_execution=True,physical_retirement_certified=False,
+            matched_language_quality=False,**{k:v for k,v in result.items() if k!="physical_retirement_certified"}))
+
+def parent(a):
+    core,d,r=preflight(a)
+    if a.credit_prepared is not None:credit_source(a)
+    if a.generation_prepared is not None:generation_source(a)
+    if a.guard_fd is not None:raise ValueError("guard is supervisor-owned")
+    display=None;monitor=None
+    if a.display_candidate is not None:
+        from scripts.x369_packed_display_execution import validate_execution,DisplayProgress,wait_observed,publish_acceptance
+        display=validate_execution(a,core,d,r,ROOT)
+    a.output.mkdir(parents=True,exist_ok=False)
+    # Old headless path is unchanged. The display path has independent
+    # candidate/runtime/desktop evidence, not a caller-controlled env bypass.
+    if display is None:os.environ["X369_REQUIRE_HEADLESS"]="1"
+    else:
+        monitor=DisplayProgress(display["device"],a.output)
+    minutes=display["workload"]["minutes"] if display is not None else 0
+    wait_limit=90 if not minutes else minutes*60+180
+    obs=SimpleNamespace(output=a.output,gfx803_observer_root=a.gfx803_observer_root,
+        gfx803_observer_head=a.gfx803_observer_head,gfx803_observer_seconds=wait_limit+90)
+    with passive_observation(obs,a.preflight_sha256):
+        lease.GATE_OBSERVER=obs._gfx803_observer
+        observer_id=obs._gfx803_observer.id
+        try:
+            if display is not None:obs._gfx803_observer.admit(wait_limit)
+            with lease.begin_supervision() as token:
+                if display is not None and validate_execution(a,core,d,r,ROOT)!=display:
+                    raise ValueError("candidate changed under supervision")
+                if monitor is not None:monitor.before()
+                cmd=[sys.executable,str(Path(__file__).resolve()),*sys.argv[1:],
+                     "--child","--guard-fd",str(token.guard.fileno())]
+                p=token.spawn(cmd,cwd=ROOT)
+                try:
+                    rc=p.wait(timeout=90) if monitor is None else wait_observed(p,monitor,obs._gfx803_observer,wait_limit)
+                    if rc:raise subprocess.CalledProcessError(rc,cmd)
+                finally:
+                    primary=sys.exc_info()[1]
+                    _,errors=lease.cleanup_supervised(p,token,monitor=monitor,primary=primary)
+                    lease.require_cleanup(errors,primary)
+        finally:lease.GATE_OBSERVER=None
+    if display is not None:publish_acceptance(a,display,p.pid,observer_id)
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    for n in ("core","preflight","output","gfx803-observer-root"):
+        p.add_argument("--"+n,type=Path,required=True)
+    for n in ("core-head","preflight-sha256","gfx803-observer-head"):
+        p.add_argument("--"+n,required=True)
+    p.add_argument("--device-index",type=int,default=0)
+    p.add_argument("--credit-prepared",type=Path)
+    p.add_argument("--credit-prepared-sha256")
+    p.add_argument("--credit-windows",type=int)
+    p.add_argument("--future-credit",action="store_true",help="explicit joint lexical history objective; same native and physical gates")
+    p.add_argument("--credit-campaign-minutes",type=int,choices=(5,10,30))
+    p.add_argument("--credit-campaign-prior",type=Path)
+    p.add_argument("--credit-campaign-prior-sha256")
+    p.add_argument("--credit-campaign-prior-prepared",type=Path,help="original pinned prepared source for strict occurrence-preserving append")
+    p.add_argument("--credit-campaign-generation-prior",type=Path)
+    p.add_argument("--credit-campaign-generation-prior-sha256")
+    p.add_argument("--generation-prepared",type=Path)
+    p.add_argument("--generation-prepared-sha256")
+    p.add_argument("--generation-checkpoint",type=Path)
+    p.add_argument("--generation-checkpoint-sha256")
+    p.add_argument("--generation-prompt",type=int,nargs="+")
+    p.add_argument("--generation-steps",type=int)
+    p.add_argument("--block-input",type=Path)
+    p.add_argument("--block-input-sha256")
+    p.add_argument("--repair-witness",type=Path)
+    p.add_argument("--repair-witness-sha256")
+    p.add_argument("--repair-requests",type=Path)
+    p.add_argument("--repair-requests-sha256")
+    p.add_argument("--prepare-display-plan",action="store_true",help="register bounded credit or actual-checkpoint generation; no GPU or lease mutation")
+    p.add_argument("--display-candidate",type=Path)
+    p.add_argument("--display-candidate-sha256")
+    p.add_argument("--accept-residual-gpu-risk",action="store_true")
+    p.add_argument("--display-icd",type=Path)
+    p.add_argument("--display-driver",type=Path)
+    p.add_argument("--display-driver-sha256")
+    p.add_argument("--child",action="store_true",help=argparse.SUPPRESS)
+    p.add_argument("--guard-fd",type=int,help=argparse.SUPPRESS)
+    a=p.parse_args()
+    supplied=[a.credit_prepared is not None,a.credit_prepared_sha256 is not None,a.credit_windows is not None]
+    if any(supplied) and not all(supplied):p.error('credit mode requires all three credit arguments')
+    if a.credit_prepared is not None:a.credit_prepared=a.credit_prepared.resolve()
+    common=[getattr(a,k) is not None for k in ('generation_prepared','generation_prepared_sha256',
+        'generation_checkpoint','generation_checkpoint_sha256')]
+    gen=[a.generation_prompt is not None,a.generation_steps is not None]
+    block=[a.block_input is not None,a.block_input_sha256 is not None]
+    if any(common+gen+block):
+        if not all(common) or any(supplied) or not ((all(gen) and not any(block)) or (all(block) and not any(gen))):
+            p.error('provide generation checkpoint/source plus either prompt/steps or block-input/hash, exclusive of credit mode')
+        a.generation_prepared=a.generation_prepared.resolve();a.generation_checkpoint=a.generation_checkpoint.resolve()
+        if a.block_input is not None:a.block_input=a.block_input.resolve()
+    repair=[getattr(a,k) is not None for k in ("repair_witness","repair_witness_sha256","repair_requests","repair_requests_sha256")]
+    if a.future_credit and (any(block+repair) or not (all(supplied) or all(common+gen))):
+        p.error("future objective requires credit or generation, not block repair or unbound mode")
+    if any(repair):
+        if not all(repair) or not all(block) or not all(common) or any(gen+supplied):
+            p.error("repair requires actual checkpoint, initial block anchors, complete witness and sparse request source")
+        a.repair_witness=a.repair_witness.resolve();a.repair_requests=a.repair_requests.resolve()
+    for name in ("core","preflight","output","gfx803_observer_root"):
+        setattr(a,name,getattr(a,name).resolve())
+    display=[a.display_icd is not None,a.display_driver is not None,a.display_driver_sha256 is not None]
+    execution=[a.display_candidate is not None,a.display_candidate_sha256 is not None,a.accept_residual_gpu_risk]
+    campaign=[a.credit_campaign_minutes is not None,a.credit_campaign_prior is not None,a.credit_campaign_prior_sha256 is not None]
+    if any(campaign) and (not all(campaign) or not (a.prepare_display_plan or all(execution)) or not all(supplied)):
+        p.error("campaign requires exact preceding accepted output and display plan")
+    if a.credit_campaign_prior_prepared is not None and not all(campaign):
+        p.error("source append requires exact accepted campaign predecessor")
+    bridge=[a.credit_campaign_generation_prior is not None,a.credit_campaign_generation_prior_sha256 is not None]
+    if any(bridge) and (not all(bridge) or not all(campaign)):
+        p.error("generation bridge requires accepted campaign predecessor")
+    display_credit=all(supplied) and (all(campaign) or a.credit_windows==256) and not any(common+gen+block+repair)
+    display_generation=all(common+gen) and not any(supplied+block+repair+campaign+bridge)
+    if any(execution) and (not all(execution) or a.prepare_display_plan or any(display)
+            or not (display_credit or display_generation)):
+        p.error("reviewed display credit/generation candidate, hash and explicit residual-risk consent required")
+    if a.prepare_display_plan:
+        if not all(display) or a.child or a.guard_fd is not None or not (display_credit or display_generation):
+            p.error("display registration requires bounded credit or generation, explicit ICD/driver/hash, no child or guard")
+        from scripts.x369_packed_display_plan import prepare
+        print(json.dumps(prepare(a),sort_keys=True))
+        return
+    if any(display):p.error("display runtime arguments are registration-only")
+    if a.child:child(a)
+    else:parent(a)
+if __name__=="__main__":main()

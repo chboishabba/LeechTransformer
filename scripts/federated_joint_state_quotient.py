@@ -250,8 +250,15 @@ def unpack_joint_selected(packet:bytes, *, expected_model:str,
     selected=tuple(selected)
     if expected_selected is not None and selected!=tuple(expected_selected):
         raise ValueError("selected expert IDs disagree with consumer")
-    dummy=JointState(b"\0"*size,{e:b"\0"*size for e in selected})
-    _validate(dummy,selected,ecount,itemsize,width,max_uncompressed)
+    # Validate bounds before allocating any claimed payload. Metadata is
+    # untrusted even inside an authenticated but erroneous owner session.
+    if (type(ecount) is not int or ecount<1 or type(size) is not int or
+        type(itemsize) is not int or itemsize not in (2,4) or type(width) is not int or width<1
+        or not selected or any(type(e) is not int or not 0<=e<ecount for e in selected)
+        or tuple(sorted(set(selected)))!=selected or size%(itemsize*width)
+        or type(max_uncompressed) is not int or not 0<max_uncompressed<=MAX_UNCOMPRESSED
+        or size*(len(selected)+1)>max_uncompressed):
+        raise ValueError("invalid bounded joint layout")
     n=(len(selected)+1)*size
     ack=m.get("ack")
     if ack is not None:

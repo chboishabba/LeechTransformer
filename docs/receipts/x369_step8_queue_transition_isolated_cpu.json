@@ -1,0 +1,12 @@
+{
+  "schema": "x369.queue-transition-isolated-cpu-test.v1",
+  "implementation_head": "8e729c40f41c515c6218e215f30e3fda338b073e",
+  "guard_blob": "940fcb805e8c2832a44d592344edf613be2c4665",
+  "test_blob": "17bd0e5a580a33fecdd5dfa400c0617aa0c08935",
+  "python": "3.13.5",
+  "test_methods_passed": 4,
+  "test_methods_total": 4,
+  "git_blob_identity_verified": true,
+  "scope": "isolated copied exact guard and tests; no full checkout, native runtime, actual checkpoint, or GPU execution",
+  "physical_acceptance": false
+}

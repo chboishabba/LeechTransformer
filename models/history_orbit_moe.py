@@ -9,7 +9,8 @@ This prototype is additive: it does not replace the original Leech FFN.
 import torch
 from torch import nn
 from models.trialectic_wave_prior import (
-    rotate3, trialectic_router_invariants, directed_trialectic_invariants)
+    rotate3, trialectic_router_invariants, directed_trialectic_invariants,
+    q_gated_mixed_c3_x)
 from models.punctured_nine_wave_prior import (
     pair_wave_router_features,punctured_blocks_to_wave_blocks)
 from models.e8_root_prior import e8_router_invariants
@@ -22,7 +23,7 @@ class HistoryOrbitMoE(nn.Module):
                  top_k: int = 2, expert_width: int | None = None,
                  temperature: float = 1.0, route_geometry: str = "raw",
                  transition_rank: int | None = None,
-                 router_selection: str = "topk"):
+                 router_selection: str = "topk", hyperfabric_residual: str | None = None):
         super().__init__()
         if d_model < 1 or num_experts < 2 or not 1 <= top_k <= num_experts:
             raise ValueError("invalid expert configuration")
@@ -32,9 +33,9 @@ class HistoryOrbitMoE(nn.Module):
             raise ValueError("transition_rank must be between 1 and d_model")
         if router_selection not in ("topk", "sort"):
             raise ValueError("router_selection must be topk or sort")
-        if route_geometry not in ("raw", "c2_invariant", "c2c3_wave", "punctured9_wave", "punctured9_wave_matched", "e8_root_invariant"):
+        if route_geometry not in ("raw", "c2_invariant", "c2c3_wave", "c2_c2_residual", "c2_c3_residual", "c2_c3_mixed_null_residual", "punctured9_wave", "punctured9_wave_matched", "e8_root_invariant"):
             raise ValueError("unknown route_geometry: raw, c2_invariant, c2c3_wave, punctured9_wave, e8_root_invariant")
-        if route_geometry == "c2c3_wave" and d_model % 3:
+        if route_geometry in ("c2c3_wave", "c2_c3_residual", "c2_c3_mixed_null_residual") and d_model % 3:
             raise ValueError("C3 wave router requires hidden width divisible by three")
         if route_geometry in ("punctured9_wave", "punctured9_wave_matched") and d_model % 24:
             raise ValueError("punctured nine-wave router requires complete 24D blocks")
@@ -48,12 +49,36 @@ class HistoryOrbitMoE(nn.Module):
         self.router_selection = router_selection
         self.route_geometry = route_geometry
         self.transition_rank = transition_rank
+        if hyperfabric_residual not in (None,"pair","e8") or (hyperfabric_residual is not None and (d_model!=384 or route_geometry!="c2_c3_residual")):
+            raise ValueError("hyperfabric residual requires native384 coherent C3")
+        self.hyperfabric_residual=hyperfabric_residual
+        if hyperfabric_residual is not None:
+            self.hyperfabric_weight=nn.Parameter(torch.zeros(1,d_model))
         # Config-owned and nonpersistent; historical state dict unchanged.
         self.history_cap: float | None = None
         width = expert_width or (4 * d_model // top_k)
         self.router = nn.Linear(
             (3*d_model//2 if route_geometry == "punctured9_wave" else
              d_model if route_geometry == "e8_root_invariant" else 2*d_model), 1)
+        # R4: every source C2 router weight keeps its original meaning.
+        # Residual branches have exactly 2*d trainable scalar coefficients.
+        # Use a raw Parameter, not nn.Linear: LeechGPT._init_weights would
+        # overwrite the zero initialization of a Linear's weight.
+        if route_geometry in ("c2_c2_residual", "c2_c3_residual", "c2_c3_mixed_null_residual"):
+            self.c3_residual_weight = nn.Parameter(torch.zeros(1, 2*d_model))
+        if route_geometry == "c2_c3_mixed_null_residual":
+            if d_model < 6:
+                raise ValueError("mixed C3 null needs at least two original triads")
+            generator = torch.Generator(device="cpu").manual_seed(41)
+            mask = torch.randint(0, 2, (d_model//3,),
+                                 generator=generator).bool()
+            # Reproducible seed-owned base signs, NOT the final sample
+            # masks. A fixed mask is a learnable coordinate-permutation
+            # gauge of coherent C3 when all T channels have independent
+            # residual weights. Below we mix it with a C2/C3-invariant
+            # q(x) gate that VARIES by source sample. No F3/F5 mask read.
+            mask[0], mask[1] = True, False
+            self.register_buffer("_c3_mixed_null_mask", mask, persistent=False)
         self.orientation = nn.Linear(2*d_model, 1)
         # The orientation score is deliberately bias-free in every route:
         # C2 uses F.linear(..., weight, None), and raw routing subtracts
@@ -92,6 +117,22 @@ class HistoryOrbitMoE(nn.Module):
         batch = x.shape[0]
         if history.shape != (batch,self.num_experts,self.d_model):
             raise ValueError("history must have shape [batch,experts,d_model]")
+        prepared=getattr(self,"_fixed_route_site",None)
+        if (prepared is not None and prepared[0] is x
+                and self.route_geometry=="c2_c3_residual"
+                and self.hyperfabric_residual is None
+                and getattr(self,"route_probe_action",None) is None):
+            _,abs_x,phase,unary=prepared
+            base=torch.cat((abs_x[:,None,:].expand_as(history),history.abs()),-1)
+            residual=torch.cat((unary[:,None,:].expand_as(history),
+                directed_trialectic_invariants(phase[:,None,:].expand_as(history),history)),-1)
+            logits=self.router(base).squeeze(-1)+self.expert_bias
+            logits=logits+torch.nn.functional.linear(residual,self.c3_residual_weight).squeeze(-1)
+            if self.router_selection=="topk":values,ids=torch.topk(logits,self.top_k,dim=-1)
+            else:
+                values,ids=torch.sort(logits,dim=-1,descending=True)
+                values,ids=values[...,:self.top_k],ids[...,:self.top_k]
+            return ids,torch.softmax(values,dim=-1)
         features = torch.cat((x[:,None,:].expand(-1,self.num_experts,-1),
                               history), dim=-1)
         # Explicit F3 intervention hook: router-input-only; FFN/expert
@@ -141,6 +182,30 @@ class HistoryOrbitMoE(nn.Module):
         # This preserves expert IDs and mixture weights under (x,H)->(-x,-H).
         if self.route_geometry == "c2_invariant":
             route_features = features.abs()
+        elif self.route_geometry in ("c2_c2_residual", "c2_c3_residual", "c2_c3_mixed_null_residual"):
+            # Function-preserving R4: the entire old C2 feature/weight path
+            # stays intact; a separately learned score starts EXACTLY at 0.
+            route_features = features.abs()
+            routed_x = features[..., :self.d_model]
+            routed_h = features[..., self.d_model:]
+            if self.route_geometry == "c2_c2_residual":
+                # Capacity-matched trainable C2 score: no C3 feature prior.
+                c3_residual_features = route_features
+            elif self.route_geometry == "c2_c3_residual":
+                phase_x = rotate3(routed_x)
+            elif self.route_geometry == "c2_c3_mixed_null_residual":
+                phase_x = q_gated_mixed_c3_x(
+                    routed_x, self._c3_mixed_null_mask)
+            # Both arms use identical 2*d C2-invariant feature dimensions.
+            # The per-sample energy-gated mixed null preserves
+            # per-triad C3 source/feature displacement norm AND C2 sign,
+            # but has no single global learnable channel permutation when
+            # different samples induce different gates. It is not a
+            # independently labelled semantic C3 task-action null.
+            if self.route_geometry != "c2_c2_residual":
+                c3_residual_features = torch.cat((
+                    trialectic_router_invariants(phase_x),
+                    directed_trialectic_invariants(phase_x, routed_h)), dim=-1)
         elif self.route_geometry == "c2c3_wave":
             # The learned route sees both unary wave magnitudes and
             # *ordered* interaction channels (self/cyclic/anti-cyclic).
@@ -174,6 +239,26 @@ class HistoryOrbitMoE(nn.Module):
         else:
             route_features = features
         logits = self.router(route_features).squeeze(-1) + self.expert_bias
+        if self.route_geometry in ("c2_c2_residual", "c2_c3_residual", "c2_c3_mixed_null_residual"):
+            logits = logits + torch.nn.functional.linear(
+                c3_residual_features, self.c3_residual_weight).squeeze(-1)
+        if self.hyperfabric_residual is not None:
+            # A zero extension under no-grad follows the ORIGINAL byte
+            # path. Do not evaluate a potentially costly inactive prior.
+            # With AD enabled, retain its differentiable zero-weight path.
+            if torch.is_grad_enabled() or bool(torch.count_nonzero(self.hyperfabric_weight)):
+                from models.x369_binary_hyperfabric import score_features
+                cache=getattr(self,"_retained_hyperfabric_features",None)
+                if cache is not None:
+                    old_x,old_h,v=cache
+                    if probe is not None or not torch.equal(x,old_x) or not torch.equal(history,old_h):
+                        raise ValueError("stale hyperfabric feature cache")
+                    if v.shape!=history.shape or v.device!=history.device or v.dtype!=history.dtype:
+                        raise ValueError("retained feature layout")
+                else:
+                    v=score_features(features[...,:self.d_model],features[...,self.d_model:],
+                                     self.hyperfabric_residual)
+                logits=logits+torch.nn.functional.linear(v,self.hyperfabric_weight).squeeze(-1)
         if self.router_selection == "topk":
             values, ids = torch.topk(logits,self.top_k,dim=-1)
         else:
@@ -181,6 +266,16 @@ class HistoryOrbitMoE(nn.Module):
             values, ids = values[...,:self.top_k],ids[...,:self.top_k]
         weights = torch.softmax(values,dim=-1)
         return ids,weights
+
+    def compile_ternary_route(self, x):
+        """Explicit exact router oracle for already-ternary source states."""
+        from models.x369_ternary_source_route import compile_source
+        return compile_source(self, x)
+
+    def compile_static_ternary_route(self, revision):
+        """Freeze the registered router bank for a declared source revision."""
+        from models.x369_ternary_source_route import compile_static_source
+        return compile_static_source(self, revision)
 
     def cap_history(self, h: torch.Tensor) -> torch.Tensor:
         """C2-odd radial projection onto a bounded retained-history ball."""
@@ -192,13 +287,48 @@ class HistoryOrbitMoE(nn.Module):
         norms=torch.linalg.vector_norm(h.double(),dim=-1,keepdim=True)
         return h*(cap/norms.clamp_min(1e-30)).clamp(max=1.).to(h.dtype)
 
+    def local_transport(self, e, raw_x, old_h, train_sign=False):
+        """One heterogeneous expert port, shared by source and selected owner.
+
+        Activation/history are distinct inputs; orientation is a signed
+        control readout, not semantic opposition. Output and next history
+        are distinct stalks. Preserve native batch grouping and operation
+        order (including IEEE zero signs); no zero skipping or altered
+        reduction inferred from the abstract port.
+        """
+        z = torch.cat((raw_x,old_h),dim=-1)
+        if self.route_geometry != "raw":
+            score = 2 * torch.nn.functional.linear(z, self.orientation.weight, None)
+            first = (z != 0).to(torch.int64).argmax(dim=-1, keepdim=True)
+            fallback = torch.sign(z.gather(-1, first))
+            sign = torch.where(score == 0, fallback, torch.sign(score))
+        else:
+            score = self.orientation(z)-self.orientation(-z)
+            sign = torch.where(score >= 0,torch.ones_like(score),-torch.ones_like(score))
+        if train_sign:
+            soft = torch.tanh(score/self.temperature)
+            sign = sign.detach()+(soft-soft.detach())
+        canon_x,canon_h = sign*raw_x,sign*old_h
+        y_c = self.experts[e](torch.cat((canon_x,canon_h),dim=-1))
+        h_c = self.transitions[e](torch.cat((canon_h,canon_x,y_c),dim=-1))
+        return sign*y_c,self.cap_history(sign*h_c),sign
+
     def step(self, x: torch.Tensor, history: torch.Tensor,
              train_sign: bool = False):
+        mode=getattr(self,"_fixed_executor","source")
+        if mode!="source":
+            from models.x369_fixed_recurrent_executor import PackedPorts
+            ports=getattr(self,"_active_fixed_ports",None)
+            if "local_transport" in self.__dict__:raise ValueError("fixed executor cannot bypass patched local port")
+            if ports is None:ports=PackedPorts(self,mode)
+            return ports.step(x,history,train_sign)[:5]
         ids,weights=self.select_source_experts(x,history)
         batch=x.shape[0]
         result = x.new_zeros(x.shape)
         next_hist = history.clone()
         signs = x.new_zeros(batch,self.top_k)
+        observer=getattr(self,"_selected_credit_observer",None)
+        selected_y=x.new_zeros(batch,self.top_k,self.d_model) if observer is not None else None
         for e in range(self.num_experts):
             positions = (ids == e).nonzero(as_tuple=False)
             if positions.numel() == 0:
@@ -206,32 +336,13 @@ class HistoryOrbitMoE(nn.Module):
             b_idx, slot = positions.unbind(1)
             raw_x = x.index_select(0,b_idx)
             old_h = history[b_idx,e]
-            z = torch.cat((raw_x,old_h),dim=-1)
-            if self.route_geometry != "raw":
-                # This is the bias-free odd part of the learned orientation
-                # scorer. An exact zero score on a nonzero state needs an
-                # antipodally consistent tie-break (first nonzero component).
-                score = 2 * torch.nn.functional.linear(z, self.orientation.weight, None)
-                first = (z != 0).to(torch.int64).argmax(dim=-1, keepdim=True)
-                fallback = torch.sign(z.gather(-1, first))
-                sign = torch.where(score == 0, fallback, torch.sign(score))
-                # At the unique fixed point z=0, sign=0 and the selected
-                # output/history remain zero, as required by oddness.
-            else:
-                score = self.orientation(z)-self.orientation(-z)
-                sign = torch.where(score >= 0,torch.ones_like(score),-torch.ones_like(score))
-            if train_sign:
-                soft = torch.tanh(score/self.temperature)
-                sign = sign.detach()+(soft-soft.detach())
-            canon_x,canon_h = sign*raw_x,sign*old_h
-            y_c = self.experts[e](torch.cat((canon_x,canon_h),dim=-1))
-            h_c = self.transitions[e](torch.cat((canon_h,canon_x,y_c),dim=-1))
-            y = sign*y_c
-            updated_h = self.cap_history(sign*h_c)
+            y,updated_h,sign = self.local_transport(e,raw_x,old_h,train_sign)
+            if selected_y is not None:selected_y[b_idx,slot]=y
             contribution = y*weights[b_idx,slot,None]
             result = result.index_add(0,b_idx,contribution)
             next_hist[b_idx,e] = updated_h
             signs[b_idx,slot] = sign.squeeze(-1).detach()
+        if observer is not None:observer(x,history,ids,weights,selected_y,next_hist)
         return result,next_hist,ids,signs,weights
 
     def execute_selected(self, x: torch.Tensor, selected_ids: torch.Tensor,
@@ -279,23 +390,7 @@ class HistoryOrbitMoE(nn.Module):
             rows,slots=positions.unbind(1)
             raw_x=x.index_select(0,rows)
             h=selected_histories[rows,slots]
-            z=torch.cat((raw_x,h),dim=-1)
-            if self.route_geometry!="raw":
-                score=2*torch.nn.functional.linear(z,self.orientation.weight,None)
-                first=(z!=0).to(torch.int64).argmax(dim=-1,keepdim=True)
-                fallback=torch.sign(z.gather(-1,first))
-                sign=torch.where(score==0,fallback,torch.sign(score))
-            else:
-                score=self.orientation(z)-self.orientation(-z)
-                sign=torch.where(score>=0,torch.ones_like(score),-torch.ones_like(score))
-            if train_sign:
-                soft=torch.tanh(score/self.temperature)
-                sign=sign.detach()+(soft-soft.detach())
-            cx,ch=sign*raw_x,sign*h
-            yc=self.experts[e](torch.cat((cx,ch),dim=-1))
-            hc=self.transitions[e](torch.cat((ch,cx,yc),dim=-1))
-            y=sign*yc
-            new_h=self.cap_history(sign*hc)
+            y,new_h,sign=self.local_transport(e,raw_x,h,train_sign)
             unweighted[rows,slots]=y
             if selected_weights is not None:
                 result=result.index_add(0,rows,y*selected_weights[rows,slots,None])
@@ -326,6 +421,13 @@ class HistoryOrbitMoE(nn.Module):
         batch = tokens.shape[0]
         if history is None:
             history = tokens.new_zeros(batch,self.num_experts,self.d_model)
+        mode=getattr(self,"_fixed_executor","source")
+        if mode!="source":
+            from models.x369_fixed_recurrent_executor import fixed_forward
+            resident=getattr(self,"_resident_recurrence",None)
+            if resident is not None and not torch.is_grad_enabled():
+                return resident.run(tokens,history,train_sign,mode)
+            return fixed_forward(self,tokens,history,train_sign,mode)
         outputs,expert_ids,signs,weights = [],[],[],[]
         for time in range(tokens.shape[1]):
             y,history,ids,sgn,w = self.step(tokens[:,time],history,train_sign)

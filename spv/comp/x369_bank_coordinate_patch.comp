@@ -1,0 +1,7 @@
+#version 450
+// Literal coordinate replacement, not a floating reconstruction of the
+// packed parameter. Payload is the actual revised FP32 source bit word.
+layout(local_size_x=1) in;
+layout(std430,binding=0) readonly buffer Patch { uint p[]; };
+layout(std430,binding=1) buffer Bank { uint bank[]; };
+void main(){bank[p[0]]=p[1];}

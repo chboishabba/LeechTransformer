@@ -26,7 +26,7 @@ from models.trialectic_wave_prior import rotate3, phase_rotation_residual, geome
 _MISSING = object()
 
 
-def _load_checkpoint_weights_only(path):
+def _load_checkpoint_weights_only(path,*,mmap=False):
     """Load a tensor checkpoint without enabling arbitrary pickle execution.
 
     Older local Leech checkpoints serialize their configuration as
@@ -36,7 +36,7 @@ def _load_checkpoint_weights_only(path):
     all other unsupported globals remain rejected.
     """
     try:
-        return torch.load(path, map_location="cpu", weights_only=True)
+        return torch.load(path, map_location="cpu", weights_only=True,mmap=mmap)
     except pickle.UnpicklingError as error:
         if "__main__.LeechConfig" not in str(error):
             raise
@@ -47,7 +47,7 @@ def _load_checkpoint_weights_only(path):
     __main__.LeechConfig = compatibility_config
     add_safe_globals([compatibility_config])
     try:
-        return torch.load(path, map_location="cpu", weights_only=True)
+        return torch.load(path, map_location="cpu", weights_only=True,mmap=mmap)
     finally:
         if previous is _MISSING:
             delattr(__main__, "LeechConfig")
@@ -55,8 +55,8 @@ def _load_checkpoint_weights_only(path):
             __main__.LeechConfig = previous
 
 
-def checkpoint_parts(path):
-    obj = _load_checkpoint_weights_only(path)
+def checkpoint_parts(path,*,mmap=False):
+    obj = _load_checkpoint_weights_only(path,mmap=mmap)
     if not isinstance(obj,dict): raise ValueError("checkpoint must be a state dict or dict containing one")
     candidates=("model_state_dict","state_dict","model","model_state")
     state=next((obj[key] for key in candidates if key in obj and isinstance(obj[key],dict)),obj)

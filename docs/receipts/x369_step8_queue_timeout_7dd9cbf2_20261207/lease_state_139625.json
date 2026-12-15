@@ -1,0 +1,44 @@
+{
+  "schema": "x369.device-lease.v1",
+  "status": "blocked",
+  "device": "0000:01:00.0",
+  "requires_passive_observer": true,
+  "cold_boot_receipt": {
+    "path": "/home/c/.local/state/x369/device-leases/0000:01:00.0/new-boot-157aeac7f00b4208965f3571919544dc/receipt.json",
+    "sha256": "70a0400bdf29443eec5ca793ed0ef11eb57df69feb782108d327a726f3cb0847",
+    "checker_head": "0a1fc480e53f6f002acdd5a05178dd1ef980e345",
+    "checker_blob": "939e67dd558977d94d1a4560bbab4bc7080bf944"
+  },
+  "boot_id": "2708a364-cab5-417b-9c46-b773599dddd1",
+  "pid": 139625,
+  "attempt_id": "448c04fc324d4aa9939d4525a7b1d570",
+  "reset_generation": null,
+  "realtime_ns": 1796651588496354787,
+  "monotonic_ns": 10810174965572,
+  "source_head": "7dd9cbf2cb10aae0616c263b495fde034f8b01cb",
+  "spec_sha256": "b6fa7cd7a910c7f3ab17f51d84d1f83b315aa08045cb25fd6400b0e184ddbbf2",
+  "output": "/mnt/truenas/comet-net/experiments/x369_native_translation_20261126/step8_queue_diag_7dd9cbf2_32656cb5/uninterrupted",
+  "stage": "hip.model_upload.end",
+  "stage_monotonic_ns": 10812537652511,
+  "stage_realtime_ns": 1796651590859042846,
+  "exit_returncode": -9,
+  "exit_observed_ns": 1796651667716735206,
+  "kernel_observation": {
+    "complete": true,
+    "cursor": "s=df803f167bef4abcbe31225e3032134a;i=111eeaa;b=2708a364cab5417b9c46b773599dddd1;m=27f23b495;t=6620b86853282;x=cf6c9298735eb0d7",
+    "end_cursor": "s=df803f167bef4abcbe31225e3032134a;i=111eeaa;b=2708a364cab5417b9c46b773599dddd1;m=27f23b495;t=6620b86853282;x=cf6c9298735eb0d7",
+    "rows": 0,
+    "fault_lines": [],
+    "scope": "same-boot journal observation; not physical retirement or complete hardware detection",
+    "kernel_capture_path": "/var/tmp/x369_step8_queue_diag_7dd9cbf2/step8-b200d2e14e083e2b/runtime/observer_9db7f9a71c954cc1a5726860bd0eaf93/kernel-child-139625-3533449d34354944846046e522059953.json",
+    "kernel_capture_sha256": "efd673f8797ee12d3416e38fff6bb5908769e2d91e632f5bd988364b48bd983e",
+    "observer_session_id": "9db7f9a71c954cc1a5726860bd0eaf93",
+    "observer_path": "/var/tmp/x369_step8_queue_diag_7dd9cbf2/step8-b200d2e14e083e2b/runtime/observer_9db7f9a71c954cc1a5726860bd0eaf93",
+    "coredump_info": {
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "No coredumps found.\n"
+    }
+  },
+  "physical_retirement_certified": false
+}

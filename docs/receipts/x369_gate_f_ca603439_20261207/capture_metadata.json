@@ -1,0 +1,21 @@
+{
+  "schema": "x369.incident-capture.v1",
+  "incident_date_utc": "2026-12-07T10:49:15Z",
+  "boot_id": "c2a7e2a9-a250-4fd3-9c99-ff2d0db725b9",
+  "device": "0000:01:00.0",
+  "kernel_release": "7.3.7-2-cachyos-bore",
+  "source_head": "ca603439528ed5137b2506f9df64f6e3e27b5080",
+  "pid": 330487,
+  "exit_returncode": -6,
+  "step": 15,
+  "chunk_target_step": 16,
+  "failing_vulkan_segment": 77,
+  "segment_77_submit_to_fence_seconds": 3.4485791250044713,
+  "first_kernel_fault": "amdgpu 0000:01:00.0: ring comp_1.0.1 timeout, signaled seq=27033, emitted seq=27034",
+  "kernel_attributed_process": "Process python pid 330487 thread python pid 330487",
+  "kfd_failure_signature": "Failed to quiesce KFD / amdgpu_amdkfd_restore_userptr_worker: Failed to resume KFD",
+  "kernel_rows_captured": 126,
+  "kernel_fault_lines_count": 28,
+  "step8_checkpoint_intact": true,
+  "truenas_raw_mirror": "/mnt/truenas/comet-net/experiments/x369_native_translation_20261126/gate_f_capture_20261207_ca603439_step15"
+}

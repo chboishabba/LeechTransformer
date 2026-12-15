@@ -1,0 +1,38 @@
+{
+  "architecture": "radix-local-v1",
+  "episode_steps": 2,
+  "majority_train_token": 2008,
+  "manifest_sha256": "69b9135157f34f85a7e9c7c42016ac856f892297fbde0a32f6dc55efff73a409",
+  "objective": "per-trit Hamming loss; exact token accuracy separate",
+  "original_splits_unchanged": true,
+  "reset_policy": "each contiguous micro-window resets history",
+  "schema": "x369.native-corpus.v1",
+  "source_provenance_sha256": "a21ef8d91a0e7607f1c37e07b5cb431b03109ef766eff30623b6fa0553ad1881",
+  "splits": {
+    "development": {
+      "exact_train_micro_window_overlap": 5790,
+      "sha256": "a3ffd95ff1dc83f49bc73494be02f6edaec9b2b865a24cacd05431ed8fe28aff",
+      "source_array_sha256": "dad6b87284b0aa515f6d35f8c6b232855af3dea17c8f1feb1216c71c6f71f870",
+      "transitions": 16128,
+      "windows": 8192
+    },
+    "heldout": {
+      "exact_train_micro_window_overlap": 5838,
+      "sha256": "3d7a37300f80fd261e4bda93ba697078f5ff35c5ecc56131c29dc19dd2ccad96",
+      "source_array_sha256": "4797e2bf570834efac08db79dcb41e7b0cd3ddf6aec724d75f736ff78dabe729",
+      "transitions": 16128,
+      "windows": 8192
+    },
+    "train": {
+      "exact_train_micro_window_overlap": 0,
+      "sha256": "6961a3aaf078ee1431fe11e316b132816b4653cb728f09a7c57c50909d04596f",
+      "source_array_sha256": "1735f2a22761191f333df40d5d0fd034f78fa0366126300a9be446c87f40383f",
+      "transitions": 258048,
+      "windows": 131072
+    }
+  },
+  "tokenizer_sha256": "de817f19796f285a2dd0ccce587df0c0f1bf8564d19cd4b650d145ff3432ad95",
+  "training_identity": "ea047dad249917d56344b9ccfa676132c9c584ea5260242037a541838509c40b",
+  "unknown_near_duplicates_excluded": false,
+  "vocab": 2048
+}

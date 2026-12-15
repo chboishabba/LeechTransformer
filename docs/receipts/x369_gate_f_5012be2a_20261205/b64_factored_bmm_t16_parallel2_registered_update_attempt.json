@@ -1,0 +1,8 @@
+{
+  "case": "registered_update",
+  "elapsed_seconds": 35.149310014094226,
+  "error": "CalledProcessError",
+  "receipt_sha256": null,
+  "spec_sha256": "d13b2a192234d5cce004d9a09943ff0e8ef7b052f5e1dbafd04eb1549764475c",
+  "status": "failed"
+}

@@ -1,0 +1,250 @@
+           PID: 2555379 (python)
+           TID: 2555479 (python)
+           UID: 1000 (c)
+           GID: 1000 (c)
+        Signal: 6 (ABRT) si_code: SI_TKILL
+     Timestamp: Sat 2026-12-05 10:15:11 AEST (3min 21s ago)
+  Command Line: /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/bin/python -m scripts.x369_geometric_p0 preflight --spec /mnt/truenas/comet-net/experiments/x369_native_translation_20261126/gate_f_spv_b64_5012be2a_20261205.execution/b64_factored_bmm_t16_parallel2.json --output /mnt/truenas/comet-net/experiments/x369_native_translation_20261126/gate_f_spv_b64_5012be2a_20261205.execution/b64_factored_bmm_t16_parallel2 --method adaptive_unified --objective ar --prefix 32 --rounds 4 --sigma 0.001 --eval-rows 32 --preflight-case registered_update
+    Executable: /nix/store/i64n5b2avky1j7cqcqbsqxbgzibiaxx4-staged-venv/uv-python/cpython-3.12.15-linux-x86_64-gnu/bin/python3.12
+ Control Group: /user.slice/user-1000.slice/user@1000.service/app.slice/app-antigravity-2494321.scope
+          Unit: user@1000.service
+     User Unit: app-antigravity-2494321.scope
+         Slice: user-1000.slice
+     Owner UID: 1000 (c)
+       Boot ID: c8aac9e2f33f4771850bb8d88f9df998
+    Machine ID: 8bbb5ebe3dbb4874a07b58475b6a4abe
+      Hostname: cachy-lambo
+       Storage: /var/lib/systemd/coredump/core.python.1000.c8aac9e2f33f4771850bb8d88f9df998.2555379.1796429711000000.zst (present)
+  Size on Disk: 357.9M
+       Message: Process 2555379 (python) of user 1000 dumped core.
+                
+                Module /dev/zero (deleted) without build-id.
+                Module libhsa-amd-aqlprofile64.so.1 without build-id.
+                Module librocroller.so.1 without build-id.
+                Module liborigami.so.1 without build-id.
+                Module librocsparse.so.1 without build-id.
+                Module librocfft.so.0 without build-id.
+                Module librccl.so.1 without build-id.
+                Module libhipsparselt.so.0 without build-id.
+                Module librocsolver.so.0 without build-id.
+                Module libhipblaslt.so.1 without build-id.
+                Module libhipsolver.so.1 without build-id.
+                Module libhipsparse.so.4 without build-id.
+                Module libhiprand.so.1 without build-id.
+                Module libhipfft.so.0 without build-id.
+                Module libhipblas.so.3 without build-id.
+                Module librocprofiler-sdk.so.1 without build-id.
+                Module librocrand.so.1 without build-id.
+                Module libMIOpen.so.1 without build-id.
+                Module libhipfile.so.0 without build-id.
+                Module libroctx64.so.4 without build-id.
+                Module librocblas.so.5 without build-id.
+                Module libgfx803_sgemm_shim.so without build-id.
+                Stack trace of thread 2555479:
+                #0  0x00007f69a40cbb8b pthread_kill (libc.so.6 + 0xaeb8b)
+                #1  0x00007f69a4061d48 raise (libc.so.6 + 0x44d48)
+                #2  0x00007f69a40427c1 abort (libc.so.6 + 0x257c1)
+                #3  0x00007f699f3914d9 _ZN4rocr4core7Runtime18HwExceptionHandlerElPv.cold (libhsa-runtime64.so.1 + 0x354d9)
+                #4  0x00007f699f43b50d _ZN4rocr4core7Runtime15AsyncEventsLoopEPv (libhsa-runtime64.so.1 + 0xdf50d)
+                #5  0x00007f699f4aa491 _ZN4rocr2os16ThreadTrampolineEPv (libhsa-runtime64.so.1 + 0x14e491)
+                #6  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #7  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555391:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f693ca916fb blas_thread_server (libopenblas.so.0 + 0x3796fb)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555394:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f693ca916fb blas_thread_server (libopenblas.so.0 + 0x3796fb)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555380:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f69913fb81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555381:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f69913fb81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555484:
+                #0  0x00007f697ca3c8e0 n/a (libgomp.so.1 + 0x2b8e0)
+                #1  0x00007f697ca394e2 n/a (libgomp.so.1 + 0x284e2)
+                #2  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #3  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555478:
+                #0  0x00007f69a416651f ioctl (libc.so.6 + 0x14951f)
+                #1  0x00007f699f517340 hsakmt_ioctl (libhsa-runtime64.so.1 + 0x1bb340)
+                #2  0x00007f699f50ccc7 hsaKmtWaitOnMultipleEvents_ExtCtx (libhsa-runtime64.so.1 + 0x1b0cc7)
+                #3  0x00007f699f43c2e3 _ZN4rocr4core7Runtime15AsyncEventsLoopEPv (libhsa-runtime64.so.1 + 0xe02e3)
+                #4  0x00007f699f4aa491 _ZN4rocr2os16ThreadTrampolineEPv (libhsa-runtime64.so.1 + 0x14e491)
+                #5  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #6  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555395:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f693ca916fb blas_thread_server (libopenblas.so.0 + 0x3796fb)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555382:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f69913fb81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555379:
+                #0  0x00007f699f41182a _ZN4rocr4core15InterruptSignal11WaitRelaxedE22hsa_signal_condition_tlm16hsa_wait_state_t (libhsa-runtime64.so.1 + 0xb582a)
+                #1  0x00007f699f411a10 _ZN4rocr4core15InterruptSignal11WaitAcquireE22hsa_signal_condition_tlm16hsa_wait_state_t (libhsa-runtime64.so.1 + 0xb5a10)
+                #2  0x00007f699f3fe0d1 _ZN4rocr3HSA25hsa_signal_wait_scacquireE12hsa_signal_s22hsa_signal_condition_tlm16hsa_wait_state_t (libhsa-runtime64.so.1 + 0xa20d1)
+                #3  0x00007f699f3a98c8 _ZN4rocr3AMD10BlitKernel23SubmitLinearCopyCommandEPvPKvm (libhsa-runtime64.so.1 + 0x4d8c8)
+                #4  0x00007f699f3f02f5 _ZN4rocr12_GLOBAL__N_112RegionMemory6FreezeEv (libhsa-runtime64.so.1 + 0x942f5)
+                #5  0x00007f699f46e91a _ZN4rocr3amd3hsa6loader14ExecutableImpl6FreezeEPKc (libhsa-runtime64.so.1 + 0x11291a)
+                #6  0x00007f699f46fae0 _ZN4rocr3amd3hsa6loader16AmdHsaCodeLoader16FreezeExecutableEPNS2_10ExecutableEPKc (libhsa-runtime64.so.1 + 0x113ae0)
+                #7  0x00007f699f400b3c _ZN4rocr3HSA21hsa_executable_freezeE16hsa_executable_sPKc (libhsa-runtime64.so.1 + 0xa4b3c)
+                #8  0x00007f69a1070e42 n/a (libamdhip64.so.7 + 0x702e42)
+                #9  0x00007f69a10154b1 n/a (libamdhip64.so.7 + 0x6a74b1)
+                #10 0x00007f69a104d5df n/a (libamdhip64.so.7 + 0x6df5df)
+                #11 0x00007f69a0aee41b n/a (libamdhip64.so.7 + 0x18041b)
+                #12 0x00007f69a0af1947 n/a (libamdhip64.so.7 + 0x183947)
+                #13 0x00007f69a0e53519 n/a (libamdhip64.so.7 + 0x4e5519)
+                #14 0x00007f69a0dd80b6 n/a (libamdhip64.so.7 + 0x46a0b6)
+                #15 0x00007f69a0df621e n/a (libamdhip64.so.7 + 0x48821e)
+                #16 0x00007f69a0f7172d hipLaunchKernel (libamdhip64.so.7 + 0x60372d)
+                #17 0x00007f696704dcf6 _ZN2at6native22gpu_kernel_impl_nocastINS0_11FillFunctorIfEEEEvRNS_18TensorIteratorBaseERKT_ (libtorch_hip.so + 0x1c62cf6)
+                #18 0x00007f6967043928 _ZN2at6native16fill_kernel_cudaERNS_14TensorIteratorERKN3c106ScalarE (libtorch_hip.so + 0x1c58928)
+                #19 0x00007f696ead5652 _ZN2at6native8fill_outERNS_6TensorERKN3c106ScalarE (libtorch_cpu.so + 0x1ebd652)
+                #20 0x00007f69662a59da _ZN3c104impl28wrap_kernel_functor_unboxed_INS0_6detail24WrapFunctionIntoFunctor_INS_26CompileTimeFunctionPointerIFRN2at6TensorES7_RKNS_6ScalarEEXadL_ZNS5_12_GLOBAL__N_112_GLOBAL__N_1L25wrapper_CUDA_Scalar_fill_ES7_SA_EEEES7_NS_4guts8typelist8typelistIJS7_SA_EEEEESB_E4callEPNS_14OperatorKernelENS_14DispatchKeySetES7_SA_ (libtorch_hip.so + 0xeba9da)
+                #21 0x00007f696f472dd2 _ZN2at4_ops12fill__Scalar4callERNS_6TensorERKN3c106ScalarE (libtorch_cpu.so + 0x285add2)
+                #22 0x00007f6967dd136a _ZZN2at6native25fill_empty_deterministic_ERNS_6TensorEENKUlvE_clEv (libtorch_hip.so + 0x29e636a)
+                #23 0x00007f6967dd1013 _ZN2at6native25fill_empty_deterministic_ERNS_6TensorE (libtorch_hip.so + 0x29e6013)
+                #24 0x00007f6967dd01b8 _ZN2at6native18empty_strided_cudaEN3c108ArrayRefIlEES3_St8optionalINS1_10ScalarTypeEES4_INS1_6LayoutEES4_INS1_6DeviceEES4_IbE (libtorch_hip.so + 0x29e51b8)
+                #25 0x00007f69662a348d _ZN2at12_GLOBAL__N_112_GLOBAL__N_1L27wrapper_CUDA__empty_stridedEN3c108ArrayRefINS2_6SymIntEEES5_St8optionalINS2_10ScalarTypeEES6_INS2_6LayoutEES6_INS2_6DeviceEES6_IbE (libtorch_hip.so + 0xeb848d)
+                #26 0x00007f69662a39e1 _ZN3c104impl28wrap_kernel_functor_unboxed_INS0_6detail24WrapFunctionIntoFunctor_INS_26CompileTimeFunctionPointerIFN2at6TensorENS_8ArrayRefINS_6SymIntEEES9_St8optionalINS_10ScalarTypeEESA_INS_6LayoutEESA_INS_6DeviceEESA_IbEEXadL_ZNS5_12_GLOBAL__N_112_GLOBAL__N_1L27wrapper_CUDA__empty_stridedES9_S9_SC_SE_SG_SH_EEEES6_NS_4guts8typelist8typelistIJS9_S9_SC_SE_SG_SH_EEEEESI_E4callEPNS_14OperatorKernelENS_14DispatchKeySetES9_S9_SC_SE_SG_SH_ (libtorch_hip.so + 0xeb89e1)
+                #27 0x00007f696f7f64bf _ZN2at4_ops13empty_strided10redispatchEN3c1014DispatchKeySetENS2_8ArrayRefINS2_6SymIntEEES6_St8optionalINS2_10ScalarTypeEES7_INS2_6LayoutEES7_INS2_6DeviceEES7_IbE (libtorch_cpu.so + 0x2bde4bf)
+                #28 0x00007f696fc86128 _ZN3c104impl28wrap_kernel_functor_unboxed_INS0_6detail24WrapFunctionIntoFunctor_INS_26CompileTimeFunctionPointerIFN2at6TensorENS_8ArrayRefINS_6SymIntEEES9_St8optionalINS_10ScalarTypeEESA_INS_6LayoutEESA_INS_6DeviceEESA_IbEEXadL_ZNS5_12_GLOBAL__N_1L13empty_stridedES9_S9_SC_SE_SG_SH_EEEES6_NS_4guts8typelist8typelistIJS9_S9_SC_SE_SG_SH_EEEEESI_E4callEPNS_14OperatorKernelENS_14DispatchKeySetES9_S9_SC_SE_SG_SH_ (libtorch_cpu.so + 0x306e128)
+                #29 0x00007f696f8cb1ba _ZN2at4_ops13empty_strided4callEN3c108ArrayRefINS2_6SymIntEEES5_St8optionalINS2_10ScalarTypeEES6_INS2_6LayoutEES6_INS2_6DeviceEES6_IbE (libtorch_cpu.so + 0x2cb31ba)
+                #30 0x00007f696eed9d5e _ZN2at13empty_stridedEN3c108ArrayRefIlEES2_NS0_13TensorOptionsE (libtorch_cpu.so + 0x22c1d5e)
+                #31 0x00007f696eed87f6 _ZN2at6native8_to_copyERKNS_6TensorESt8optionalIN3c1010ScalarTypeEES4_INS5_6LayoutEES4_INS5_6DeviceEES4_IbEbS4_INS5_12MemoryFormatEE (libtorch_cpu.so + 0x22c07f6)
+                #32 0x00007f696ffb4260 _ZN3c104impl28wrap_kernel_functor_unboxed_INS0_6detail24WrapFunctionIntoFunctor_INS_26CompileTimeFunctionPointerIFN2at6TensorERKS6_St8optionalINS_10ScalarTypeEES9_INS_6LayoutEES9_INS_6DeviceEES9_IbEbS9_INS_12MemoryFormatEEEXadL_ZNS5_12_GLOBAL__N_112_GLOBAL__N_1L43wrapper_CompositeExplicitAutograd___to_copyES8_SB_SD_SF_SG_bSI_EEEES6_NS_4guts8typelist8typelistIJS8_SB_SD_SF_SG_bSI_EEEEESJ_E4callEPNS_14OperatorKernelENS_14DispatchKeySetES8_SB_SD_SF_SG_bSI_ (libtorch_cpu.so + 0x339c260)
+                #33 0x00007f696f43cab4 _ZN2at4_ops8_to_copy10redispatchEN3c1014DispatchKeySetERKNS_6TensorESt8optionalINS2_10ScalarTypeEES7_INS2_6LayoutEES7_INS2_6DeviceEES7_IbEbS7_INS2_12MemoryFormatEE (libtorch_cpu.so + 0x2824ab4)
+                #34 0x00007f696fc82190 _ZN3c104impl28wrap_kernel_functor_unboxed_INS0_6detail24WrapFunctionIntoFunctor_INS_26CompileTimeFunctionPointerIFN2at6TensorERKS6_St8optionalINS_10ScalarTypeEES9_INS_6LayoutEES9_INS_6DeviceEES9_IbEbS9_INS_12MemoryFormatEEEXadL_ZNS5_12_GLOBAL__N_1L8_to_copyES8_SB_SD_SF_SG_bSI_EEEES6_NS_4guts8typelist8typelistIJS8_SB_SD_SF_SG_bSI_EEEEESJ_E4callEPNS_14OperatorKernelENS_14DispatchKeySetES8_SB_SD_SF_SG_bSI_ (libtorch_cpu.so + 0x306a190)
+                #35 0x00007f696f43cab4 _ZN2at4_ops8_to_copy10redispatchEN3c1014DispatchKeySetERKNS_6TensorESt8optionalINS2_10ScalarTypeEES7_INS2_6LayoutEES7_INS2_6DeviceEES7_IbEbS7_INS2_12MemoryFormatEE (libtorch_cpu.so + 0x2824ab4)
+                #36 0x00007f69724adc13 _ZN5torch8autograd12VariableType12_GLOBAL__N_1L8_to_copyEN3c1014DispatchKeySetERKN2at6TensorESt8optionalINS3_10ScalarTypeEES9_INS3_6LayoutEES9_INS3_6DeviceEES9_IbEbS9_INS3_12MemoryFormatEE (libtorch_cpu.so + 0x5895c13)
+                #37 0x00007f69724ae233 _ZN3c104impl28wrap_kernel_functor_unboxed_INS0_6detail24WrapFunctionIntoFunctor_INS_26CompileTimeFunctionPointerIFN2at6TensorENS_14DispatchKeySetERKS6_St8optionalINS_10ScalarTypeEESA_INS_6LayoutEESA_INS_6DeviceEESA_IbEbSA_INS_12MemoryFormatEEEXadL_ZN5torch8autograd12VariableType12_GLOBAL__N_1L8_to_copyES7_S9_SC_SE_SG_SH_bSJ_EEEES6_NS_4guts8typelist8typelistIJS7_S9_SC_SE_SG_SH_bSJ_EEEEESK_E4callEPNS_14OperatorKernelES7_S9_SC_SE_SG_SH_bSJ_ (libtorch_cpu.so + 0x5896233)
+                #38 0x00007f696f4ff46f _ZN2at4_ops8_to_copy4callERKNS_6TensorESt8optionalIN3c1010ScalarTypeEES5_INS6_6LayoutEES5_INS6_6DeviceEES5_IbEbS5_INS6_12MemoryFormatEE (libtorch_cpu.so + 0x28e746f)
+                #39 0x00007f696eebbde1 _ZN2at6native2toERKNS_6TensorESt8optionalIN3c1010ScalarTypeEES4_INS5_6LayoutEES4_INS5_6DeviceEES4_IbEbbS4_INS5_12MemoryFormatEE (libtorch_cpu.so + 0x22a3de1)
+                #40 0x00007f6970153216 _ZN3c104impl28wrap_kernel_functor_unboxed_INS0_6detail24WrapFunctionIntoFunctor_INS_26CompileTimeFunctionPointerIFN2at6TensorERKS6_St8optionalINS_10ScalarTypeEES9_INS_6LayoutEES9_INS_6DeviceEES9_IbEbbS9_INS_12MemoryFormatEEEXadL_ZNS5_12_GLOBAL__N_112_GLOBAL__N_1L49wrapper_CompositeImplicitAutograd_dtype_layout_toES8_SB_SD_SF_SG_bbSI_EEEES6_NS_4guts8typelist8typelistIJS8_SB_SD_SF_SG_bbSI_EEEEESJ_E4callEPNS_14OperatorKernelENS_14DispatchKeySetES8_SB_SD_SF_SG_bbSI_ (libtorch_cpu.so + 0x353b216)
+                #41 0x00007f696f6e72c1 _ZN2at4_ops15to_dtype_layout4callERKNS_6TensorESt8optionalIN3c1010ScalarTypeEES5_INS6_6LayoutEES5_INS6_6DeviceEES5_IbEbbS5_INS6_12MemoryFormatEE (libtorch_cpu.so + 0x2acf2c1)
+                #42 0x00007f697945a832 _ZN5torch8autogradL11dispatch_toERKN2at6TensorEN3c106DeviceEbbSt8optionalINS5_12MemoryFormatEE (libtorch_python.so + 0x590832)
+                #43 0x00007f69794cbf1a _ZN5torch8autogradL14THPVariable_toEP7_objectS2_S2_ (libtorch_python.so + 0x601f1a)
+                #44 0x000000000184ade7 method_vectorcall_VARARGS_KEYWORDS (python3.12 + 0x144bde7)
+                #45 0x0000000001819f90 _PyEval_EvalFrameDefault (python3.12 + 0x141af90)
+                #46 0x00000000018a1bde PyEval_EvalCode (python3.12 + 0x14a2bde)
+                #47 0x00000000018a370c builtin_exec (python3.12 + 0x14a470c)
+                #48 0x0000000001807afd cfunction_vectorcall_FASTCALL_KEYWORDS (python3.12 + 0x1408afd)
+                #49 0x0000000001819f90 _PyEval_EvalFrameDefault (python3.12 + 0x141af90)
+                #50 0x000000000198f8e8 pymain_run_module (python3.12 + 0x15908e8)
+                #51 0x000000000198f39e Py_RunMain (python3.12 + 0x159039e)
+                #52 0x000000000198f08f pymain_main (python3.12 + 0x159008f)
+                #53 0x000000000198eeec main (python3.12 + 0x158feec)
+                #54 0x00007f69a4044d0e n/a (libc.so.6 + 0x27d0e)
+                #55 0x00007f69a4044e4b __libc_start_main (libc.so.6 + 0x27e4b)
+                #56 0x00000000019b8029 _start (python3.12 + 0x15b9029)
+                
+                Stack trace of thread 2555392:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f693ca916fb blas_thread_server (libopenblas.so.0 + 0x3796fb)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555483:
+                #0  0x00007f697ca3c8e0 n/a (libgomp.so.1 + 0x2b8e0)
+                #1  0x00007f697ca394e2 n/a (libgomp.so.1 + 0x284e2)
+                #2  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #3  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555386:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f69913fb81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555393:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f693ca916fb blas_thread_server (libopenblas.so.0 + 0x3796fb)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555396:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f693ca916fb blas_thread_server (libopenblas.so.0 + 0x3796fb)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555485:
+                #0  0x00007f697ca3c8e0 n/a (libgomp.so.1 + 0x2b8e0)
+                #1  0x00007f697ca394e2 n/a (libgomp.so.1 + 0x284e2)
+                #2  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #3  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555385:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f69913fb81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555384:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f69913fb81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555383:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f69913fb81b blas_thread_server (libscipy_openblas64_-fdde5778.so + 0x43581b)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                
+                Stack trace of thread 2555390:
+                #0  0x00007f69a40d2a22 n/a (libc.so.6 + 0xb5a22)
+                #1  0x00007f69a40c608a n/a (libc.so.6 + 0xa908a)
+                #2  0x00007f69a40c8c70 pthread_cond_wait (libc.so.6 + 0xabc70)
+                #3  0x00007f693ca916fb blas_thread_server (libopenblas.so.0 + 0x3796fb)
+                #4  0x00007f69a40c993f n/a (libc.so.6 + 0xac93f)
+                #5  0x00007f69a416beec n/a (libc.so.6 + 0x14eeec)
+                ELF object binary architecture: AMD x86-64

@@ -1,0 +1,64 @@
+#version 450
+// Actual last-block C3 score-only revision. Original ordered top-k
+// must agree at EVERY site before the retained histories are admissible.
+// Each workgroup owns one independent time site; no serial history loop.
+layout(local_size_x=64) in;
+layout(std430,binding=0) readonly buffer P { float weights[]; };
+layout(std430,binding=1) readonly buffer Q { float router_input[]; };
+layout(std430,binding=2) readonly buffer Retained { float retained[]; };
+layout(std430,binding=3) buffer Obs { uint obs[]; };
+layout(std430,binding=4) writeonly buffer Y { float y[]; };
+layout(push_constant) uniform Params { uint N;uint D;uint E;uint K; } p;
+shared float score[16];
+shared uint selected[2];
+shared float mixture[2];
+shared uint fault;
+bool bad(float v){return isnan(v)||isinf(v);}
+void main(){
+    uint r=gl_WorkGroupID.x,l=gl_LocalInvocationID.x;
+    if(r>=p.N)return;
+    uint ri=r*(p.E+p.K)*p.D,oi=r*(3*p.K+2),rp=r*(p.D+2),eb=2*p.D+1;
+    if(l==0u)fault=0u;barrier();
+    if(l<p.E){
+        float base=router_input[rp+p.D]+weights[eb+l];
+        for(uint j=0u;j<p.D;j++){
+            float h=retained[ri+l*p.D+j];
+            base+=weights[p.D+j]*abs(h);
+            base+=router_input[rp+j]*h;
+        }
+        score[l]=base;
+        if(bad(base))atomicOr(fault,1u);
+    }
+    barrier();
+    if(l==0u){
+        uint a=0u;for(uint e=1u;e<p.E;e++)if(score[e]>score[a])a=e;
+        uint q=a==0u?1u:0u;
+        for(uint e=0u;e<p.E;e++)if(e!=a&&score[e]>score[q])q=e;
+        selected[0]=a;selected[1]=q;
+        float w=exp(score[q]-score[a]);
+        mixture[0]=p.K==1u?1.0:1.0/(1.0+w);
+        mixture[1]=p.K==1u?0.0:w/(1.0+w);
+        float gap=score[a]-score[q];
+        if(p.K==2u&&p.E>2u){
+            float third=-3.402823466e38;
+            for(uint e=0u;e<p.E;e++)if(e!=a&&e!=q)third=max(third,score[e]);
+            gap=min(gap,score[q]-third);
+        }
+        if(!(gap>0.0)||bad(gap))fault|=2u;
+        for(uint k=0u;k<p.K;k++)if(obs[oi+k]!=selected[k])fault|=16u;
+        if(fault==0u){
+            for(uint k=0u;k<p.K;k++)obs[oi+2*p.K+k]=floatBitsToUint(mixture[k]);
+            obs[oi+3*p.K]=floatBitsToUint(gap);
+        }
+        obs[oi+3*p.K+1]=fault;
+    }
+    barrier();
+    for(uint j=l;j<p.D;j+=64u){
+        float z=0.0;
+        if(fault==0u)for(uint k=0u;k<p.K;k++){
+            uint slot=(p.K==2u&&selected[0]>selected[1])?1u-k:k;
+            z+=retained[ri+(p.E+slot)*p.D+j]*mixture[slot];
+        }
+        y[r*p.D+j]=z;
+    }
+}

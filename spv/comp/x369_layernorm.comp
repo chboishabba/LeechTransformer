@@ -1,0 +1,22 @@
+#version 450
+layout(local_size_x=64) in;
+layout(std430,binding=0) readonly buffer X { float x[]; };
+layout(std430,binding=1) readonly buffer P { float pvec[]; };
+layout(std430,binding=2) writeonly buffer Y { float y[]; };
+layout(push_constant) uniform Params { uint N;uint D;float eps; } p;
+shared float reducev[64];
+void main(){
+    uint r=gl_WorkGroupID.x,l=gl_LocalInvocationID.x;
+    if(r>=p.N)return;
+    float s=0.0;
+    for(uint k=l;k<p.D;k+=64u)s+=x[r*p.D+k];
+    reducev[l]=s;barrier();
+    for(uint k=32u;k>0u;k/=2u){if(l<k)reducev[l]+=reducev[l+k];barrier();}
+    float mean=reducev[0]/float(p.D);barrier();
+    s=0.0;
+    for(uint k=l;k<p.D;k+=64u){float d=x[r*p.D+k]-mean;s+=d*d;}
+    reducev[l]=s;barrier();
+    for(uint k=32u;k>0u;k/=2u){if(l<k)reducev[l]+=reducev[l+k];barrier();}
+    float inv=inversesqrt(reducev[0]/float(p.D)+p.eps);
+    for(uint k=l;k<p.D;k+=64u)y[r*p.D+k]=(x[r*p.D+k]-mean)*inv*pvec[k]+pvec[p.D+k];
+}

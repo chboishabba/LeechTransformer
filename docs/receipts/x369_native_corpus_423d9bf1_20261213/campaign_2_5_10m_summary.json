@@ -1,0 +1,156 @@
+[
+  {
+    "milestone": "2m",
+    "windows": 1280,
+    "cumulative_train_seconds": 138.106,
+    "avg_windows_per_sec": 7.415,
+    "retained_rows": 27219,
+    "checkpoint_path": "/var/tmp/x369_corpus_campaign_423d9bf1/chunk_004/credit_00001280.x369",
+    "checkpoint_sha256": "625b2c9f9937fc1b5b5cf66990813b71868b5f21cf192eb202a9cf76abcb9acc",
+    "checkpoint_bytes": 526266,
+    "development_eval": {
+      "tokens": 16128,
+      "exact": 48,
+      "invalid": 0,
+      "trit_loss": 60587,
+      "constant_baseline_exact": 893,
+      "elapsed_ns": 52228668
+    },
+    "heldout_eval": null,
+    "generation": {
+      "prompt_ids": [
+        "3",
+        "322",
+        "292",
+        "1072"
+      ],
+      "prompt_decoded": "ed to put",
+      "generated": [
+        310,
+        298,
+        310,
+        298,
+        310,
+        298,
+        310,
+        298,
+        310,
+        298,
+        310,
+        298,
+        310,
+        298,
+        310,
+        298
+      ],
+      "decoded": "be he be he be he be he be he be he be he be he",
+      "invalid_readout_stop": false,
+      "elapsed_ns": 35286
+    }
+  },
+  {
+    "milestone": "5m",
+    "windows": 2816,
+    "cumulative_train_seconds": 326.006,
+    "avg_windows_per_sec": 7.853,
+    "retained_rows": 27219,
+    "checkpoint_path": "/var/tmp/x369_corpus_campaign_423d9bf1/chunk_010/credit_00002816.x369",
+    "checkpoint_sha256": "0268c55aa964f95e788a391c7c5a3d56a225dae7694ddb50b74b8d9115ca6855",
+    "checkpoint_bytes": 530582,
+    "development_eval": {
+      "tokens": 16128,
+      "exact": 86,
+      "invalid": 0,
+      "trit_loss": 60557,
+      "constant_baseline_exact": 893,
+      "elapsed_ns": 75690846
+    },
+    "heldout_eval": null,
+    "generation": {
+      "prompt_ids": [
+        "3",
+        "322",
+        "292",
+        "1072"
+      ],
+      "prompt_decoded": "ed to put",
+      "generated": [
+        298,
+        307,
+        298,
+        307,
+        298,
+        307,
+        298,
+        307,
+        298,
+        307,
+        298,
+        307,
+        298,
+        307,
+        298,
+        307
+      ],
+      "decoded": "heom heom heom heom heom heom heom heom",
+      "invalid_readout_stop": false,
+      "elapsed_ns": 38861
+    }
+  },
+  {
+    "milestone": "10m",
+    "windows": 5376,
+    "cumulative_train_seconds": 608.917,
+    "avg_windows_per_sec": 8.408,
+    "retained_rows": 27219,
+    "checkpoint_path": "/var/tmp/x369_corpus_campaign_423d9bf1/chunk_020/credit_00005376.x369",
+    "checkpoint_sha256": "5adc21206703ca5cafea67215623c2487451e3787be32b4526b19ee7b7ff680e",
+    "checkpoint_bytes": 533320,
+    "development_eval": {
+      "tokens": 16128,
+      "exact": 57,
+      "invalid": 0,
+      "trit_loss": 60107,
+      "constant_baseline_exact": 893,
+      "elapsed_ns": 48708729
+    },
+    "heldout_eval": {
+      "tokens": 16128,
+      "exact": 55,
+      "invalid": 0,
+      "trit_loss": 60120,
+      "constant_baseline_exact": 878,
+      "elapsed_ns": 56662440
+    },
+    "generation": {
+      "prompt_ids": [
+        "3",
+        "322",
+        "292",
+        "1072"
+      ],
+      "prompt_decoded": "ed to put",
+      "generated": [
+        298,
+        298,
+        298,
+        298,
+        298,
+        298,
+        298,
+        298,
+        298,
+        298,
+        298,
+        298,
+        298,
+        298,
+        298,
+        298
+      ],
+      "decoded": "he he he he he he he he he he he he he he he he",
+      "invalid_readout_stop": false,
+      "elapsed_ns": 34866
+    }
+  }
+]

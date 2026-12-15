@@ -1,0 +1,190 @@
+"""Source-bound one-shot graphics+compute continuation, original step8 to 16.
+Prepare is CPU-only. Run is explicitly operator-armed, never retries.
+"""
+import argparse,json,os,shutil,subprocess,sys,time
+from pathlib import Path
+from types import SimpleNamespace
+from scripts.x369_queue_transition import (ORIGINAL,CORE,CHECKPOINT,RADV,FAILED_BOOT,GFX,OBSERVER,
+    require,sha,read,git,construct_spec,validate_transition,check_preflight)
+ROOT=Path(__file__).resolve().parents[1]
+
+def publish(path,row):
+    from scripts.x369_process_owner_learning import durable_receipt
+    durable_receipt(path,row)
+
+def prepare(a):
+    from scripts.x369_source_acceptance import source_identity
+    from scripts.x369_p0_learner import run_lock
+    original=a.spec.resolve(strict=True);parent=a.parent_run.resolve(strict=True)
+    old_checkout=a.old_checkout.resolve(strict=True);core=a.core_root.resolve(strict=True)
+    output=a.output.resolve();src=source_identity(ROOT,git(ROOT,"rev-parse","HEAD").decode().strip())
+    require(not output.exists() and not output.is_relative_to(parent) and not parent.is_relative_to(output),
+            "fresh separate diagnostic output")
+    probe="""import json,sys
+from pathlib import Path
+from scripts.x369_p0_active import admission
+from scripts.x369_source_acceptance import source_identity
+from scripts.x369_geometric_p0 import chain
+from scripts.x369_corpus_admission import strict_json,require
+p=Path(sys.argv[1]);d=Path(sys.argv[2]);s=strict_json(p.read_bytes());r=strict_json((d/'registration.json').read_bytes())
+require(s==r['spec'] and source_identity(Path.cwd(),s['source_head'])==r['source'],'original registered source')
+end,_=chain(d,r)
+require(end==8,'original latest committed cursor must be 8')
+print(json.dumps({k:str(v) for k,v in admission(s,p.parent).items()}))
+"""
+    with run_lock(parent):
+        assets=json.loads(subprocess.check_output([sys.executable,"-c",probe,str(original),str(parent)],
+            cwd=old_checkout,timeout=90,text=True))
+        old=read(original)
+        if "evaluation_plan" in old:
+            p=(original.parent/old["evaluation_plan"]["path"]).resolve(strict=True)
+            require(sha(p)==old["evaluation_plan"]["sha256"],"evaluation plan bytes");assets["evaluation_plan"]=str(p)
+        link=dict(run=str(parent),step=8,registration_sha256=sha(parent/"registration.json"),
+            receipt_sha256=sha(parent/"receipt_000008.json"))
+        original_sha=sha(original);specs={};authorities={}
+        for label in ("uninterrupted","split"):
+            s=construct_spec(old,src["head"],assets,parent,link,original,original_sha,core,label)
+            authorities[label]=validate_transition(s,src,ROOT);specs[label]=s
+        # Three retained payloads; charge actual checkpoint size plus a
+        # conservative extra checkpoint and 4 GiB free reserve.
+        need=4*(parent/"step_000008.pt").stat().st_size+4*2**30
+        require(shutil.disk_usage(output.parent).free>=need,"diagnostic payload reserve")
+        output.mkdir(mode=0o700,exist_ok=False)
+        for label,s in specs.items():publish(output/(label+".json"),s)
+        plan=dict(schema="x369.step8-queue-diagnostic-plan.v1",source_head=src["head"],
+            original_spec_sha256=original_sha,original_checkpoint_sha256=CHECKPOINT,
+            specs={label:sha(output/(label+".json")) for label in specs},authorities=authorities,
+            steps=[8,12,16],gpu_children_started=0,release_admitted=False)
+        publish(output/"plan.json",plan)
+    print(json.dumps(dict(status="prepared_cpu_only",output=str(output),plan_sha256=sha(output/"plan.json"),
+        gpu_children_started=0,release_admitted=False)))
+
+def final_payload(root,label):
+    import torch
+    from scripts.x369_geometric_p0 import chain
+    from scripts.x369_corpus_admission import trace_equal
+    p=root/label;reg=read(p/"registration.json");end,r=chain(p,reg)
+    require(end==16 and reg["spec"]==read(root/(label+".json")),"actual terminal diagnostic chain")
+    cp=p/"step_000016.pt";payload=torch.load(cp,map_location="cpu",weights_only=True)
+    require(payload["step"]==16 and payload["registration_sha256"]==sha(p/"registration.json")
+            and trace_equal(payload["trace"],r["trace"]),"actual terminal payload")
+    return reg,payload,sha(cp)
+
+def rate(payload):
+    rows=payload["trace"][8:16]
+    require(len(rows)==8 and [q["step"] for q in rows]==list(range(9,17)) and
+            all(q["baseline_route_guard"] is True and q["backward_calls"]==0 and q["native_model_calls"]>0
+                and q["seconds"]>0 for q in rows),"actual registered native update trace")
+    require(any(q["accepted"] and q["parameter_delta_norm"]>0 for q in rows),"actual accepted learning")
+    return sum(q["target_tokens"] for q in rows)/sum(q["seconds"] for q in rows)
+
+def run(a):
+    from scripts.x369_source_acceptance import source_identity
+    from scripts.x369_p0_learner import run_lock
+    from scripts.x369_gfx803_observer import passive_observation
+    from scripts import x369_device_lease as lease
+    from scripts.x369_resume_parity import match_payloads,match_learning_decisions
+    from scripts.x369_corpus_admission import trace_equal
+    root=a.output.resolve(strict=True);plan=read(root/"plan.json")
+    require(a.accept_residual_gpu_risk and plan["schema"]=="x369.step8-queue-diagnostic-plan.v1"
+            and not os.environ.get("RADV_QUEUE_DISABLE"),"explicit changed-topology risk and single queue variable")
+    src=source_identity(ROOT,plan["source_head"]);gfx=a.gfx803_root.resolve(strict=True)
+    local=a.local_output.resolve(strict=True)
+    require(local.is_dir() and not local.is_relative_to(root),"separate local observer directory")
+    # No changes to host admission or lease semantics.
+    l=lease.local_lease()
+    require(l.device=="0000:01:00.0" and l.boot_id!=FAILED_BOOT,"distinct admitted operational boot")
+    with l.lock():
+        state=l.read()
+        require(state is not None and state["status"]=="complete" and state.get("cold_boot_receipt")
+                and state["boot_id"]==l.boot_id,"existing independent new-boot admission")
+    with run_lock(root):
+        require(not (root/"run-start.json").exists() and not (root/"result.json").exists()
+                and not any((root/k).exists() for k in ("uninterrupted","split")),
+                "one shot only; preserve interrupted diagnostic, no retry")
+        for label in ("uninterrupted","split"):
+            p=root/(label+".json");require(sha(p)==plan["specs"][label],"prepared spec digest")
+            require(validate_transition(read(p),src,ROOT)==plan["authorities"][label],"prepared authority")
+        # The pinned collector and watcher are independent of GPU children.
+        session=local/("step8-"+sha(root/"plan.json")[:16]);session.mkdir(mode=0o700,exist_ok=False)
+        watcher=session/"watcher.py"
+        raw=git(gfx,"show",GFX+":scripts/gfx803_bounded_devcoredump.py")
+        with watcher.open("xb") as f:f.write(raw)
+        os.environ.update(X369_STAGE_TRACE="1",X369_RADV_SHA256=RADV,
+            X369_DISPATCH_PLAN_DIR=str(session),X369_TRANSITION_PLAN_SHA=sha(root/"plan.json"))
+        publish(root/"run-start.json",dict(plan_sha256=sha(root/"plan.json"),boot_id=l.boot_id,
+            local_capture=str(session),physical_recovery_certified=False,release_admitted=False))
+        obs=SimpleNamespace(output=session,gfx803_observer_root=gfx,gfx803_observer_head=OBSERVER,gfx803_observer_seconds=900)
+        with (session/"watcher.log").open("xb") as log:
+            w=subprocess.Popen([sys.executable,str(watcher),"--bdf",l.device,"--output",str(session),
+                "--seconds","900"],stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+            try:
+                deadline=time.monotonic()+5
+                ready=[]
+                while time.monotonic()<deadline:
+                    ready=list(session.glob("devcoredump-*/ready.json"))
+                    if len(ready)==1:break
+                    require(w.poll() is None,"devcoredump watcher exited")
+                    time.sleep(.1)
+                require(len(ready)==1 and read(ready[0])["boot_id"]==l.boot_id and w.poll() is None,
+                        "independent devcoredump watcher ready")
+                old=read(Path(read(root/"uninterrupted.json")["continuation"]["run"])/"registration.json")
+                with passive_observation(obs,sha(root/"plan.json")):
+                    lease.GATE_OBSERVER=obs._gfx803_observer
+                    try:
+                        def child(label,action,case=None):
+                            require(w.poll() is None,"dump watcher ended; refuse next child")
+                            lease.check_available()
+                            cmd=[sys.executable,"-m","scripts.x369_geometric_p0",action,"--spec",str(root/(label+".json")),
+                                "--output",str(root/label),"--objective","ar","--method","adaptive_unified",
+                                "--prefix",str(old["prefix"]),"--rounds",str(old["rounds"]),"--sigma",str(old["sigma"]),
+                                "--eval-rows",str(old["eval_rows"])]
+                            if case:cmd+=["--preflight-case",case]
+                            lease.supervised_run(cmd,cwd=ROOT,timeout=90)
+                            lease.check_available()
+                            require(w.poll() is None,"dump watcher ended; stop diagnostic")
+                        child("uninterrupted","preflight","spv_model")
+                        child("uninterrupted","preflight","spv_local")
+                        proofs=check_preflight(root,plan)
+                        child("uninterrupted","train")
+                        child("split","train")
+                        require((root/"split/receipt_000012.json").is_file(),"actual split midpoint")
+                        child("split","train")
+                        ar,ap,ah=final_payload(root,"uninterrupted");br,bp,bh=final_payload(root,"split")
+                        for k in ("source","runtime","objective","method","prefix","rounds","sigma",
+                                  "initial_model_sha256","execution","trainable","transfer"):
+                            require(ar[k]==br[k],"matched registered diagnostic "+k)
+                        parent=read(Path(ar["continuation"]["parent_run"])/"receipt_000008.json")
+                        require(trace_equal(ap["trace"][:8],parent["trace"]) and trace_equal(bp["trace"][:8],parent["trace"]),
+                                "exact original trace prefix")
+                        checks=match_payloads(ap,bp);decisions=match_learning_decisions(ap,bp)
+                        rates=dict(uninterrupted=rate(ap),split=rate(bp))
+                        floor=ar["spec"]["min_training_tok_s"]
+                        require(all(checks.values()) and decisions and all(v>=floor for v in rates.values()),
+                                "changed topology parity or throughput refused")
+                        result=dict(schema="x369.step8-queue-diagnostic-result.v1",passed=True,checks=checks,
+                            learning_decisions_exact=decisions,throughput_tok_s=rates,minimum=floor,
+                            original_checkpoint_sha256=CHECKPOINT,source_head=src["head"],core_head=CORE,
+                            plan_sha256=sha(root/"plan.json"),preflights=proofs,terminal_checkpoint_sha256=dict(uninterrupted=ah,split=bh),
+                            observer_session=obs._gfx803_observer.id,local_capture=str(session),
+                            physical_recovery_certified=False,release_admitted=False,production_checkpoint_promoted=False)
+                    finally:lease.GATE_OBSERVER=None
+                require(w.poll() is None,"dump watcher ended before acceptance")
+            finally:
+                # This is a passive watcher, not a GPU child. Do not kill
+                # it during a fault capture; let its bounded session finish.
+                if sys.exc_info()[0] is None and w.poll() is None:
+                    w.terminate();w.wait(timeout=5)
+        publish(root/"result.json",result)
+        print(json.dumps(result,allow_nan=False))
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="action",required=True)
+    q=sub.add_parser("prepare")
+    for k in ("spec","old-checkout","parent-run","core-root","output"):q.add_argument("--"+k,type=Path,required=True)
+    q=sub.add_parser("run")
+    for k in ("output","gfx803-root","local-output"):q.add_argument("--"+k,type=Path,required=True)
+    q.add_argument("--accept-residual-gpu-risk",action="store_true")
+    a=p.parse_args();(prepare if a.action=="prepare" else run)(a)
+
+if __name__=="__main__":main()

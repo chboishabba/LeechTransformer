@@ -127,8 +127,13 @@ def _capture_rng():
     # torch.save(weights_only=True) accepts primitive tuple/list structures,
     # not pickled custom random-state classes.
     ns = np.random.get_state()
+    # CPU-only unit tests exercise checkpoint/restart and RNG BIDI without
+    # initializing CUDA/HIP. Production CLI still requires assert_gpu().
+    # A captured GPU RNG payload must never be silently dropped on CPU.
+    gpu_states = ([x.cpu().clone() for x in torch.cuda.get_rng_state_all()]
+                  if torch.cuda.is_available() else [])
     return {"torch_cpu": torch.get_rng_state().cpu().clone(),
-            "torch_gpu_all": [x.cpu().clone() for x in torch.cuda.get_rng_state_all()],
+            "torch_gpu_all": gpu_states,
             "numpy": (ns[0], ns[1].tolist(), int(ns[2]),
                       int(ns[3]), float(ns[4])),
             "python": random.getstate()}
@@ -136,7 +141,15 @@ def _capture_rng():
 
 def _restore_rng(saved):
     torch.set_rng_state(saved["torch_cpu"].cpu())
-    torch.cuda.set_rng_state_all([x.cpu() for x in saved["torch_gpu_all"]])
+    gpu_states = saved["torch_gpu_all"]
+    if gpu_states:
+        if not torch.cuda.is_available():
+            raise RuntimeError("cannot restore saved GPU RNG on CPU-only PyTorch; ROCm/HIP required")
+        if len(gpu_states) != torch.cuda.device_count():
+            raise RuntimeError("GPU RNG state count differs from saved checkpoint")
+        torch.cuda.set_rng_state_all([x.cpu() for x in gpu_states])
+    elif torch.cuda.is_available():
+        raise RuntimeError("CPU-only RNG checkpoint cannot be restored on GPU; missing native ROCm/HIP RNG state")
     n = saved["numpy"]
     np.random.set_state((n[0], np.asarray(n[1], dtype=np.uint32),
                          int(n[2]), int(n[3]), float(n[4])))
@@ -153,7 +166,7 @@ def _payload(model, optimizer, run_settings, step, trace):
         "settings": run_settings,
         "step": int(step),
         "trace": list(trace),
-        "artifact_role": "dense-LILA training smoke, not C2/quality promotion",
+        "artifact_role": run_settings.get("artifact_role", "dense-LILA training smoke, not C2/quality promotion"),
     }
 
 
@@ -178,7 +191,7 @@ def _optimizer_state_compatible(optimizer, state):
 
 
 def train(model, rows, args, *, optimizer=None, previous=None, progress=None,
-          device="cuda:0"):
+          device="cuda:0", forward_kwargs=None, gradient_policy=None, objective=None):
     """One bounded invocation. Caller owns HIP attestation and checkpoint I/O."""
     if optimizer is None:
         optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
@@ -214,7 +227,11 @@ def train(model, rows, args, *, optimizer=None, previous=None, progress=None,
         # exactly the same token values in a contiguous layout before calling
         # that unchanged model implementation.
         inputs, targets = ids[:, :-1].contiguous(), ids[:, 1:].contiguous()
-        logits, _, loss, _ = model(inputs, targets=targets)
+        objective_report = None
+        if objective is None:
+            logits, _, loss, _ = model(inputs, targets=targets, **(forward_kwargs or {}))
+        else:
+            logits, loss, objective_report = objective(model, inputs, targets, indices, forward_kwargs or {})
         if loss is None or not bool(torch.isfinite(logits).all()):
             raise FloatingPointError("nonfinite GPU dense logits/objective")
         ce = F.cross_entropy(logits.reshape(-1, logits.shape[-1]),
@@ -223,8 +240,12 @@ def train(model, rows, args, *, optimizer=None, previous=None, progress=None,
             raise FloatingPointError("nonfinite dense loss")
         loss.backward()
         grads = [p.grad for p in model.parameters() if p.requires_grad]
-        if not grads or any(g is None or not bool(torch.isfinite(g).all()) for g in grads):
-            raise FloatingPointError("missing/nonfinite full-model gradient")
+        if gradient_policy is None:
+            if not grads or any(g is None or not bool(torch.isfinite(g).all()) for g in grads):
+                raise FloatingPointError("missing/nonfinite full-model gradient")
+            gradient_report = None
+        else:
+            gradient_report = gradient_policy(model)
         grad_norm = nn.utils.clip_grad_norm_(
             model.parameters(), args.grad_clip, error_if_nonfinite=True)
         optimizer.step()
@@ -244,6 +265,10 @@ def train(model, rows, args, *, optimizer=None, previous=None, progress=None,
                 "gpu_peak_allocated_bytes": int(torch.cuda.max_memory_allocated()) if is_gpu else None,
                 "gpu_peak_reserved_bytes": int(torch.cuda.max_memory_reserved()) if is_gpu else None,
                 "row_indices": indices}
+        if gradient_report is not None:
+            item["gradient_coverage"] = gradient_report
+        if objective_report is not None:
+            item["teacher_geometry"] = objective_report
         trace.append(item)
         if progress:
             progress(item)
@@ -260,7 +285,7 @@ def train(model, rows, args, *, optimizer=None, previous=None, progress=None,
         del ids, inputs, targets, logits, loss, ce, grads, grad_norm
     output = {
         "schema_version": SCHEMA,
-        "scope": "native gfx803 dense LILA smoke; not C2 or final quality",
+        "scope": args.run_settings.get("artifact_role", "native gfx803 dense LILA smoke; not C2 or final quality"),
         "admitted_for_scope": True,
         "start_step": start_step, "end_step": stop,
         "target_steps": args.steps,

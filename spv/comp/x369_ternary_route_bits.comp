@@ -1,0 +1,33 @@
+#version 450
+// Exact per-bit partials, using dashiCORE support/positive word ABI.
+// Host must validate lengths, tails, positive subset support and dispatch.
+// No 64-bit arithmetic; host reconstructs signed dyadic limbs exactly.
+// One group per (expert, coefficient bit), no hidden-state mutation.
+layout(local_size_x=64) in;
+layout(std430,binding=0) readonly buffer Hist { uvec2 h[]; };
+layout(std430,binding=1) readonly buffer Coeff { uvec2 c[]; };
+layout(std430,binding=2) writeonly buffer Partial { ivec2 outv[]; };
+layout(push_constant) uniform Params { uint words; uint bits; uint experts; } p;
+shared ivec2 sums[64];
+int signedDot(uvec2 a,uvec2 b){
+ uint s=a.x&b.x; return bitCount(s)-2*bitCount((a.y^b.y)&s);
+}
+int evenDot(uvec2 a,uvec2 b){
+ return 2*bitCount(a.x&b.y)-bitCount(a.x&b.x);
+}
+void main(){
+ uint e=gl_WorkGroupID.x,b=gl_WorkGroupID.y,l=gl_LocalInvocationID.x;
+ if(e>=p.experts||b>=p.bits)return;
+ ivec2 v=ivec2(0);
+ for(uint i=l;i<p.words;i+=64u){
+  uvec2 a=h[e*p.words+i];
+  uint j=b*p.words+i, stride=p.bits*p.words;
+  v.x+=evenDot(a,c[j])+signedDot(a,c[stride+j]);
+  v.y+=signedDot(a,c[2u*stride+j]);
+ }
+ sums[l]=v;barrier();
+ for(uint s=32u;s>0u;s>>=1u){
+  if(l<s)sums[l]+=sums[l+s];barrier();
+ }
+ if(l==0u)outv[e*p.bits+b]=sums[0];
+}

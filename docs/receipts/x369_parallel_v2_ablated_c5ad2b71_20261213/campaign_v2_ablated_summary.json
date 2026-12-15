@@ -1,0 +1,90 @@
+[
+  {
+    "milestone": "2m",
+    "windows": 56,
+    "cumulative_train_seconds": 164.41,
+    "avg_windows_per_sec": 0.3406,
+    "retained_rows": 741639,
+    "peak_scope": 10,
+    "charged_cells": 3318225,
+    "checkpoint_path": "/var/tmp/x369_v2_ablated_campaign/chunk_002/credit_00000056.x369",
+    "checkpoint_sha256": "1e39bb9cfc3a9470f43bd0bbe141a47a4ed57dacbea8841db80ed5cd2fe50d4c",
+    "checkpoint_bytes": 18310610,
+    "development_eval": {
+      "tokens": 16128,
+      "exact": 66,
+      "invalid": 0,
+      "trit_loss": 62473,
+      "constant_baseline_exact": 893,
+      "elapsed_ns": 140868463
+    }
+  },
+  {
+    "milestone": "5m",
+    "windows": 116,
+    "cumulative_train_seconds": 337.558,
+    "avg_windows_per_sec": 0.3436,
+    "retained_rows": 741639,
+    "peak_scope": 10,
+    "charged_cells": 3477693,
+    "checkpoint_path": "/var/tmp/x369_v2_ablated_campaign/chunk_005/credit_00000116.x369",
+    "checkpoint_sha256": "427d2d51bbcebba79bd7da51833fc7a6816af0df5285da04710a5a783d67d40f",
+    "checkpoint_bytes": 18533163,
+    "development_eval": {
+      "tokens": 16128,
+      "exact": 53,
+      "invalid": 0,
+      "trit_loss": 62302,
+      "constant_baseline_exact": 893,
+      "elapsed_ns": 124115564
+    }
+  },
+  {
+    "milestone": "10m",
+    "windows": 216,
+    "cumulative_train_seconds": 633.015,
+    "avg_windows_per_sec": 0.3412,
+    "retained_rows": 741639,
+    "peak_scope": 10,
+    "charged_cells": 3212234,
+    "checkpoint_path": "/var/tmp/x369_v2_ablated_campaign/chunk_010/credit_00000216.x369",
+    "checkpoint_sha256": "a84ec43e5e3f78c29fc7127d02a59f48c2c1f2e57910cfe6f6ed5b3cff677055",
+    "checkpoint_bytes": 18637392,
+    "development_eval": {
+      "tokens": 16128,
+      "exact": 64,
+      "invalid": 0,
+      "trit_loss": 62350,
+      "constant_baseline_exact": 893,
+      "elapsed_ns": 110428076
+    }
+  },
+  {
+    "milestone": "256w",
+    "windows": 256,
+    "cumulative_train_seconds": 756.842,
+    "avg_windows_per_sec": 0.3382,
+    "retained_rows": 735078,
+    "peak_scope": 10,
+    "charged_cells": 2774045,
+    "checkpoint_path": "/var/tmp/x369_v2_ablated_campaign/chunk_012/credit_00000256.x369",
+    "checkpoint_sha256": "c4d30855ae929e373214fad93cc2d95e2f7098628a2d75f2e397e44592b6a09d",
+    "checkpoint_bytes": 18536271,
+    "development_eval": {
+      "tokens": 16128,
+      "exact": 49,
+      "invalid": 0,
+      "trit_loss": 61635,
+      "constant_baseline_exact": 893,
+      "elapsed_ns": 131517187
+    },
+    "heldout_eval": {
+      "tokens": 16128,
+      "exact": 52,
+      "invalid": 0,
+      "trit_loss": 61737,
+      "constant_baseline_exact": 878,
+      "elapsed_ns": 116937646
+    }
+  }
+]

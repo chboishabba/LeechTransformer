@@ -1,0 +1,103 @@
+{
+  "architecture": "parallel-panel-v2-w384",
+  "binary_sha256": "865a1a052714c26dc73f59bf2e8f5d23d165498f0983e3275149edf992ca6ed7",
+  "budget": {
+    "cells": 10000000,
+    "scope": 24,
+    "work": 1000000000
+  },
+  "checkpoint_sha256": "01119bc82c76c9b6248d36c683ca37652877e0a859aad7fcf76a447a3180d3c1",
+  "command": "train",
+  "core_head": "c5ad2b71eee159c958fb4027aa7071f05427c8f5",
+  "gpu_executed": false,
+  "heldout_used_for_training": false,
+  "max_new": 15,
+  "preflight_sha256": "5d85b120022860f99b13e69f3fa3abfa1f3cf12b06c47e65e2fe338db7126eaa",
+  "prepared_sha256": "ca1db47ac7009404bbfd4c61f58b4f2c389bc1b81a08becef57e39f9a672df0d",
+  "reported_checkpoints": [
+    {
+      "path": "credit_00000002.x369",
+      "sha256": "679d62ff5d8e48f3c64c31785baf749aced59e4e48c8d68048d081efc3d1d053",
+      "windows": 2
+    },
+    {
+      "path": "credit_00000003.x369",
+      "sha256": "09fa5b5d9eefb0fb798cc11f1192d9c9dd984a83482aa1b77f94db4692f9d072",
+      "windows": 3
+    },
+    {
+      "path": "credit_00000004.x369",
+      "sha256": "896a42fb50e83c1f3cca3dabbdf99e414a0814498e616466bf78bf319b54014d",
+      "windows": 4
+    },
+    {
+      "path": "credit_00000005.x369",
+      "sha256": "dcfc5c8e15b4a6e0f1f105c511f25fb8330ce2d8c6c759ef689f8b14ed4e1d13",
+      "windows": 5
+    },
+    {
+      "path": "credit_00000006.x369",
+      "sha256": "f1e8db4f9cf2fb50ca844c445c1dd0af1755cdeaa217cf659237da871f13384c",
+      "windows": 6
+    },
+    {
+      "path": "credit_00000007.x369",
+      "sha256": "494d796870d47633181f7b38d01e0bd960b43c887c8884ece5b472f5e37b808f",
+      "windows": 7
+    },
+    {
+      "path": "credit_00000008.x369",
+      "sha256": "df08e2358d7233434bad590ebf030220ac51ce30b867870d5729faf40fdb924f",
+      "windows": 8
+    },
+    {
+      "path": "credit_00000009.x369",
+      "sha256": "5cc7227d5bd14d10ce572d1858752b0fe93bd733d4f0f62619da335f1ac64eac",
+      "windows": 9
+    },
+    {
+      "path": "credit_00000010.x369",
+      "sha256": "b70a82654385782ac0453f0f3bb6645b0021f76c6cb5e84e2ea7e2b1ade04f10",
+      "windows": 10
+    },
+    {
+      "path": "credit_00000011.x369",
+      "sha256": "9d852a5014cee1af30a10a8a234ddfc5ad20c74f33b841328cd583f26e376f3e",
+      "windows": 11
+    },
+    {
+      "path": "credit_00000012.x369",
+      "sha256": "d8332b2b592ab1ce67d90f1d82a98251579a14e97aa563e7fd5317ad1b81390b",
+      "windows": 12
+    },
+    {
+      "path": "credit_00000013.x369",
+      "sha256": "3fea2c1434f7c197ab7aa232de3f3e39afe48fb1da82ea69636a84ecf34c4694",
+      "windows": 13
+    },
+    {
+      "path": "credit_00000014.x369",
+      "sha256": "2a5c7b80b54323eace300ac23d7ec7f8777df4f9aa4f4aa77580c0da6aa6f75c",
+      "windows": 14
+    },
+    {
+      "path": "credit_00000015.x369",
+      "sha256": "e6b668a20f0971402c746324c0377feee8ac7eeb0f0b861eca4afdae45446ab7",
+      "windows": 15
+    },
+    {
+      "path": "credit_00000016.x369",
+      "sha256": "4f23d4025014c9b9b0ddb898879b92e5d9e50cd1db114b0fcfc4717a76f23e8a",
+      "windows": 16
+    }
+  ],
+  "reported_rows": 15,
+  "returncode": 0,
+  "schema": "x369.native-corpus-run.v1",
+  "status": "PASS",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stdout_sha256": "20c85fb5ad3b51ed5b008bbb96962d87ee29662143ef6bbf13d5b6aea145eb25",
+  "timeout_seconds": 90.0,
+  "training_identity": "49d32b64baa3828977734452b3332159aa918777bcf757136589b0047ee08109",
+  "unreported_checkpoints": []
+}
