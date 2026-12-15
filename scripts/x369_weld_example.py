@@ -73,7 +73,7 @@ def tokenizer(path, pin, vocab, python=None, python_pin=None):
 
 def common(plan):
     v = plan["inputs"]
-    return [sys.executable, "-m", "scripts.x369_resident_supervised_acceptance",
+    args=[sys.executable, "-m", "scripts.x369_resident_supervised_acceptance",
         "--core", v["core"], "--core-head", v["core_head"],
         "--preflight", v["preflight"], "--preflight-sha256", v["preflight_sha256"],
         "--gfx803-observer-root", v["observer_root"], "--gfx803-observer-head", v["observer_head"],
@@ -82,6 +82,9 @@ def common(plan):
         "--weld-qualification", v["integrated"], "--weld-qualification-sha256", v["integrated_sha256"],
         "--weld-discovery-prior", v["discovery"], "--weld-discovery-prior-sha256", v["discovery_sha256"],
         "--generation-steps", str(STEPS), "--generation-prompt", *map(str, plan["prompt_ids"])]
+    if v.get("parent_prepared") is not None:
+        args.extend(["--weld-parent-prepared",v["parent_prepared"]])
+    return args
 
 def prepare(a):
     out = a.output.resolve()
@@ -93,8 +96,27 @@ def prepare(a):
             "original host handoff")
     discovery = a.discovery.resolve(strict=True)
     q = verified(discovery/"receipt.json", a.discovery_sha256)
-    prepared = Path(h["prepared"]).resolve(strict=True)
-    m = verified(prepared/"manifest.json", h["prepared_sha256"])
+    extended=[a.extended_prepared,a.parent_prepared,a.parent_device,a.parent_device_sha256]
+    require(all(x is None for x in extended) or all(x is not None for x in extended),
+            "complete extended source and observed parent arguments")
+    if a.extended_prepared is None:
+        prepared=Path(h["prepared"]).resolve(strict=True)
+        prepared_pin=h["prepared_sha256"]
+        prior=h["integrated"];prior_pin=h["integrated_sha256"];parent_prepared=None
+        require(q["counts_as_new_training"] is False and q["model_sha256"]==h["model_sha256"],
+                "actual fixed-source discovery and host lineage")
+    else:
+        prepared=a.extended_prepared.resolve(strict=True)
+        prepared_pin=q["prepared_sha256"]
+        prior=str(a.parent_device.resolve(strict=True));prior_pin=a.parent_device_sha256
+        parent_prepared=str(a.parent_prepared.resolve(strict=True))
+        previous=verified(Path(prior)/"receipt.json",prior_pin)
+        require(previous["status"]=="PASS_DEVICE_HISTORY_DISCOVERY" and
+                q["counts_as_new_training"] is True,"actual extended device checkpoint")
+    m=verified(prepared/"manifest.json",prepared_pin)
+    require(q["parent_receipt_sha256"]==prior_pin and q["core_head"]==h["core_head"] and
+            q["preflight_sha256"]==h["preflight_sha256"] and q["training_identity"]==m["training_identity"],
+            "actual discovery source and checkpoint parent")
     tp = a.tokenizer.resolve(strict=True)
     py = a.tokenizer_python.absolute() if a.tokenizer_python is not None else None
     # Keep the venv's executable path (resolving the symlink can change
@@ -103,16 +125,14 @@ def prepare(a):
     tok = tokenizer(tp, m["tokenizer_sha256"], m["vocab"],py,py_pin)
     ids = tok.encode(a.prompt, out_type=int)
     require(0 < len(ids) <= 64 and all(0 <= x < m["vocab"] for x in ids), "bounded original prompt")
-    require(q["parent_receipt_sha256"] == h["integrated_sha256"] and q["core_head"] == h["core_head"] and
-            q["model_sha256"] == h["model_sha256"], "actual fixed-source discovery and host lineage")
     require(not out.is_relative_to(ROOT) and not out.is_relative_to(core), "fresh external output")
     plan = dict(schema="x369.weld-runnable-example.v1",source_head=git(ROOT,"rev-parse","HEAD"),
         handoff=str(handoff),handoff_sha256=a.handoff_sha256,tokenizer=str(tp),
         tokenizer_sha256=m["tokenizer_sha256"],tokenizer_python=str(py) if py is not None else None,
         tokenizer_python_sha256=py_pin,vocab=m["vocab"],prompt=a.prompt,
         prompt_ids=ids,steps=STEPS,inputs=dict(core=str(core),core_head=h["core_head"],
-        preflight=h["preflight"],preflight_sha256=h["preflight_sha256"],integrated=h["integrated"],
-        integrated_sha256=h["integrated_sha256"],prepared=str(prepared),prepared_sha256=h["prepared_sha256"],
+        preflight=h["preflight"],preflight_sha256=h["preflight_sha256"],integrated=prior,
+        integrated_sha256=prior_pin,prepared=str(prepared),prepared_sha256=prepared_pin,parent_prepared=parent_prepared,
         checkpoint=str(discovery/"weld-model.x369"),checkpoint_sha256=q["model_sha256"],
         discovery=str(discovery),discovery_sha256=a.discovery_sha256,
         observer_root=str(a.gfx803_observer_root.resolve(strict=True)),observer_head=a.gfx803_observer_head))
@@ -138,9 +158,16 @@ def execute(a):
     v=plan["inputs"]
     m=verified(Path(v["prepared"])/"manifest.json",v["prepared_sha256"])
     require(m["vocab"]==plan["vocab"] and m["tokenizer_sha256"]==plan["tokenizer_sha256"] and
-            h["core_head"]==v["core_head"] and h["model_sha256"]==v["checkpoint_sha256"] and
-            h["prepared_sha256"]==v["prepared_sha256"] and h["integrated_sha256"]==v["integrated_sha256"] and
-            h["preflight_sha256"]==v["preflight_sha256"],"original handoff and tokenizer lineage")
+            h["core_head"]==v["core_head"] and h["preflight_sha256"]==v["preflight_sha256"],
+            "original handoff and tokenizer lineage")
+    if v.get("parent_prepared") is None:
+        require(h["model_sha256"]==v["checkpoint_sha256"] and h["prepared_sha256"]==v["prepared_sha256"] and
+                h["integrated_sha256"]==v["integrated_sha256"],"fixed-source host lineage")
+    else:
+        q=verified(Path(v["discovery"])/"receipt.json",v["discovery_sha256"])
+        require(q["counts_as_new_training"] is True and q["parent_receipt_sha256"]==v["integrated_sha256"] and
+                q["model_sha256"]==v["checkpoint_sha256"] and q["prepared_sha256"]==v["prepared_sha256"],
+                "actual extended checkpoint lineage")
     py=Path(plan["tokenizer_python"]) if plan["tokenizer_python"] is not None else None
     tok=tokenizer(Path(plan["tokenizer"]),plan["tokenizer_sha256"],plan["vocab"],py,plan["tokenizer_python_sha256"])
     require(tok.encode(plan["prompt"],out_type=int)==plan["prompt_ids"] and 0<len(plan["prompt_ids"])<=64,
@@ -186,6 +213,9 @@ def main():
     for n in ("handoff-sha256","discovery-sha256","gfx803-observer-head","display-driver-sha256","prompt"):
         q.add_argument("--"+n,required=True)
     q.add_argument("--tokenizer-python",type=Path,help="existing local CPU Python with SentencePiece; never used for GPU execution")
+    for n in ("extended-prepared","parent-prepared","parent-device"):
+        q.add_argument("--"+n,type=Path)
+    q.add_argument("--parent-device-sha256")
     q=sub.add_parser("execute")
     q.add_argument("--plan",type=Path,required=True)
     q.add_argument("--plan-sha256",required=True)

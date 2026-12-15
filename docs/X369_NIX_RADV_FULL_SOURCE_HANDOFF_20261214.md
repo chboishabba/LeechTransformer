@@ -401,3 +401,75 @@ compared against actual local SentencePiece on five toy prompt roundtrips,
 with three identity refusals; all passed. No actual original corpus, full
 supervisor suite, native compilation, current workstation lease or device
 execution was checked in the author environment.
+
+
+## 15 December — close the bounded device learning / generation continuation loop
+
+Reuse the existing native `history-local-discovery-plan` and
+`history-local-discovery-commit` Rust owners at d22eaa71. Do not replay
+old chronological rows as new learning or replace the actual device result
+with a CPU fit. Source admission now checks the exact disjoint append,
+original group address allocation, new target-token count, retained asset
+ledger, frozen development/heldout bytes, normalized window collisions and
+canonical training identity independently at reopen.
+
+The supervised device continuation must consume the actual accepted device
+model/credit and independently observed predecessor receipt on the current
+same-boot lease. The read-only generation return may intervene only if its
+exact receipt and observation bind the same preceding device checkpoint and
+credit. The isolated driver identity is retained. No unrelated GPU return,
+automatic risk consent, reset or lease recovery is introduced.
+
+The previously missing consumer of the extended device checkpoint is now
+wired through the existing combined resident generation owner. The original
+fixed-source host/device parity path is unchanged. An extension is admitted
+by the exact parent/delta union and observed native result, not by requiring
+the new model to equal the old model. The 128-token example entry point can
+consume the updated checkpoint via the optional --extended-prepared,
+--parent-prepared, --parent-device, --parent-device-sha256 arguments.
+
+Use the existing x369_history_extension prepare owner with actual reviewed
+new source windows (no acquisition or synthetic replacement by this change).
+The new x369_weld_learning prepare/execute entry point accepts this exact
+prepared extension, original preflight handoff, actual preceding device
+checkpoint directory and its trusted receipt digest. Optional
+--generation-prior and --generation-prior-sha256 bind an intervening observed
+read-only generation return. CPU-only registration and supervised execution
+remain separate. A future consolidated operator invocation can follow:
+
+    "$RADV_PYTHON" -m scripts.x369_weld_learning prepare \
+      --core "$CORE" --handoff "$HANDOFF" --handoff-sha256 "$HANDOFF_SHA" \
+      --parent-prepared "$PARENT_PREPARED" --prepared "$EXTENDED_PREPARED" \
+      --prepared-sha256 "$EXTENDED_SHA" --prior "$PRIOR_DEVICE" --prior-sha256 "$PRIOR_SHA" \
+      --gfx803-observer-root "$OBSERVER" --gfx803-observer-head "$OBSERVER_HEAD" \
+      --display-icd "$ICD" --display-driver "$DRIVER" --display-driver-sha256 "$DRIVER_SHA" \
+      --output "$LEARNING_PLAN"
+
+After ordinary current operational review, execute once with the trusted
+plan digest and explicit existing risk consent:
+
+    "$RADV_PYTHON" -m scripts.x369_weld_learning execute \
+      --plan "$LEARNING_PLAN/learning-plan.json" --plan-sha256 "$PLAN_SHA" \
+      --accept-residual-gpu-risk --output "$LEARNING_RUN"
+
+The resulting device receipt and exact model/credit become the next parent.
+Report actual new target tokens divided by child end-to-end seconds;
+weighted score rows, replayed rows and kernel-only rates do not count.
+Bounded rate acceptance is >=900 new targets/s. A slow but independently
+observed, parity-valid delta is still acquired and must not be replayed as
+new data. A rate refusal is distinct from operational failure.
+
+Capacity is NOT closed: the original chronological wire limits cumulative
+n*length to 2,000,000 token addresses, native counted credit limits mass to
+2,000,000 transitions, and the device plan retains explicit work/packet
+bounds. The 5/10/30-minute sequential original learner requires at least
+270,000 / 540,000 / 1,620,000 new target tokens respectively at 900/s,
+or 2,430,000 in aggregate (before any prior source). It cannot be certified
+by this bounded cumulative carrier. Do not simply increase caps or count
+weighted candidate rows. Original B64/tile16/parallel2 training is a separate
+execution contract, not equivalent to this categorical weld.
+
+Source implementation only; added regression cases for extended device
+checkpoint identity and bounded rate accounting. Actual Rust/GLSL, full
+supervisor, raw source/receipt, hardware and sustained qualification remain
+unpaid. No CI and no change to the previously qualified checkpoints.

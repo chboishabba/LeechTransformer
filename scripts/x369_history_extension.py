@@ -154,9 +154,34 @@ def admit_extension(a):
     prior_train=a.parent_prepared/"train.tokens"
     require(digest(prior_train)==e["parent_train_sha256"],"parent stream hash")
     v,l,old=wire(prior_train.read_bytes());v2,l2,new=wire(delta.read_bytes())
-    require((v,l)==(v2,l2) and not {group(r) for r in old}.intersection(group(r) for r in new)
-        and hashlib.sha256(encode(v,l,old+new)).hexdigest()==p["splits"]["train"]["sha256"],
-        "actual disjoint source union")
+    old_groups={group(r) for r in old};new_groups={group(r) for r in new}
+    require((v,l)==(v2,l2) and v==p["vocab"] and l==p["original_row_length"] and
+        old_groups==set(range(len(old_groups))) and
+        new_groups==set(range(len(old_groups),len(old_groups)+len(new_groups))) and new_groups and
+        e["new_asset_groups"]==len(new_groups) and e["new_transitions"]==len(new)*(l-1) and
+        p["splits"]["train"]["windows"]==len(old)+len(new) and
+        p["splits"]["train"]["transitions"]==(len(old)+len(new))*(l-1) and
+        p["splits"]["train"]["asset_groups"]==len(old_groups)+len(new_groups) and
+        set(ledger["train_ids"].values())==old_groups|new_groups and
+        hashlib.sha256(encode(v,l,old+new)).hexdigest()==p["splits"]["train"]["sha256"],
+        "actual disjoint source union and target-token extent")
+    # Independent admission-side collision check and frozen heldout bytes.
+    # Heldout never becomes a learner input or a quality target.
+    old_windows={hashlib.sha256(row[4:]).digest() for row in old}
+    for split in ("development","heldout"):
+        f=prepared/(split+".tokens")
+        require(digest(f)==p["splits"][split]["sha256"]==parent["splits"][split]["sha256"],
+                "frozen evaluation stream")
+        vv,ll,rr=wire(f.read_bytes())
+        require((vv,ll)==(v,l),"frozen evaluation chart")
+        old_windows.update(hashlib.sha256(row[4:]).digest() for row in rr)
+    new_windows=[hashlib.sha256(row[4:]).digest() for row in new]
+    require(len(set(new_windows))==len(new_windows) and not old_windows.intersection(new_windows),
+            "new normalized window collision")
+    require(p["training_identity"]==hashlib.sha256(canonical(dict(architecture="history-v1",vocab=v,
+        tokenizer_sha256=p["tokenizer_sha256"],original_row_length=l,train=p["splits"]["train"],
+        parent=parent["training_identity"],delta=e["delta_sha256"],assets=p["asset_ledger_sha256"]))).hexdigest(),
+        "canonical continuation identity")
     return p,b,prepared,g,e,parent,r,model,credit,delta,dev
 
 def extend(a):

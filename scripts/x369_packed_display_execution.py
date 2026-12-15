@@ -204,7 +204,11 @@ def generation_scope(a,local,source_head,cp):
     if history_device.requested(a):
         m,_,actual=history_device.source(a)
         require(actual==cp,"actual weighted discovery predecessor")
-        return history_device.scope(a,m,cp)
+        scope=history_device.scope(a,m,cp)
+        if history_device.extension(a):
+            from scripts import x369_discovery_generation as device_generation
+            scope.update(device_generation.continuation_predecessor(a,local,source_head,cp))
+        return scope
     if weld_requested(a):
         manifest,_,actual=weld_source(a)
         require(actual==cp,"exact combined generation checkpoint")
@@ -499,7 +503,8 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease):
     runtime=out/"display-runtime.json";x=json.loads(runtime.read_bytes())
     observer=out/"runtime"/("observer_"+observer_id)/"finish.json";o=json.loads(observer.read_bytes())
     m,_,cp=owner.source(a)
-    require(owner.scope(a,m,cp)==w and q["schema"]=="x369.resident.history-discovery.v1" and
+    base_scope=owner.scope(a,m,cp)
+    require(all(w.get(k)==v for k,v in base_scope.items()) and q["schema"]=="x369.resident.history-discovery.v1" and
         q["source_head"]==p["core_head"] and q["prepared_sha256"]==p["prepared_sha256"] and
         q["preflight_sha256"]==p["preflight_sha256"] and q["training_identity"]==m["training_identity"] and
         q["packet_sha256"]==p["packet_sha256"] and q["candidate_count"]==p["candidate_count"] and
@@ -525,8 +530,17 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease):
         require(state["status"]=="complete" and state["exit_returncode"]==0 and state["pid"]==pid and
             j["complete"] is True and not j["fault_lines"] and j["observer_session_id"]==observer_id,
             "actual independently observed weighted discovery return")
-        # Distinct receipt: cannot serve as old parallel credit or
-        # generation bridge. Only exact history-extension owner reopens.
+        # Distinct receipt: never a parallel-credit or sustained-learning claim.
+        lineage={};rate={}
+        if w["counts_as_new_training"]:
+            from scripts import x369_discovery_generation as device_generation
+            require(w["discovery_receipt_sha256"]==a.weld_qualification_sha256 and
+                w["discovery_driver_sha256"]==p["runtime"]["driver_sha256"],
+                "exact observed device continuation parent")
+            lineage=dict(parent_device_receipt_sha256=w["discovery_receipt_sha256"],
+                parent_generation_receipt_sha256=w.get("generation_receipt_sha256"),
+                delta_sha256=w["delta_sha256"])
+            rate=device_generation.training_completion(q,m["extension"]["new_transitions"])
         lease.write_atomic(out/"receipt.json",dict(schema="x369.history-device-discovery.v1",
             status="PASS_DEVICE_HISTORY_DISCOVERY",core_head=p["core_head"],source_head=p["source_head"],
             prepared_sha256=p["prepared_sha256"],preflight_sha256=p["preflight_sha256"],
@@ -538,4 +552,4 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease):
             full_score_parity=True,native_device_execution=True,heldout_used_for_training=False,
             diagnostic_sha256=sha(diag),display_sha256=sha(display),runtime_sha256=sha(runtime),
             lease_sha256=sha(local.state),boot_id=local.boot_id,observer_id=observer_id,
-            observer_finish_sha256=sha(observer),physical_retirement_certified=False))
+            observer_finish_sha256=sha(observer),physical_retirement_certified=False,**lineage,**rate))

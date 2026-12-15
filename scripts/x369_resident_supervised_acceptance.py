@@ -117,6 +117,20 @@ def weld_source(a):
     m=verified(prepared/"manifest.json",a.generation_prepared_sha256)
     require(m["schema"]=="x369.native-corpus.v1" and m["architecture"]=="history-v1" and
         m["original_splits_unchanged"] is True,"weld requires admitted chronology")
+    if getattr(a,"weld_parent_prepared",None) is not None and not getattr(a,"weld_discovery",False):
+        from scripts import x369_discovery_generation as device_generation
+        from scripts.x369_history_extension import admit_extension
+        require(device_generation.requested(a),"extended generation needs actual device output")
+        v=SimpleNamespace(core=a.core,core_head=a.core_head,preflight=a.preflight,preflight_sha256=a.preflight_sha256,
+            prepared=prepared,prepared_sha256=a.generation_prepared_sha256,parent_prepared=a.weld_parent_prepared,
+            prior=a.weld_qualification,prior_sha256=a.weld_qualification_sha256)
+        p,_,_,_,_,_,parent,_,_,_,_=admit_extension(v)
+        cp=a.generation_checkpoint.resolve(strict=True)
+        device_generation.admit(a,parent,p,cp)
+        require(a.block_input is None and a.repair_requests is None and type(a.generation_steps) is int and
+            1<=a.generation_steps<=128 and a.generation_prompt and len(a.generation_prompt)<=64 and
+            all(type(x) is int and 0<=x<p["vocab"] for x in a.generation_prompt),"bounded extended generation scope")
+        return p,prepared/"train.tokens",cp
     root=a.weld_qualification.resolve(strict=True)
     q=verified(root/"receipt.json",a.weld_qualification_sha256)
     require(q["schema"]=="x369.integrated-host-qualification.v1" and
@@ -575,6 +589,8 @@ def main():
     p.add_argument("--weld-discovery-prior",type=Path,help="actual fixed-source device discovery result directory")
     p.add_argument("--weld-discovery-prior-sha256",help="trusted exact device discovery receipt digest")
     p.add_argument("--weld-parent-prepared",type=Path)
+    p.add_argument("--weld-generation-prior",type=Path,help="observed read-only generation return before next device delta")
+    p.add_argument("--weld-generation-prior-sha256")
     p.add_argument("--block-input",type=Path)
     p.add_argument("--block-input-sha256")
     p.add_argument("--repair-witness",type=Path)
@@ -632,8 +648,13 @@ def main():
             p.error("actual device discovery predecessor requires exact integrated host lineage and supervised generation")
         a.weld_discovery_prior=a.weld_discovery_prior.resolve(strict=True)
     if a.weld_parent_prepared is not None:
-        if not a.weld_discovery:p.error("parent source is device continuation only")
+        if not (a.weld_discovery or all(device_prior)):p.error("parent source requires device continuation or its observed generation")
         a.weld_parent_prepared=a.weld_parent_prepared.resolve(strict=True)
+    gen_bridge=[a.weld_generation_prior is not None,a.weld_generation_prior_sha256 is not None]
+    if any(gen_bridge):
+        if not all(gen_bridge) or not a.weld_discovery or a.weld_parent_prepared is None or not (a.prepare_display_plan or all(execution)):
+            p.error("read-only generation bridge requires a new supervised device delta")
+        a.weld_generation_prior=a.weld_generation_prior.resolve(strict=True)
     if any(weld):
         if not all(weld) or not display_generation or not (a.prepare_display_plan or all(execution)):
             p.error("combined generation requires exact host qualification and existing supervised display path")

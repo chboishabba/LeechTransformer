@@ -103,6 +103,8 @@ def prepare(a):
     if discovery:
         import tempfile
         workload=generation_scope(a,local,source_head,cp)
+        if "discovery_driver_sha256" in workload:
+            require(runtime["driver_sha256"]==workload["discovery_driver_sha256"],"same admitted discovery driver")
         with tempfile.TemporaryDirectory(prefix="x369-history-discovery-") as tmp:
             raw=history_device.plan(a,binary,manifest,stream,cp,Path(tmp)/"dispatch.json")
         packet=json.loads(raw)

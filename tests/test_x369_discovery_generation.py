@@ -117,6 +117,37 @@ class DeviceGenerationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.admit()
 
+    def test_extended_device_checkpoint_is_not_host_copy(self):
+        self.a.weld_parent_prepared=self.root/"parent"
+        self.manifest["extension"]=dict(new_transitions=1000,new_asset_groups=2,delta_sha256="delta")
+        self.q.update(counts_as_new_training=True,new_transitions=1000,new_asset_groups=2,
+                      delta_sha256="delta",parent_device_receipt_sha256="q")
+        diag=json.loads((self.root/"history-discovery-diagnostic.json").read_text())
+        diag.update(counts_as_new_training=True,new_transitions=1000,new_asset_groups=2)
+        self.write("history-discovery-diagnostic.json",diag,"diagnostic_sha256")
+        self.seal()
+        # The newly learned checkpoint is allowed to differ from its parent.
+        self.host["model_sha256"]="old-model"
+        self.assertTrue(self.admit()[0]["counts_as_new_training"])
+        self.q["new_transitions"]=1001
+        self.seal()
+        with self.assertRaises(ValueError):
+            self.admit()
+
+    def test_bounded_training_rate_counts_only_new_targets(self):
+        d=dict(counts_as_new_training=True,new_transitions=9000,
+               native_device_execution=True,full_score_parity=True,end_to_end_seconds=10,
+               weighted_rows=9000000)
+        r=owner.training_completion(d,9000)
+        self.assertEqual(r["new_target_tokens_per_second"],900)
+        self.assertTrue(r["bounded_rate_pass"])
+        self.assertFalse(r["sustained_training_qualified"])
+        with self.assertRaises(ValueError):
+            owner.training_completion(d,9000000)
+        d["counts_as_new_training"]=False
+        with self.assertRaises(ValueError):
+            owner.training_completion(d,9000)
+
     def test_completion_separates_parity_and_speed(self):
         def diag(n=128,wall=100,invalid=False):
             return dict(generated=list(range(n)),requested_steps=128,generated_tokens=n,

@@ -2,7 +2,7 @@
 
 Reuse the existing integrated host receipt and the existing supervisor.
 This bridge does not create devices, recover leases, or authorize a run.
-Only the fixed-source, byte-identical host/device witness is admitted here.
+Fixed source uses the host parity witness; extension uses the admitted source union.
 """
 import json
 import math
@@ -13,10 +13,9 @@ from scripts.x369_packed_display_plan import require, sha
 def requested(a):
     return getattr(a, "weld_discovery_prior", None) is not None
 
-def admit(a, host, manifest, cp):
-    """Validate raw operator-local evidence, never the remote summary."""
-    root = a.weld_discovery_prior.resolve(strict=True)
-    pin = a.weld_discovery_prior_sha256
+def observed(root, pin, core_head, preflight_sha256, prepared_sha256, manifest, cp):
+    """Reopen the immutable device result and all observed evidence."""
+    root = root.resolve(strict=True)
     receipt = root / "receipt.json"
     require(sha(receipt) == pin, "exact device discovery predecessor")
     q = json.loads(receipt.read_bytes())
@@ -24,21 +23,23 @@ def admit(a, host, manifest, cp):
             q["status"] == "PASS_DEVICE_HISTORY_DISCOVERY" and
             q["native_device_execution"] is True and q["full_score_parity"] is True and
             q["heldout_used_for_training"] is False and
-            q["counts_as_new_training"] is False and
-            q["new_transitions"] == q["new_asset_groups"] == 0 and
-            q["core_head"] == a.core_head and
-            q["preflight_sha256"] == a.preflight_sha256 and
-            q["prepared_sha256"] == a.generation_prepared_sha256 and
-            q["training_identity"] == manifest["training_identity"] and
-            q["parent_receipt_sha256"] == a.weld_qualification_sha256,
-            "fixed-source device discovery scope")
-    require(cp == (root / "weld-model.x369").resolve(strict=True) and
-            cp.is_relative_to(root) and
-            sha(cp) == q["model_sha256"] == host["model_sha256"] == a.generation_checkpoint_sha256 and
-            sha(cp.with_suffix(".credit")) == q["credit_sha256"] == host["credit_sha256"] and
-            sha(root / "discovery-quality.jsonl") == q["stdout_sha256"] == host["development_report_sha256"] and
+            q["core_head"] == core_head and q["preflight_sha256"] == preflight_sha256 and
+            q["prepared_sha256"] == prepared_sha256 and q["training_identity"] == manifest["training_identity"],
+            "observed device discovery scope")
+    if q["counts_as_new_training"] is True:
+        require("extension" in manifest,"extension manifest required for new training")
+        e = manifest["extension"]
+        require(q["new_transitions"] == e["new_transitions"] > 0 and
+                q["new_asset_groups"] == e["new_asset_groups"] > 0,
+                "actual disjoint device training extent")
+    else:
+        require(q["counts_as_new_training"] is False and q["new_transitions"] == q["new_asset_groups"] == 0,
+                "fixed-source device discovery extent")
+    require(cp == (root / "weld-model.x369").resolve(strict=True) and cp.is_relative_to(root) and
+            sha(cp) == q["model_sha256"] and sha(cp.with_suffix(".credit")) == q["credit_sha256"] and
+            sha(root / "discovery-quality.jsonl") == q["stdout_sha256"] and
             sha(root / "gpu-history-discovery.u32") == q["table_sha256"],
-            "actual device-produced checkpoint, credit and original quality parity")
+            "actual device-produced checkpoint and credit")
     for name, key in (("history-discovery-diagnostic.json", "diagnostic_sha256"),
                       ("display-progress.json", "display_sha256"),
                       ("display-runtime.json", "runtime_sha256")):
@@ -48,7 +49,7 @@ def admit(a, host, manifest, cp):
     runtime = json.loads((root / "display-runtime.json").read_bytes())
     require(diag["schema"] == "x369.resident.history-discovery.v1" and
             diag["native_device_execution"] is True and diag["full_score_parity"] is True and
-            diag["counts_as_new_training"] is False and
+            diag["counts_as_new_training"] is q["counts_as_new_training"] and
             all(diag[k] == q[k] for k in ("model_sha256", "credit_sha256", "stdout_sha256",
                                           "table_sha256", "packet_sha256", "training_identity",
                                           "prepared_sha256", "preflight_sha256")) and
@@ -56,6 +57,11 @@ def admit(a, host, manifest, cp):
             display["positive_during"] is True and display["positive_after"] is True and
             runtime["graphics_compute_verified"] is True,
             "observed device discovery parity")
+    if q["counts_as_new_training"]:
+        require(diag["new_transitions"]==q["new_transitions"] and diag["new_asset_groups"]==q["new_asset_groups"] and
+                q["delta_sha256"]==manifest["extension"]["delta_sha256"] and
+                q["parent_device_receipt_sha256"]==q["parent_receipt_sha256"],
+                "verified new source extent and actual device predecessor")
     obs = q["observer_id"]
     require(isinstance(obs, str) and obs and Path(obs).name == obs and obs not in (".", ".."),
             "discovery observer identity")
@@ -70,19 +76,101 @@ def admit(a, host, manifest, cp):
                    discovery_source_head=q["source_head"], discovery_table_sha256=q["table_sha256"],
                    discovery_credit_sha256=q["credit_sha256"], discovery_driver_sha256=runtime["driver_sha256"])
 
-def current(a, local, source_head, host, manifest, cp):
-    """Check the predecessor against the current lease before arming."""
-    q, lineage = admit(a, host, manifest, cp)
+def admit(a, host, manifest, cp):
+    """Fixed source requires host parity; extension requires exact parent union admission."""
+    q, lineage = observed(a.weld_discovery_prior, a.weld_discovery_prior_sha256,
+        a.core_head, a.preflight_sha256, a.generation_prepared_sha256, manifest, cp)
+    require(q["parent_receipt_sha256"] == a.weld_qualification_sha256 and
+            q["model_sha256"] == a.generation_checkpoint_sha256,"device parent/checkpoint binding")
+    if getattr(a,"weld_parent_prepared",None) is None:
+        require(q["counts_as_new_training"] is False and
+                q["model_sha256"] == host["model_sha256"] and q["credit_sha256"] == host["credit_sha256"] and
+                q["stdout_sha256"] == host["development_report_sha256"], "fixed-source host/device parity")
+    else:
+        require(q["counts_as_new_training"] is True, "genuine extended device checkpoint")
+    return q, lineage
+
+def current_predecessor(q, local, source_head):
     old = q["source_head"]
     require(isinstance(old, str) and len(old) == 40 and all(c in "0123456789abcdef" for c in old),
             "exact historical source commit")
     root = Path(__file__).resolve().parents[1]
     require(subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", old, source_head],
                            timeout=5, check=False).returncode == 0,
-            "generation source must descend from observed discovery source")
+            "current source must descend from observed discovery source")
     require(q["boot_id"] == local.boot_id and q["lease_sha256"] == sha(local.state),
             "discovery is not the current observed lease predecessor")
+
+def current(a, local, source_head, host, manifest, cp):
+    q, lineage = admit(a, host, manifest, cp)
+    current_predecessor(q,local,source_head)
     return lineage
+
+def continuation_predecessor(a, local, source_head, cp):
+    """Require an observed device predecessor for a new device delta.
+    A read-only generation return may intervene, but no unrelated GPU job.
+    The original supervisor still controls the current operational lease.
+    """
+    parent = a.weld_parent_prepared.resolve(strict=True)
+    manifest_path = parent / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    root = a.weld_qualification.resolve(strict=True)
+    q, lineage = observed(root, a.weld_qualification_sha256, a.core_head,
+        a.preflight_sha256, sha(manifest_path), manifest, cp)
+    bridge = getattr(a,"weld_generation_prior",None)
+    if bridge is None:
+        current_predecessor(q,local,source_head)
+        return lineage
+    bridge = bridge.resolve(strict=True)
+    f = bridge / "display-weld-generation-accepted.json"
+    pin = a.weld_generation_prior_sha256
+    require(sha(f)==pin,"exact observed generation return")
+    g = json.loads(f.read_bytes())
+    require(g["schema"]=="x369.packed-display-weld-generation-accepted.v1" and
+        g["discovery_receipt_sha256"]==a.weld_qualification_sha256 and
+        g["discovery_prior"]==str(root) and g["checkpoint_sha256"]==q["model_sha256"] and
+        g["core_head"]==q["core_head"] and g["prepared_sha256"]==q["prepared_sha256"] and
+        g["boot_id"]==q["boot_id"] and g["discovery_credit_sha256"]==q["credit_sha256"],
+        "generation return must consume the same learned checkpoint")
+    for name,key in (("generation-diagnostic.json","diagnostic_sha256"),
+                     ("display-progress.json","display_sha256"),("display-runtime.json","runtime_sha256")):
+        require(sha(bridge/name)==g[key],"generation evidence digest")
+    d=json.loads((bridge/"generation-diagnostic.json").read_bytes())
+    v=json.loads((bridge/"display-progress.json").read_bytes())
+    x=json.loads((bridge/"display-runtime.json").read_bytes())
+    require(d["schema"]=="x369.resident.weld-generation.v1" and
+        d["checkpoint_sha256"]==q["model_sha256"] and d["source_head"]==q["core_head"] and
+        d["prepared_sha256"]==q["prepared_sha256"] and d["preflight_sha256"]==q["preflight_sha256"] and
+        d["native_device_execution"] is True and d["output_parity"] is True and d["history_parity"] is True and
+        v["positive_during"] is True and v["positive_after"] is True and
+        x["graphics_compute_verified"] is True and x["driver_sha256"]==lineage["discovery_driver_sha256"],
+        "observed read-only generation parity")
+    obs=g["observer_id"]
+    require(isinstance(obs,str) and obs and Path(obs).name==obs and obs not in (".",".."),
+        "generation observer identity")
+    finish=bridge/"runtime"/("observer_"+obs)/"finish.json"
+    require(sha(finish)==g["observer_finish_sha256"],"generation observer digest")
+    o=json.loads(finish.read_bytes())
+    require(o["session_id"]==obs and o["boot_id"]==g["boot_id"] and
+        o["host_observation_complete"] is True and not o["errors"],"generation observation complete")
+    current_predecessor(g,local,source_head)
+    require(sha(f)==pin,"generation predecessor changed")
+    lineage.update(generation_prior=str(bridge),generation_receipt_sha256=pin)
+    return lineage
+
+def training_completion(diag, transitions):
+    """Bounded new target-token rate, not weighted scores or original B64 training."""
+    require(type(transitions) is int and transitions > 0 and
+            diag["counts_as_new_training"] is True and diag["new_transitions"] == transitions and
+            diag["native_device_execution"] is True and diag["full_score_parity"] is True,
+            "actual new source learning")
+    elapsed = diag["end_to_end_seconds"]
+    require(type(elapsed) in (float,int) and math.isfinite(elapsed) and elapsed > 0,
+            "positive child end-to-end learning time")
+    rate = transitions / elapsed
+    return dict(new_target_tokens=transitions, child_end_to_end_seconds=elapsed,
+                new_target_tokens_per_second=rate, bounded_rate_pass=rate >= 900,
+                sustained_training_qualified=False)
 
 def completion(diag, steps, vocab):
     """Operational parity is not useful generation or sustained training."""
