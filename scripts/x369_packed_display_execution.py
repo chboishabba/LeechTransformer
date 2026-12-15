@@ -222,7 +222,7 @@ def generation_scope(a,local,source_head,cp):
     if schema!="x369.credit-batch.v2":scope["credit_objective"]=schema
     return scope
 
-def generation_bridge(a,local,source_head,prior,credit_digest):
+def generation_bridge(a,local,source_head,prior,credit_digest,prepared_sha256=None):
     """Generation is a separately observed read-only checkpoint consumer.
     Permit its exact return between training profiles without treating an
     arbitrary intervening GPU job as an accepted credit predecessor.
@@ -239,7 +239,7 @@ def generation_bridge(a,local,source_head,prior,credit_digest):
     diag=path/"generation-diagnostic.json";v=json.loads(diag.read_bytes())
     require(q["schema"]=="x369.packed-display-generation-accepted.v1" and
         q["source_head"]==source_head and q["core_head"]==a.core_head and
-        q["prepared_sha256"]==a.credit_prepared_sha256 and q["boot_id"]==local.boot_id and
+        q["prepared_sha256"]==(prepared_sha256 or a.credit_prepared_sha256) and q["boot_id"]==local.boot_id and
         q["lease_sha256"]==sha(local.state) and q["credit_prior"]==str(prior) and
         q["credit_acceptance_sha256"]==credit_digest and q["diagnostic_sha256"]==sha(diag) and
         q["checkpoint_sha256"]==v["checkpoint_sha256"] and
@@ -250,6 +250,62 @@ def generation_bridge(a,local,source_head,prior,credit_digest):
         "current observed generation must consume the same accepted credit")
     return dict(path=str(path),sha256=pin,checkpoint_sha256=q["checkpoint_sha256"])
 
+def verify_source_append(a,prior_prepared_sha256,cursor):
+    """Exact byte-prefix and original occurrence lineage admission.
+
+    The existing reviewed window producer checks the original asset and
+    occurrence keys. This gate reopens both prepared sources and checks
+    their exact bytes, not just cumulative histogram equality. It does
+    not prove unknown near-duplicate independence.
+    """
+    from types import SimpleNamespace
+    from scripts.x369_resident_supervised_acceptance import credit_source
+    old_root=getattr(a,"credit_campaign_prior_prepared",None)
+    if prior_prepared_sha256==a.credit_prepared_sha256:
+        require(old_root is None,"unnecessary append source")
+        return None
+    require(old_root is not None,"changed prepared source requires original pinned predecessor")
+    old_root=old_root.resolve(strict=True)
+    old,old_stream=credit_source(SimpleNamespace(credit_prepared=old_root,
+        credit_prepared_sha256=prior_prepared_sha256,credit_windows=cursor))
+    new,new_stream=credit_source(a)
+    lineage=new.get("source_append")
+    require(isinstance(lineage,dict) and lineage.get("prior_provenance_sha256")==old["source_provenance_sha256"] and
+        lineage.get("prior_manifest_sha256")==old["manifest_sha256"] and
+        lineage.get("retained_occurrence_index") is True and lineage.get("original_eval_arrays_unchanged") is True,
+        "reviewed original occurrence append lineage required")
+    for key in ("architecture","vocab","tokenizer_sha256","episode_steps","reset_policy","objective",
+                "axis_names","evidence_ablation","source_admission","alignment_supplied"):
+        require(old.get(key)==new.get(key),"append changed source contract: "+key)
+    old_n=old["splits"]["train"]["windows"];new_n=new["splits"]["train"]["windows"]
+    require(cursor<=old_n<new_n and new_n<=1_000_000,"strictly extended original training source")
+    # Holdout bytes remain frozen; overlap diagnostics may legitimately
+    # change when new train micro-windows are acquired.
+    for split in ("development","heldout"):
+        for base,manifest in ((old_root,old),(a.credit_prepared,new)):
+            require(sha(base/(split+".tokens"))==manifest["splits"][split]["sha256"],
+                "append evaluation split byte identity")
+        require(old["splits"][split]["sha256"]==new["splits"][split]["sha256"],
+            "append changed evaluation stream")
+    with old_stream.open("rb") as x,new_stream.open("rb") as y:
+        require(x.readline(4096).split()==[b"X369PARALLEL2",str(old["vocab"]).encode(),b"384",str(old_n).encode()]
+            and y.readline(4096).split()==[b"X369PARALLEL2",str(new["vocab"]).encode(),b"384",str(new_n).encode()],
+            "append original stream header")
+        for _ in range(old_n):
+            line=x.readline(4096)
+            require(line.endswith(b"\n") and line==y.readline(4096),"append original row changed")
+        require(not x.read(1),"append original trailing bytes")
+        for _ in range(new_n-old_n):
+            require(y.readline(4096).endswith(b"\n"),"append missing new source row")
+        require(not y.read(1),"append new trailing bytes")
+    require(sha(old_stream)==old["splits"]["train"]["sha256"] and
+            sha(new_stream)==new["splits"]["train"]["sha256"],"append source changed during comparison")
+    return dict(prior_prepared=str(old_root),prior_prepared_sha256=prior_prepared_sha256,
+        old_train_sha256=old["splits"]["train"]["sha256"],new_train_sha256=new["splits"]["train"]["sha256"],
+        old_windows=old_n,new_windows=new_n,old_training_identity=old["training_identity"],
+        new_training_identity=new["training_identity"],known_occurrence_prefix_preserved=True,
+        unknown_near_duplicate_independence=False)
+
 def campaign_scope(a,local,source_head):
     """Successive measured scopes, with an immutable prior cumulative prefix.
     No automatic retry, epoch replay or promotion of incomplete diagnostics."""
@@ -259,7 +315,8 @@ def campaign_scope(a,local,source_head):
     digest=getattr(a,"credit_campaign_prior_sha256",None)
     if minutes is None:
         require(prior is None and digest is None and a.credit_windows==WINDOWS and
-            getattr(a,"credit_campaign_generation_prior",None) is None,
+            getattr(a,"credit_campaign_generation_prior",None) is None and
+            getattr(a,"credit_campaign_prior_prepared",None) is None,
             "first qualification is exactly credit256")
         scope=dict(minutes=0,start=0,max_windows=WINDOWS,first_end=WINDOWS,prior=None)
         if schema!="x369.credit-batch.v2":scope["credit_objective"]=schema
@@ -269,7 +326,7 @@ def campaign_scope(a,local,source_head):
     prior=prior.resolve(strict=True);receipt=prior/"display-accepted.json"
     require(sha(receipt)==digest,"exact previous accepted display receipt")
     p=json.loads(receipt.read_bytes())
-    bridge=generation_bridge(a,local,source_head,prior,digest)
+    bridge=generation_bridge(a,local,source_head,prior,digest,p["prepared_sha256"])
     q=json.loads((prior/"credit-diagnostic.json").read_bytes())
     display=json.loads((prior/"display-progress.json").read_bytes())
     expected={5:0,10:5,30:10}[minutes]
@@ -277,7 +334,7 @@ def campaign_scope(a,local,source_head):
     table=prior/"gpu-credit.u32"
     require(p["schema"]=="x369.packed-display-accepted.v1" and p["campaign_minutes"]==expected and
         p["source_head"]==source_head and p["core_head"]==a.core_head and
-        p["prepared_sha256"]==a.credit_prepared_sha256 and p["boot_id"]==local.boot_id and
+        p["prepared_sha256"]==q["prepared_sha256"] and p["boot_id"]==local.boot_id and
         (p["lease_sha256"]==sha(local.state) if bridge is None else bridge["checkpoint_sha256"]==p["checkpoint_sha256"]) and
         p["diagnostic_sha256"]==sha(prior/"credit-diagnostic.json") and
         p["display_sha256"]==sha(prior/"display-progress.json") and
@@ -295,9 +352,11 @@ def campaign_scope(a,local,source_head):
         require(outcome["duration_completed"] is True and q["duration_completed"] is True
             and p["duration_completed"] is True,"preceding full training duration not achieved")
     start=p["windows"]
+    append=verify_source_append(a,p["prepared_sha256"],start)
     scope=dict(minutes=minutes,start=start,max_windows=a.credit_windows,
         first_end=min(start+WINDOWS,a.credit_windows),prior=str(prior),
         prior_acceptance_sha256=digest,prior_table_sha256=p["table_sha256"],generation_bridge=bridge)
+    if append is not None:scope["source_append"]=append
     if schema!="x369.credit-batch.v2":scope["credit_objective"]=schema
     return scope
 
