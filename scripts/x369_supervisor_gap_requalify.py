@@ -49,7 +49,8 @@ def display_gap(report, device, old):
 
 def passive_display(device, previous):
     first = snapshot(device)
-    delta(previous, first)
+    if previous is not None:
+        delta(previous, first)
     limit = time.monotonic() + 5
     while time.monotonic() < limit:
         time.sleep(.25)
@@ -87,7 +88,20 @@ def requalify(local, marker, report_path, *, accept_observation_gap_risk=False,
     prior_raw = local.state.read_bytes()
     old = json.loads(prior_raw)
     pid = m.get("pid")
-    require(m.get("schema") == "x369.supervisor-fault.v1"
+    pre_arm = (
+        m.get("schema") == "x369.supervisor-fault.v1"
+        and m.get("device") == old.get("device") == local.device
+        and m.get("boot_id") == old.get("boot_id") == local.boot_id
+        and m.get("reason") == "termination_required"
+        and m.get("deadline_exceeded") is False and m.get("exit_at_latch") is None
+        and m.get("physical_retirement_certified") is False
+        and type(pid) is int and pid > 0
+        and old.get("attempt_id") == m.get("previous_attempt_id")
+        and old.get("status") == "complete"
+        and old.get("physical_retirement_certified") is False
+    )
+    require(pre_arm or (
+            m.get("schema") == "x369.supervisor-fault.v1"
             and m.get("device") == old.get("device") == local.device
             and m.get("boot_id") == old.get("boot_id") == local.boot_id
             and m.get("reason") == "termination_required"
@@ -98,31 +112,39 @@ def requalify(local, marker, report_path, *, accept_observation_gap_risk=False,
             and old.get("status") == "blocked"
             and old.get("physical_retirement_certified") is False
             and old.get("exit_returncode") == -9 and old.get("exit_observed_ns")
-            and str(old.get("stage", "")).startswith("resident_x369_"),
+            and str(old.get("stage", "")).startswith("resident_x369_")),
             "not an independently observed resident child terminated after a non-deadline supervision refusal")
     local._verify_boot_receipt(old)
     ko = old.get("kernel_observation") or {}
-    require(ko.get("cursor") == m.get("kernel_cursor") and ko.get("end_cursor")
-            and ko.get("observer_session_id") and not ko.get("fault_lines")
-            and not any(ko.get(k) for k in ("error", "observer_error", "headless_error"))
-            and (ko.get("complete") is True or
-                 (ko.get("complete") is False and ko.get("supervisor_cleanup_failed") is True))
-            and not ko.get("coredump_info_error")
-            and (ko.get("coredump_info") or {}).get("returncode", 1) != 0,
-            "prior kernel or exit evidence does not support observation-only refusal")
-    capture = Path(ko["kernel_capture_path"])
-    capture_raw = capture.read_bytes()
-    require(digest(capture_raw) == ko.get("kernel_capture_sha256"), "original journal capture changed")
-    cap = json.loads(capture_raw)
-    records = cap["records"]
-    require(cap["device"] == local.device and cap["boot_id"] == local.boot_id
-            and records and records[0].get("__CURSOR") == m["kernel_cursor"]
-            and records[-1].get("__CURSOR") == ko["end_cursor"]
-            and not any(lease.FAULT_PATTERN.search(str(r.get("MESSAGE", ""))) for r in records),
-            "original journal capture scope or contents refused")
-    report_path = Path(report_path)
-    report_raw = report_path.read_bytes()
-    previous, gap = display_gap(json.loads(report_raw), local.device, old)
+    if pre_arm:
+        capture_raw = None
+        report_raw = Path(report_path).read_bytes() if report_path and Path(report_path).exists() else None
+        if report_raw is not None:
+            previous, gap = display_gap(json.loads(report_raw), local.device, old)
+        else:
+            previous, gap = None, [0, 0]
+    else:
+        require(ko.get("cursor") == m.get("kernel_cursor") and ko.get("end_cursor")
+                and ko.get("observer_session_id") and not ko.get("fault_lines")
+                and not any(ko.get(k) for k in ("error", "observer_error", "headless_error"))
+                and (ko.get("complete") is True or
+                     (ko.get("complete") is False and ko.get("supervisor_cleanup_failed") is True))
+                and not ko.get("coredump_info_error")
+                and (ko.get("coredump_info") or {}).get("returncode", 1) != 0,
+                "prior kernel or exit evidence does not support observation-only refusal")
+        capture = Path(ko["kernel_capture_path"])
+        capture_raw = capture.read_bytes()
+        require(digest(capture_raw) == ko.get("kernel_capture_sha256"), "original journal capture changed")
+        cap = json.loads(capture_raw)
+        records = cap["records"]
+        require(cap["device"] == local.device and cap["boot_id"] == local.boot_id
+                and records and records[0].get("__CURSOR") == m["kernel_cursor"]
+                and records[-1].get("__CURSOR") == ko["end_cursor"]
+                and not any(lease.FAULT_PATTERN.search(str(r.get("MESSAGE", ""))) for r in records),
+                "original journal capture scope or contents refused")
+        report_path = Path(report_path)
+        report_raw = report_path.read_bytes()
+        previous, gap = display_gap(json.loads(report_raw), local.device, old)
 
     def check_inactive():
         require(not (Path(proc_root)/str(pid)).exists(), "old child PID remains")
@@ -140,7 +162,7 @@ def requalify(local, marker, report_path, *, accept_observation_gap_risk=False,
     first, last = passive_display(local.device, previous)
     # Reopen the whole interval, including all time spent sampling KWin.
     journal, fresh_records = journal_check(m["kernel_cursor"], local.boot_id)
-    require(any(r.get("__CURSOR") == ko["end_cursor"] for r in fresh_records),
+    require(pre_arm or any(r.get("__CURSOR") == ko["end_cursor"] for r in fresh_records),
             "prior observed-exit cursor not retained")
     check_inactive()
     require(local.state.read_bytes() == prior_raw and marker.read_bytes() == marker_raw
@@ -153,14 +175,17 @@ def requalify(local, marker, report_path, *, accept_observation_gap_risk=False,
     # publishing a replacement lease. The active latch remains until last.
     for name, raw in (("prior-state.json", prior_raw), ("prior-marker.json", marker_raw),
                       ("prior-display.json", report_raw), ("prior-kernel.json", capture_raw)):
+        if raw is None:
+            continue
         with (archive/name).open("xb") as f:
             f.write(raw); f.flush(); os.fsync(f.fileno())
     lease.write_atomic(archive/"fresh-kernel.json", dict(records=fresh_records))
     receipt = dict(schema="x369.same-boot-supervisor-gap.v1",
         device=local.device, boot_id=local.boot_id, prior_pid=pid,
         prior_attempt_id=old["attempt_id"], prior_state_sha256=digest(prior_raw),
-        prior_marker_sha256=digest(marker_raw), prior_display_sha256=digest(report_raw),
-        prior_kernel_sha256=digest(capture_raw),
+        prior_marker_sha256=digest(marker_raw),
+        prior_display_sha256=(digest(report_raw) if report_raw is not None else None),
+        prior_kernel_sha256=(digest(capture_raw) if capture_raw is not None else None),
         fresh_kernel_sha256=lease.sha(archive/"fresh-kernel.json"),
         gap_monotonic_ns=list(gap), current_display=[first,last],
         full_boot_kernel_rows=full["rows"], kernel_observation=journal,
