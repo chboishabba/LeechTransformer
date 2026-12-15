@@ -13,6 +13,75 @@ from scripts.x369_corpus_admission import strict_json, require
 from scripts.x369_native_corpus_run import admitted, canonical, digest, publish, verified, SPLITS
 from scripts.x369_integrated_qualification import wire, encode, group
 
+# Logical chronological archive policy; each new native delta remains
+# bounded by the original 2M-address wire/packet limit.
+MAX_ARCHIVE_MASS=8_000_000
+
+def archive_rows(path,pin,vocab,length,windows):
+    require(type(windows) is int and windows>0 and 2<=vocab<=65536 and 2<=length<=4096 and
+            windows*(length-1)<=MAX_ARCHIVE_MASS,"chronological archive extent")
+    header=f"X369HISTORY1 {vocab} {windows} {length}\n".encode("ascii")
+    stride=4+2*length;h=hashlib.sha256()
+    with Path(path).open("rb") as f:
+        require(f.read(len(header))==header,"canonical chronological archive header")
+        h.update(header)
+        for _ in range(windows):
+            row=f.read(stride)
+            require(len(row)==stride and all(x<vocab for (x,) in struct.iter_unpack("<H",row[4:])),
+                    "chronological archive row")
+            h.update(row);yield row
+        require(not f.read(1) and h.hexdigest()==pin,"chronological archive extent/digest")
+
+def archive_union(base,manifest,added,output=None):
+    """Exact old+delta stream; collision index lives on local disk.
+
+    No cumulative row list, normalized-window set, or cumulative native
+    parse. Heldout is read only for source admission collision checking.
+    """
+    import sqlite3,tempfile
+    v=manifest["vocab"];l=manifest["original_row_length"]
+    n=manifest["splits"]["train"]["windows"]
+    require(added and len(added)*l<=2_000_000 and (n+len(added))*(l-1)<=MAX_ARCHIVE_MASS,
+            "bounded delta and logical archive mass")
+    header=f"X369HISTORY1 {v} {n+len(added)} {l}\n".encode("ascii")
+    h=hashlib.sha256(header)
+    if output is not None:output.write(header)
+    old_groups=set();new_groups=set()
+    with tempfile.TemporaryDirectory(prefix="x369-source-index-") as tmp:
+        db=sqlite3.connect(str(Path(tmp)/"normalized.sqlite"))
+        try:
+            db.execute("PRAGMA cache_size=-8192")
+            db.execute("PRAGMA temp_store=FILE")
+            db.execute("CREATE TABLE seen (digest BLOB PRIMARY KEY) WITHOUT ROWID")
+            batch=[]
+            def flush():
+                if batch:
+                    db.executemany("INSERT OR IGNORE INTO seen VALUES (?)",batch);batch.clear()
+            for split in SPLITS:
+                q=manifest["splits"][split]
+                require(q["transitions"]==q["windows"]*(l-1),"original archive transition count")
+                for row in archive_rows(base/(split+".tokens"),q["sha256"],v,l,q["windows"]):
+                    batch.append((hashlib.sha256(row[4:]).digest(),))
+                    if len(batch)>=4096:flush()
+                    if split=="train":
+                        old_groups.add(group(row));h.update(row)
+                        if output is not None:output.write(row)
+            flush()
+            require(old_groups==set(range(len(old_groups))) and
+                    len(old_groups)==manifest["splits"]["train"]["asset_groups"],"prior stable group coverage")
+            for row in added:
+                require(len(row)==4+2*l and all(x<v for (x,) in struct.iter_unpack("<H",row[4:])),
+                        "original delta row")
+                new_groups.add(group(row))
+                try:db.execute("INSERT INTO seen VALUES (?)",(hashlib.sha256(row[4:]).digest(),))
+                except sqlite3.IntegrityError:raise ValueError("new normalized window collision") from None
+                h.update(row)
+                if output is not None:output.write(row)
+            require(new_groups and new_groups==set(range(len(old_groups),len(old_groups)+len(new_groups))),
+                    "exact appended group addresses")
+        finally:db.close()
+    return h.hexdigest(),old_groups,new_groups,n+len(added)
+
 def provenance(root,sha):
     p=verified(root/"provenance.json",sha)
     require(p["schema"]=="x369.local-token-windows.v1" and p["known_lineage_isolation"] is True
@@ -82,22 +151,16 @@ def prepare(a):
         "new assets overlap known prior identity/lineage/group")
     new_ids={k:len(old_ids)+i for i,k in enumerate(new_names)}
     added=rows(new,q,"train",new_ids,assets)
-    prior={}
-    for split in SPLITS:
-        f=base/(split+".tokens");require(digest(f)==m["splits"][split]["sha256"],"prior stream identity")
-        vocab,length,prior[split]=wire(f.read_bytes())
-        require(vocab==m["vocab"] and length==m["original_row_length"],"prior stream chart")
-    require({group(r) for r in prior["train"]}==set(old_ids.values()),"prior group address coverage")
-    # Admission-only normalized row collision check. Heldout bytes are
-    # never passed to a learner, scored, decoded or selected here.
-    old_windows={hashlib.sha256(r[4:]).digest() for rr in prior.values() for r in rr}
-    new_windows=[hashlib.sha256(r[4:]).digest() for r in added]
-    require(len(set(new_windows))==len(new_windows) and not old_windows.intersection(new_windows),
-        "new normalized window duplicates prior split or itself")
-    joined=encode(m["vocab"],m["original_row_length"],prior["train"]+added)
-    delta=encode(m["vocab"],m["original_row_length"],added)
+    length=m["original_row_length"]
+    delta=encode(m["vocab"],length,added)
     out=a.output.resolve();out.mkdir(mode=0o700,parents=True,exist_ok=False)
-    (out/"train.tokens").write_bytes(joined);(out/"delta.tokens").write_bytes(delta)
+    import os
+    with (out/"train.tokens").open("xb") as f:
+        joined_sha,old_groups,new_groups,joined_windows=archive_union(base,m,added,f)
+        f.flush();os.fsync(f.fileno())
+    require(old_groups==set(old_ids.values()) and new_groups==set(new_ids.values()) and
+            digest(out/"train.tokens")==joined_sha,"exact original streamed source union")
+    (out/"delta.tokens").write_bytes(delta)
     import shutil
     for split in ("development","heldout"):
         shutil.copyfile(base/(split+".tokens"),out/(split+".tokens"))
@@ -110,8 +173,8 @@ def prepare(a):
         new_provenance_sha256=a.new_provenance_sha256,reviewed_union_sha256=inventory["manifest_sha256"],
         new_asset_groups=len(new_ids),new_transitions=len(added)*(length-1))
     splits={k:dict(v) for k,v in m["splits"].items()}
-    splits["train"]=dict(sha256=digest(out/"train.tokens"),windows=len(prior["train"])+len(added),
-        transitions=(len(prior["train"])+len(added))*(length-1),asset_groups=len(old_ids)+len(new_ids))
+    splits["train"]=dict(sha256=joined_sha,windows=joined_windows,
+        transitions=joined_windows*(length-1),asset_groups=len(old_ids)+len(new_ids))
     manifest={**m,"manifest_sha256":inventory["manifest_sha256"],"asset_ledger_sha256":digest(out/"asset-ledger.json"),
         "splits":splits,"extension":extension}
     manifest["training_identity"]=hashlib.sha256(canonical(dict(architecture="history-v1",vocab=m["vocab"],
@@ -143,7 +206,10 @@ def admit_extension(a):
             "accepted continuation predecessor")
         model=prior/"weld-model.x369";credit=prior/"weld-model.credit"
         require(digest(model)==r["model_sha256"] and digest(credit)==r["credit_sha256"],"prior continuation checkpoint")
-    require(r["core_head"]==a.core_head and r["prepared_sha256"]==e["parent_prepared_sha256"] and
+    if r["core_head"]!=a.core_head:
+        from scripts.x369_discovery_generation import parent_native_identity
+        parent_native_identity(a,r)
+    require(r["prepared_sha256"]==e["parent_prepared_sha256"] and
         r["training_identity"]==e["parent_training_identity"],"prior exact model source")
     delta=prepared/"delta.tokens";dev=prepared/"development.tokens";train=prepared/"train.tokens"
     require(digest(delta)==e["delta_sha256"] and digest(dev)==p["splits"]["development"]["sha256"]==
@@ -151,33 +217,21 @@ def admit_extension(a):
         "new source and frozen development identity")
     # Prove the original source union; do not rely on a new manifest
     # label alone. No old chronological processing in the native learner.
-    prior_train=a.parent_prepared/"train.tokens"
-    require(digest(prior_train)==e["parent_train_sha256"],"parent stream hash")
-    v,l,old=wire(prior_train.read_bytes());v2,l2,new=wire(delta.read_bytes())
-    old_groups={group(r) for r in old};new_groups={group(r) for r in new}
-    require((v,l)==(v2,l2) and v==p["vocab"] and l==p["original_row_length"] and
-        old_groups==set(range(len(old_groups))) and
-        new_groups==set(range(len(old_groups),len(old_groups)+len(new_groups))) and new_groups and
-        e["new_asset_groups"]==len(new_groups) and e["new_transitions"]==len(new)*(l-1) and
-        p["splits"]["train"]["windows"]==len(old)+len(new) and
-        p["splits"]["train"]["transitions"]==(len(old)+len(new))*(l-1) and
+    v,l,new=wire(delta.read_bytes())
+    require(v==p["vocab"]==parent["vocab"] and l==p["original_row_length"]==parent["original_row_length"],
+            "actual delta/parent chart")
+    union_sha,old_groups,new_groups,joined_windows=archive_union(a.parent_prepared,parent,new)
+    from scripts.x369_discovery_generation import STREAMED_CORE
+    require(joined_windows*l<=2_000_000 or a.core_head==STREAMED_CORE,"larger archives require exact streamed native successor")
+    require(e["new_asset_groups"]==len(new_groups) and e["new_transitions"]==len(new)*(l-1) and
+        p["splits"]["train"]["windows"]==joined_windows and
+        p["splits"]["train"]["transitions"]==joined_windows*(l-1) and
         p["splits"]["train"]["asset_groups"]==len(old_groups)+len(new_groups) and
         set(ledger["train_ids"].values())==old_groups|new_groups and
-        hashlib.sha256(encode(v,l,old+new)).hexdigest()==p["splits"]["train"]["sha256"],
-        "actual disjoint source union and target-token extent")
-    # Independent admission-side collision check and frozen heldout bytes.
-    # Heldout never becomes a learner input or a quality target.
-    old_windows={hashlib.sha256(row[4:]).digest() for row in old}
+        union_sha==p["splits"]["train"]["sha256"],"actual streamed disjoint source union and target-token extent")
     for split in ("development","heldout"):
-        f=prepared/(split+".tokens")
-        require(digest(f)==p["splits"][split]["sha256"]==parent["splits"][split]["sha256"],
+        require(digest(prepared/(split+".tokens"))==p["splits"][split]["sha256"]==parent["splits"][split]["sha256"],
                 "frozen evaluation stream")
-        vv,ll,rr=wire(f.read_bytes())
-        require((vv,ll)==(v,l),"frozen evaluation chart")
-        old_windows.update(hashlib.sha256(row[4:]).digest() for row in rr)
-    new_windows=[hashlib.sha256(row[4:]).digest() for row in new]
-    require(len(set(new_windows))==len(new_windows) and not old_windows.intersection(new_windows),
-            "new normalized window collision")
     require(p["training_identity"]==hashlib.sha256(canonical(dict(architecture="history-v1",vocab=v,
         tokenizer_sha256=p["tokenizer_sha256"],original_row_length=l,train=p["splits"]["train"],
         parent=parent["training_identity"],delta=e["delta_sha256"],assets=p["asset_ledger_sha256"]))).hexdigest(),
@@ -186,6 +240,7 @@ def admit_extension(a):
 
 def extend(a):
     p,b,prepared,g,e,parent,r,model,credit,delta,dev=admit_extension(a)
+    require(p["splits"]["train"]["windows"]*p["original_row_length"]<=2_000_000,"host in-memory continuation retains original bound")
     out=a.output.resolve();out.mkdir(mode=0o700,parents=True,exist_ok=False)
     checkpoint=out/"weld-model.x369";limits=[str(a.cells),str(a.work),str(a.scope)]
     require(0<a.timeout_seconds<=90,"native stage budget")

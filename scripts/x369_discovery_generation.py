@@ -10,6 +10,22 @@ from pathlib import Path
 import subprocess
 from scripts.x369_packed_display_plan import require, sha
 
+# Exact reviewed source successor only; never relabel old native evidence.
+BASE_CORE="d22eaa71e17a5a68643990b99c848d5fb4617f06"
+STREAMED_CORE="8389ccdb499eae607f1218e4b62ab48b21da9f6b"
+
+def parent_native_identity(a,q):
+    if q["core_head"]==a.core_head:
+        require(q["preflight_sha256"]==a.preflight_sha256,"same-core predecessor preflight")
+    else:
+        require(a.core_head==STREAMED_CORE and q["core_head"]==BASE_CORE and
+                q["schema"]=="x369.history-device-discovery.v1" and
+                q["status"]=="PASS_DEVICE_HISTORY_DISCOVERY",
+                "only exact streamed-native successor may reopen old device evidence")
+        require(subprocess.run(["git","-C",str(a.core),"merge-base","--is-ancestor",BASE_CORE,STREAMED_CORE],
+                timeout=5,check=False).returncode==0,"streamed native source ancestry")
+    return q["core_head"],q["preflight_sha256"]
+
 def requested(a):
     return getattr(a, "weld_discovery_prior", None) is not None
 
@@ -115,8 +131,12 @@ def continuation_predecessor(a, local, source_head, cp):
     manifest_path = parent / "manifest.json"
     manifest = json.loads(manifest_path.read_bytes())
     root = a.weld_qualification.resolve(strict=True)
-    q, lineage = observed(root, a.weld_qualification_sha256, a.core_head,
-        a.preflight_sha256, sha(manifest_path), manifest, cp)
+    receipt=root/"receipt.json"
+    require(sha(receipt)==a.weld_qualification_sha256,"exact historical device receipt")
+    old=json.loads(receipt.read_bytes())
+    parent_core,parent_gate=parent_native_identity(a,old)
+    q, lineage = observed(root, a.weld_qualification_sha256, parent_core,
+        parent_gate, sha(manifest_path), manifest, cp)
     bridge = getattr(a,"weld_generation_prior",None)
     if bridge is None:
         current_predecessor(q,local,source_head)

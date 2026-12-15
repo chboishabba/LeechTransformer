@@ -10,8 +10,9 @@ from pathlib import Path
 import subprocess
 import sys
 from scripts.x369_packed_display_plan import git, require, sha
-from scripts.x369_weld_example import verified, publish
-from scripts.x369_discovery_generation import training_completion
+from scripts.x369_weld_example import verified, publish, native_gate, reopen_gate
+from scripts.x369_discovery_generation import training_completion, parent_native_identity, STREAMED_CORE
+from types import SimpleNamespace
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -24,6 +25,8 @@ def command(v):
         "--generation-checkpoint",v["checkpoint"],"--generation-checkpoint-sha256",v["checkpoint_sha256"],
         "--weld-qualification",v["prior"],"--weld-qualification-sha256",v["prior_sha256"],
         "--weld-parent-prepared",v["parent_prepared"],"--weld-discovery"]
+    if v["core_head"]==STREAMED_CORE:
+        args.append("--weld-reuse-workspace")
     if v.get("generation_prior") is not None:
         args.extend(["--weld-generation-prior",v["generation_prior"],
                      "--weld-generation-prior-sha256",v["generation_prior_sha256"]])
@@ -36,19 +39,20 @@ def prepare(a):
     require(h["schema"]=="x369.bounded-resident-handoff.v1" and
         h["status"] in ("PASS_BOUNDED_HOST_CANDIDATE","PASS_BOUNDED_HOST_AND_DISPLAY_REGISTERED"),
         "original native preflight handoff")
+    gate=native_gate(core,h,a.streamed_preflight,a.streamed_preflight_sha256)
     parent=a.parent_prepared.resolve(strict=True);prepared=a.prepared.resolve(strict=True)
     m=verified(prepared/"manifest.json",a.prepared_sha256)
     e=m["extension"]
     pm=verified(parent/"manifest.json",e["parent_prepared_sha256"])
     prior=a.prior.resolve(strict=True);r=verified(prior/"receipt.json",a.prior_sha256)
-    require(r["status"]=="PASS_DEVICE_HISTORY_DISCOVERY" and r["core_head"]==h["core_head"] and
-        r["preflight_sha256"]==h["preflight_sha256"] and r["prepared_sha256"]==e["parent_prepared_sha256"] and
+    parent_native_identity(SimpleNamespace(core=core,**gate),r)
+    require(r["status"]=="PASS_DEVICE_HISTORY_DISCOVERY" and r["prepared_sha256"]==e["parent_prepared_sha256"] and
         r["training_identity"]==pm["training_identity"]==e["parent_training_identity"] and
         e["new_transitions"]>0 and e["new_asset_groups"]>0,"actual observed disjoint parent")
     require((a.generation_prior is None)==(a.generation_prior_sha256 is None),"paired optional generation return")
     bridge=None if a.generation_prior is None else str(a.generation_prior.resolve(strict=True))
     require(not out.is_relative_to(ROOT) and not out.is_relative_to(core),"fresh external output")
-    v=dict(core=str(core),core_head=h["core_head"],preflight=h["preflight"],preflight_sha256=h["preflight_sha256"],
+    v=dict(core=str(core),**gate,
         observer_root=str(a.gfx803_observer_root.resolve(strict=True)),observer_head=a.gfx803_observer_head,
         parent_prepared=str(parent),prepared=str(prepared),prepared_sha256=a.prepared_sha256,
         checkpoint=str(prior/"weld-model.x369"),checkpoint_sha256=r["model_sha256"],
@@ -73,7 +77,7 @@ def execute(a):
         plan["source_head"]==git(ROOT,"rev-parse","HEAD") and a.accept_residual_gpu_risk,
         "exact registered plan and explicit current operational review")
     v=plan["inputs"];h=verified(Path(plan["handoff"]),plan["handoff_sha256"])
-    require(h["core_head"]==v["core_head"] and h["preflight_sha256"]==v["preflight_sha256"],"original preflight identity")
+    reopen_gate(v,h)
     m=verified(Path(v["prepared"])/"manifest.json",v["prepared_sha256"]);e=m["extension"]
     require(plan["training_identity"]==m["training_identity"] and all(plan[k]==e[k] for k in
         ("delta_sha256","new_transitions","new_asset_groups")),"exact registered delta")
@@ -82,7 +86,9 @@ def execute(a):
         w["delta_sha256"]==plan["delta_sha256"] and w["training_identity"]==plan["training_identity"] and
         w["discovery_receipt_sha256"]==v["prior_sha256"] and
         w.get("generation_receipt_sha256")==v.get("generation_prior_sha256") and
-        w["checkpoint_sha256"]==v["checkpoint_sha256"],"registered device continuation scope")
+        w["checkpoint_sha256"]==v["checkpoint_sha256"] and
+        bool(w.get("reuse_discovery_workspace"))==(v["core_head"]==STREAMED_CORE),
+        "registered device continuation scope")
     out=a.output.resolve()
     require(not out.exists() and not out.is_relative_to(ROOT) and not out.is_relative_to(Path(v["core"])),
         "fresh external output")
@@ -105,6 +111,9 @@ def execute(a):
         plan_sha256=a.plan_sha256,receipt=str(receipt),receipt_sha256=sha(receipt),
         model_sha256=r["model_sha256"],credit_sha256=r["credit_sha256"],training_identity=r["training_identity"],
         delta_sha256=r["delta_sha256"],new_asset_groups=r["new_asset_groups"],**rate)
+    if v["core_head"]==STREAMED_CORE:
+        require(r.get("stream_credit_audit")==d.get("stream_credit_audit") and isinstance(r.get("stream_credit_audit"),dict) and r["discovery_workspace_builds"]==1,"streamed learning evidence")
+        result.update(stream_credit_audit=r["stream_credit_audit"],discovery_workspace_builds=1,discovery_full_table_readbacks=r["discovery_full_table_readbacks"])
     publish(out/"learning-result.json",result)
     print(json.dumps(result,sort_keys=True))
     # Operationally accepted learning remains a valid checkpoint even if
@@ -121,6 +130,8 @@ def main():
         q.add_argument("--"+n,required=True)
     q.add_argument("--generation-prior",type=Path)
     q.add_argument("--generation-prior-sha256")
+    q.add_argument("--streamed-preflight",type=Path)
+    q.add_argument("--streamed-preflight-sha256")
     q=sub.add_parser("execute")
     q.add_argument("--plan",type=Path,required=True)
     q.add_argument("--plan-sha256",required=True)

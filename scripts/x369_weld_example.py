@@ -19,6 +19,28 @@ def verified(path, pin):
     require(sha(path) == pin, "exact input digest: " + str(path))
     return json.loads(path.read_bytes())
 
+def native_gate(core,h,streamed_preflight=None,streamed_sha256=None):
+    from scripts.x369_discovery_generation import BASE_CORE,STREAMED_CORE
+    require((streamed_preflight is None)==(streamed_sha256 is None),"paired streamed host preflight")
+    head=git(core,"rev-parse","HEAD")
+    if streamed_preflight is None:
+        require(head==h["core_head"],"original exact native core")
+        return dict(core_head=head,preflight=h["preflight"],preflight_sha256=h["preflight_sha256"])
+    gate=Path(streamed_preflight).resolve(strict=True)
+    q=verified(gate/"receipt.json",streamed_sha256)
+    require(h["core_head"]==BASE_CORE and head==STREAMED_CORE and
+        q["schema"]=="x369.host-preflight.v1" and q["status"]=="PASS_HOST_PREFLIGHT_ONLY" and
+        q["gpu_executed"] is False and q["device_created"] is False and
+        {"rust-tests","resident-fence-policy"}<={v["name"] for v in q["steps"] if v["status"]=="PASS"},
+        "exact streamed successor host qualification")
+    return dict(core_head=head,preflight=str(gate),preflight_sha256=streamed_sha256)
+
+def reopen_gate(v,h):
+    from scripts.x369_discovery_generation import STREAMED_CORE
+    core=Path(v["core"])
+    kwargs=([Path(v["preflight"]),v["preflight_sha256"]] if v["core_head"]==STREAMED_CORE else [])
+    require(all(v[k]==value for k,value in native_gate(core,h,*kwargs).items()),"exact registered native gate")
+
 def publish(path, value):
     with path.open("x", encoding="utf-8") as f:
         json.dump(value, f, sort_keys=True, indent=2, ensure_ascii=False)
@@ -94,6 +116,7 @@ def prepare(a):
     require(h["schema"] == "x369.bounded-resident-handoff.v1" and
             h["status"] in ("PASS_BOUNDED_HOST_CANDIDATE", "PASS_BOUNDED_HOST_AND_DISPLAY_REGISTERED"),
             "original host handoff")
+    gate=native_gate(core,h,a.streamed_preflight,a.streamed_preflight_sha256)
     discovery = a.discovery.resolve(strict=True)
     q = verified(discovery/"receipt.json", a.discovery_sha256)
     extended=[a.extended_prepared,a.parent_prepared,a.parent_device,a.parent_device_sha256]
@@ -114,8 +137,8 @@ def prepare(a):
         require(previous["status"]=="PASS_DEVICE_HISTORY_DISCOVERY" and
                 q["counts_as_new_training"] is True,"actual extended device checkpoint")
     m=verified(prepared/"manifest.json",prepared_pin)
-    require(q["parent_receipt_sha256"]==prior_pin and q["core_head"]==h["core_head"] and
-            q["preflight_sha256"]==h["preflight_sha256"] and q["training_identity"]==m["training_identity"],
+    require(q["parent_receipt_sha256"]==prior_pin and q["core_head"]==gate["core_head"] and
+            q["preflight_sha256"]==gate["preflight_sha256"] and q["training_identity"]==m["training_identity"],
             "actual discovery source and checkpoint parent")
     tp = a.tokenizer.resolve(strict=True)
     py = a.tokenizer_python.absolute() if a.tokenizer_python is not None else None
@@ -130,8 +153,7 @@ def prepare(a):
         handoff=str(handoff),handoff_sha256=a.handoff_sha256,tokenizer=str(tp),
         tokenizer_sha256=m["tokenizer_sha256"],tokenizer_python=str(py) if py is not None else None,
         tokenizer_python_sha256=py_pin,vocab=m["vocab"],prompt=a.prompt,
-        prompt_ids=ids,steps=STEPS,inputs=dict(core=str(core),core_head=h["core_head"],
-        preflight=h["preflight"],preflight_sha256=h["preflight_sha256"],integrated=prior,
+        prompt_ids=ids,steps=STEPS,inputs=dict(core=str(core),**gate,integrated=prior,
         integrated_sha256=prior_pin,prepared=str(prepared),prepared_sha256=prepared_pin,parent_prepared=parent_prepared,
         checkpoint=str(discovery/"weld-model.x369"),checkpoint_sha256=q["model_sha256"],
         discovery=str(discovery),discovery_sha256=a.discovery_sha256,
@@ -157,8 +179,8 @@ def execute(a):
     h=verified(Path(plan["handoff"]),plan["handoff_sha256"])
     v=plan["inputs"]
     m=verified(Path(v["prepared"])/"manifest.json",v["prepared_sha256"])
-    require(m["vocab"]==plan["vocab"] and m["tokenizer_sha256"]==plan["tokenizer_sha256"] and
-            h["core_head"]==v["core_head"] and h["preflight_sha256"]==v["preflight_sha256"],
+    reopen_gate(v,h)
+    require(m["vocab"]==plan["vocab"] and m["tokenizer_sha256"]==plan["tokenizer_sha256"],
             "original handoff and tokenizer lineage")
     if v.get("parent_prepared") is None:
         require(h["model_sha256"]==v["checkpoint_sha256"] and h["prepared_sha256"]==v["prepared_sha256"] and
@@ -216,6 +238,8 @@ def main():
     for n in ("extended-prepared","parent-prepared","parent-device"):
         q.add_argument("--"+n,type=Path)
     q.add_argument("--parent-device-sha256")
+    q.add_argument("--streamed-preflight",type=Path)
+    q.add_argument("--streamed-preflight-sha256")
     q=sub.add_parser("execute")
     q.add_argument("--plan",type=Path,required=True)
     q.add_argument("--plan-sha256",required=True)

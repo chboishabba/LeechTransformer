@@ -482,3 +482,15 @@ Git blob hashes 701643a53b1fd19433866a46aa00a5e9cc4dddf1 and
 e0b28d71d0ce7e54afdc05e4a1b63382ee8421da. Tests used isolated fixture
 artifacts, existing require/sha definitions, and mocked git ancestry;
 no actual workstation device, observer, or full supervisor was exercised.
+
+
+## 15 December — streamed native successor (source candidate)
+
+Exact dashiCORE candidate: `8389ccdb499eae607f1218e4b62ab48b21da9f6b` on `research/x369-streamed-resident-20261215`. The previously qualified core and its receipts remain unchanged. The successor requires its own exact host preflight and independently reopens the prior native model on the frozen development receiver before migration. The existing supervisor remains the device and observation owner.
+
+- The chronological archive permits up to eight million cumulative target observations. Canonical source union uses a streaming writer and disk-backed collision index; each new delta retains the original two-million-address bound. Host-only in-memory continuation retains its prior limit.
+- Native counted credit scans and merges the canonical archive while retaining affected rows and exact marginal summaries. The old per-request, fibre, stratum, active work/cell, allocation and model limits still apply. Every accepted streamed commit must carry the actual native audit with exact retained plus delta mass and active extents.
+- One resident Vulkan workspace is reused across dependency-closed discovery shards of one admitted transaction. Each first page replaces its initialized prefix, subsequent pages extend it only after retirement. All actual shard score tables are read back and replay-verified. No allocation reuse across separate acquisitions or leases is certified.
+- Independent local Python fixtures checked 120 merge/projection cases, 360 malformed archive refusals, 1,029 shard boundary and stale-prefix cases, and exact chronological archive union of 2,465,190 targets with five duplicate/group refusals. These are not native compiled tests or device qualification. Native Rust and GLSL compilation remain unexecuted in the current environment.
+
+The archive verification remains linear in retained source and may recur during admission; its wall cost and 75/90-second bounded execution limits are unmeasured on the actual corpus. The original B64 resident learner, exact charged 900 tok/s, 5/10/30-minute sequential profiles, cross-acquisition device retention, physical checkpoint-resume parity and coherent sustained generation remain open. The existing original B64 short resume probe is not a sustained profile. No CI, workstation run or qualified checkpoint mutation performed.

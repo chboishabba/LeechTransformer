@@ -36,6 +36,19 @@ def scope(a,m,cp):
 
 def plan(a,binary,m,stream,cp,path):
     if extension(a):
+        # Source successor must independently reopen the actual old model
+        # on its frozen development receiver before a new plan is emitted.
+        from scripts.x369_native_corpus_run import verified
+        from scripts.x369_discovery_generation import parent_native_identity
+        import hashlib
+        parent=verified(a.weld_qualification/"receipt.json",a.weld_qualification_sha256)
+        old_core,_=parent_native_identity(a,parent)
+        if old_core!=a.core_head:
+            original=subprocess.check_output([str(binary),"history-weld-reopen","-",
+                str(a.weld_parent_prepared/"development.tokens"),m["extension"]["parent_training_identity"],
+                str(cp),*LIMITS],timeout=75)
+            require(hashlib.sha256(original).hexdigest()==parent["stdout_sha256"],
+                    "streamed core exact predecessor development replay")
         cmd=[binary,"history-local-discovery-plan",cp.with_suffix(".credit"),cp,stream,
             m["extension"]["parent_training_identity"],path,*LIMITS]
     else:
@@ -49,6 +62,24 @@ def plan(a,binary,m,stream,cp,path):
         return raw
     subprocess.run(list(map(str,cmd)),check=True,timeout=75)
     return path.read_bytes()
+
+def stream_audit(path,m):
+    rows=[]
+    with path.open() as f:
+        for line in f:
+            try:q=json.loads(line)
+            except json.JSONDecodeError:continue
+            if isinstance(q,dict) and q.get("schema")=="x369.stream-credit-audit.v1":rows.append(q)
+    require(len(rows)==1,"exact streamed native audit")
+    q=rows[0]
+    keys=("retained_mass","retained_distinct","delta_mass","affected_old_distinct","affected_new_distinct","active_cells","active_work","cumulative_mass")
+    require(all(type(q.get(k)) is int and q[k]>=0 for k in keys),"streamed audit integer extents")
+    require(q["delta_mass"]==m["extension"]["new_transitions"] and
+        q["retained_mass"]+q["delta_mass"]==q["cumulative_mass"]==m["splits"]["train"]["transitions"] and
+        q["affected_old_distinct"]<=q["retained_distinct"] and
+        q["affected_new_distinct"]>=q["affected_old_distinct"] and
+        0<q["active_cells"]<=int(LIMITS[0]) and 0<q["active_work"]<=int(LIMITS[1]),"streamed native mass and active budget")
+    return q
 
 def commit(a,binary,m,stream,cp,table,out):
     dev=a.generation_prepared/"development.tokens";target=out/"weld-model.x369"
@@ -67,7 +98,9 @@ def commit(a,binary,m,stream,cp,table,out):
             "fixed-source device commit differs from qualified host model")
     m2,stream2,cp2=source(a)
     require(m2==m and stream2==stream and cp2==cp,"discovery source changed")
+    from scripts.x369_discovery_generation import STREAMED_CORE
+    audit={"stream_credit_audit":stream_audit(out/"discovery-commit.stderr",m)} if extension(a) and a.core_head==STREAMED_CORE else {}
     return dict(model_sha256=digest(target),credit_sha256=digest(target.with_suffix(".credit")),
         stdout_sha256=digest(out/"discovery-quality.jsonl"),full_score_parity=True,
         counts_as_new_training=extension(a),new_transitions=m["extension"]["new_transitions"] if extension(a) else 0,
-        new_asset_groups=m["extension"]["new_asset_groups"] if extension(a) else 0)
+        new_asset_groups=m["extension"]["new_asset_groups"] if extension(a) else 0,**audit)

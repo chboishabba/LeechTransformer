@@ -205,6 +205,10 @@ def generation_scope(a,local,source_head,cp):
         m,_,actual=history_device.source(a)
         require(actual==cp,"actual weighted discovery predecessor")
         scope=history_device.scope(a,m,cp)
+        if getattr(a,"weld_reuse_workspace",False):
+            from scripts.x369_discovery_generation import STREAMED_CORE
+            require(a.core_head==STREAMED_CORE,"exact streamed workspace owner")
+            scope["reuse_discovery_workspace"]=True
         if history_device.extension(a):
             from scripts import x369_discovery_generation as device_generation
             scope.update(device_generation.continuation_predecessor(a,local,source_head,cp))
@@ -367,8 +371,12 @@ def validate_execution(a,core,d,r,root):
         import importlib.util
         spec=importlib.util.spec_from_file_location("registered_history_discovery_packet",a.core/"gpu_dashi_x369_packet.py")
         mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
-        _,extent=mod.history_discovery_shards(q)
+        shards,extent=mod.history_discovery_shards(q)
         require(all(p.get(k)==v for k,v in extent.items()),"registered weighted discovery scope")
+        if work.get("reuse_discovery_workspace"):
+            capacity=mod.discovery_workspace_capacity(s["packet"] for s,_ in shards)
+            require(p.get("discovery_workspace_capacity")==list(capacity),
+                    "exact registered shared discovery workspace")
     elif generation:
         q=json.loads(packet.read_bytes())
         require(q["schema"]==("x369.weld-generation.v1" if weld_requested(a) else "x369.generation.v1") and q["steps"]==work["steps"] and
@@ -515,7 +523,9 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease):
         q["score_rows"]+q["decision_rows"]==p["candidate_count"] and
         (out/"gpu-history-discovery.u32").stat().st_size==12*(p["candidate_count"]+int(p["decision_rows"]>0)) and
         q["discovery_shards"]==p["discovery_shards"] and
-        q["discovery_workspace_builds"]==q["discovery_full_table_readbacks"]==p["discovery_shards"] and
+        q["discovery_workspace_builds"]==(1 if w.get("reuse_discovery_workspace") else p["discovery_shards"]) and
+        q["discovery_full_table_readbacks"]==p["discovery_shards"] and
+        (not w.get("reuse_discovery_workspace") or q.get("discovery_workspace_capacity")==p["discovery_workspace_capacity"]) and
         q["host_readback_copy_bytes"]==12*p["candidate_count"] and
         q["counts_as_new_training"] is w["counts_as_new_training"] and
         q["table_sha256"]==sha(out/"gpu-history-discovery.u32") and
@@ -541,6 +551,10 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease):
                 parent_generation_receipt_sha256=w.get("generation_receipt_sha256"),
                 delta_sha256=w["delta_sha256"])
             rate=device_generation.training_completion(q,m["extension"]["new_transitions"])
+            if a.core_head==device_generation.STREAMED_CORE:
+                audit=owner.stream_audit(out/"discovery-commit.stderr",m)
+                require(q.get("stream_credit_audit")==audit,"observed streamed native audit")
+                lineage["stream_credit_audit"]=audit
         lease.write_atomic(out/"receipt.json",dict(schema="x369.history-device-discovery.v1",
             status="PASS_DEVICE_HISTORY_DISCOVERY",core_head=p["core_head"],source_head=p["source_head"],
             prepared_sha256=p["prepared_sha256"],preflight_sha256=p["preflight_sha256"],
@@ -552,4 +566,6 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease):
             full_score_parity=True,native_device_execution=True,heldout_used_for_training=False,
             diagnostic_sha256=sha(diag),display_sha256=sha(display),runtime_sha256=sha(runtime),
             lease_sha256=sha(local.state),boot_id=local.boot_id,observer_id=observer_id,
-            observer_finish_sha256=sha(observer),physical_retirement_certified=False,**lineage,**rate))
+            observer_finish_sha256=sha(observer),physical_retirement_certified=False,
+            discovery_workspace_builds=q["discovery_workspace_builds"],discovery_full_table_readbacks=q["discovery_full_table_readbacks"],
+            **lineage,**rate))

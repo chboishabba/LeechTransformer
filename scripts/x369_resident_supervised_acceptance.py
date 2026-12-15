@@ -18,7 +18,7 @@ from scripts import x369_device_lease as lease
 from scripts.x369_gfx803_observer import passive_observation
 
 def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with Path(path).open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
 
 def preflight(a):
     core=a.core.resolve();d=a.preflight.resolve()
@@ -334,20 +334,29 @@ def child(a):
             values=np.empty((score_rows+decision_rows,3),dtype="<u4")
             submissions=waits=readback=uploads=builds=reads=0
             allocated=0;submit_ms=wall_ms=0
-            for shard,extent in shards:
-                owner.stage("resident_x369_build")
-                resident=ResidentX369(handles,shard["packet"],diagnostic=False,
-                    expected_shader_sha256=shader_sha,
-                    fence_timeout_ns=display["queue_policy"]["fence_timeout_ns"])
-                owner.stage("resident_x369_submit_retire")
-                part=resident.run()
-                owner.stage("resident_x369_close")
-                resident.close()
+            reuse=display["workload"].get("reuse_discovery_workspace",False)
+            capacity=tuple(display["discovery_workspace_capacity"]) if reuse else None
+            resident=None
+            for ordinal,(shard,extent) in enumerate(shards):
+                if resident is None:
+                    owner.stage("resident_x369_build")
+                    kwargs={"discovery_capacity":capacity} if reuse else {}
+                    resident=ResidentX369(handles,shard["packet"],diagnostic=False,
+                        expected_shader_sha256=shader_sha,
+                        fence_timeout_ns=display["queue_policy"]["fence_timeout_ns"],**kwargs)
+                    owner.stage("resident_x369_submit_retire")
+                    part=resident.run()
+                else:
+                    owner.stage("resident_x369_submit_retire")
+                    part=resident.run_next_discovery(shard["packet"])
+                if not reuse:
+                    owner.stage("resident_x369_close")
+                    resident.close();resident=None
                 y=part["outputs"];h=part["histories"];n=extent["score_rows"];m=extent["decision_rows"]
                 if (len(y)!=1 or h or y[0].shape!=(n+m,3) or
                     part["submissions"]!=extent["discovery_pages"] or
                     part["fence_waits"]!=part["submissions"] or
-                    part["discovery_workspace_builds"]!=1 or part["discovery_full_table_readbacks"]!=1 or
+                    part["discovery_workspace_builds"]!=int(not reuse or ordinal==0) or part["discovery_full_table_readbacks"]!=1 or
                     part["host_readback_copy_bytes"]!=12*(n+m)):
                     raise RuntimeError("discovery shard physical coverage")
                 i=shard["score_start"];j=score_rows+shard["decision_start"]
@@ -357,12 +366,16 @@ def child(a):
                 builds+=part["discovery_workspace_builds"];reads+=part["discovery_full_table_readbacks"]
                 allocated=max(allocated,part["allocated_payload_bytes"])
                 submit_ms+=part["submit_to_fence_ms"];wall_ms+=part["wall_ms"]
+            if resident is not None:
+                owner.stage("resident_x369_close")
+                resident.close()
             result=dict(outputs=[values],histories=[],submissions=submissions,fence_waits=waits,
                 discovery_workspace_builds=builds,discovery_full_table_readbacks=reads,
                 host_upload_copy_bytes=uploads,host_readback_copy_bytes=readback,
                 allocated_payload_bytes=allocated,submit_to_fence_ms=submit_ms,wall_ms=wall_ms,
                 fence_timeout_ns=display["queue_policy"]["fence_timeout_ns"],diagnostic=False,
                 physical_retirement_certified=False)
+            if reuse:result["discovery_workspace_capacity"]=list(capacity)
         else:
             resident=ResidentX369(handles,packet,diagnostic=not (credit or block),
                 expected_shader_sha256=shader_sha,
@@ -383,7 +396,7 @@ def child(a):
                 raise RuntimeError("weighted discovery device table extent")
             if (result["submissions"]!=discovery_extent["discovery_pages"] or
                 result["fence_waits"]!=result["submissions"] or
-                result["discovery_workspace_builds"]!=discovery_extent["discovery_shards"] or
+                result["discovery_workspace_builds"]!=(1 if reuse else discovery_extent["discovery_shards"]) or
                 result["discovery_full_table_readbacks"]!=discovery_extent["discovery_shards"] or
                 result["host_readback_copy_bytes"]!=12*discovery_extent["candidate_count"]):
                 raise RuntimeError("weighted discovery retained table coverage")
@@ -586,6 +599,7 @@ def main():
     p.add_argument("--weld-qualification",type=Path)
     p.add_argument("--weld-qualification-sha256")
     p.add_argument("--weld-discovery",action="store_true")
+    p.add_argument("--weld-reuse-workspace",action="store_true",help="exact streamed native successor, one retired workspace across shards")
     p.add_argument("--weld-discovery-prior",type=Path,help="actual fixed-source device discovery result directory")
     p.add_argument("--weld-discovery-prior-sha256",help="trusted exact device discovery receipt digest")
     p.add_argument("--weld-parent-prepared",type=Path)
@@ -642,6 +656,10 @@ def main():
     display_generation=all(common) and (all(gen) or a.weld_discovery) and not any(supplied+block+repair+campaign+bridge)
     weld=[a.weld_qualification is not None,a.weld_qualification_sha256 is not None]
     if a.weld_discovery and not all(weld):p.error("weighted discovery requires exact combined predecessor")
+    if a.weld_reuse_workspace:
+        from scripts.x369_discovery_generation import STREAMED_CORE
+        if not a.weld_discovery or a.core_head!=STREAMED_CORE:
+            p.error("shared workspace requires exact streamed native discovery source")
     device_prior=[a.weld_discovery_prior is not None,a.weld_discovery_prior_sha256 is not None]
     if any(device_prior):
         if not all(device_prior+weld+gen+common) or a.weld_discovery or not display_generation or not (a.prepare_display_plan or all(execution)):

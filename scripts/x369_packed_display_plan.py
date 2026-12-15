@@ -111,7 +111,9 @@ def prepare(a):
         import importlib.util
         spec=importlib.util.spec_from_file_location("admitted_history_discovery_packet",core/"gpu_dashi_x369_packet.py")
         mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
-        _,scope=mod.history_discovery_shards(packet)
+        shards,scope=mod.history_discovery_shards(packet)
+        if workload.get("reuse_discovery_workspace"):
+            scope["discovery_workspace_capacity"]=list(mod.discovery_workspace_capacity(s["packet"] for s,_ in shards))
         prepared=a.generation_prepared_sha256;shader=r["history_discovery_spv_sha256"]
     elif generation:
         import tempfile
