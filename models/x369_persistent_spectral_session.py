@@ -206,39 +206,53 @@ class NativeSpectralSession:
         except BaseException:
             self.close();raise
 
-    def future_owned(self,*,current_generation,actors,pair_budget):
-        """Marshal exact admitted signed actors; native owner decides support.
-        Returned packets are host represented state, not a GPU learner.
+    def future_owned(self,*,current_generation,actors,pair_budget,word=None):
+        """Marshal admitted signed actors; native owner decides support.
+        With word, return fixed-consumer forward state and adjoint packets.
         Actor authority must come from the actual source, not this bridge.
+        No Python selection or learning arithmetic.
         """
         if not self._owned or self._proc is None:raise ValueError("owned native session required")
         actors=tuple(tuple(a) for a in actors)
         if (type(pair_budget) is not int or not 0<=pair_budget<=4 or len(actors)>256
                 or any(len(a)!=8 or any(type(i) is not int or not 0<=i<16 for i in a) for a in actors)):
             raise ValueError("future actor/budget packet")
+        if word is not None:
+            word=tuple(word)
+            if len(word)>65536 or any(type(i) is not int or not 0<=i<len(actors) for i in word):
+                raise ValueError("future word packet")
         identity=_generation(current_generation);end=time.monotonic()+90.
         codes=" ".join(str(i) for a in actors for i in a)
+        op="FUTURE_OWNED" if word is None else "FUTURE_WORD_OWNED"
+        expected="FUTURE" if word is None else "FUTURE_WORD"
+        suffix="" if word is None else f" {len(word)} "+" ".join(map(str,word))
         try:
-            self._write(f"FUTURE_OWNED {identity} {pair_budget} {len(actors)} {codes}\n".encode("ascii"),end)
+            self._write(f"{op} {identity} {pair_budget} {len(actors)} {codes}{suffix}\n".encode("ascii"),end)
             row=self._read(end).split()
             if row==["REFUSE_FUTURE"]:return None
-            if len(row)!=5 or row[0]!="FUTURE":raise ValueError("native future response")
+            if len(row)!=5 or row[0]!=expected:raise ValueError("native future response")
             mandatory,retained,rounds,count=map(int,row[1:])
             if (not 0<=mandatory<=15 or not 0<=retained<=15 or mandatory&~retained
                     or not 0<=rounds<=4 or count!=retained.bit_count() or count>pair_budget):
                 raise ValueError("native future receipt range")
-            packets={}
             n=self.width//4
-            for _ in range(count):
-                row=self._read(end,max_line=32+17*n).split()
-                if len(row)!=n+2 or row[0]!="PAIR":raise ValueError("native future pair shape")
-                p=int(row[1])
-                if not 0<=p<4 or p in packets or not retained&(1<<p):
-                    raise ValueError("native future pair identity")
-                packets[p]=tuple(map(_float,row[2:]))
-            return dict(generation=tuple(current_generation),mandatory_mask=mandatory,
+            def receive(tag):
+                packets={}
+                for _ in range(count):
+                    row=self._read(end,max_line=32+17*n).split()
+                    if len(row)!=n+2 or row[0]!=tag:raise ValueError("native future pair shape")
+                    p=int(row[1])
+                    if not 0<=p<4 or p in packets or not retained&(1<<p):
+                        raise ValueError("native future pair identity")
+                    packets[p]=tuple(map(_float,row[2:]))
+                return packets
+            packets=receive("PAIR")
+            result=dict(generation=tuple(current_generation),mandatory_mask=mandatory,
                         retained_mask=retained,backward_rounds=rounds,packets=packets,
                         represented_pair_scope=True,native_resident_gpu=False)
+            if word is not None:
+                result.update(word=word,adjoint_packets=receive("ADJOINT"))
+            return result
         except BaseException:
             self.close();raise
 
