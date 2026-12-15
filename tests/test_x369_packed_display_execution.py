@@ -70,7 +70,7 @@ class GenerationLineage(unittest.TestCase):
                     observer_finish_sha256=write(out/"runtime/observer_obs/finish.json",{}))
             identity=dict(source_head="source",core_head="core",prepared_sha256="prepared",boot_id="boot")
             diag=dict(checkpoint=cp.name,checkpoint_sha256=sha(cp),table_sha256=sha(table),
-                windows=256,full_table_parity=True,native_device_execution=True)
+                windows=256,prepared_sha256="prepared",full_table_parity=True,native_device_execution=True)
             c=dict(schema="x369.packed-display-accepted.v1",**identity,**evidence(credit),
                 lease_sha256=sha(state),diagnostic_sha256=write(credit/"credit-diagnostic.json",diag),
                 checkpoint_sha256=sha(cp),table_sha256=sha(table),windows=256,campaign_minutes=0)
@@ -101,3 +101,36 @@ class GenerationLineage(unittest.TestCase):
             a.credit_campaign_generation_prior_sha256=write(receipt,g)
             cp.write_bytes(b"changed")
             with self.assertRaises(ValueError):campaign_scope(a,local,"source")
+
+class SourceAppendControls(unittest.TestCase):
+    def test_exact_old_rows_and_frozen_evaluation(self):
+        import json,tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from scripts.x369_packed_display_execution import verify_source_append
+        from scripts.x369_packed_display_plan import sha
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def prepare(name,rows,lineage=None):
+                base=root/name;base.mkdir(exist_ok=True)
+                splits={}
+                for split,source in (("train",rows),("development",[b"dev\n"]),("heldout",[b"test\n"])):
+                    f=base/(split+".tokens")
+                    f.write_bytes(f"X369PARALLEL2 2048 384 {len(source)}\n".encode()+b"".join(source))
+                    splits[split]=dict(sha256=sha(f),windows=len(source),present_support_axes=0,authenticated_support_axes=0)
+                p=dict(schema="x369.native-corpus.v1",architecture="parallel-panel-v2-w384",
+                    evidence_ablation=True,episode_steps=2,vocab=2048,training_identity=name,
+                    source_provenance_sha256=name,manifest_sha256=name,tokenizer_sha256="tok",splits=splits)
+                if lineage is not None:p["source_append"]=lineage
+                f=base/"manifest.json";f.write_text(json.dumps(p));return base,sha(f)
+            old,pin=prepare("old",[b"a\n",b"b\n"])
+            lineage=dict(prior_provenance_sha256="old",prior_manifest_sha256="old",
+                retained_occurrence_index=True,original_eval_arrays_unchanged=True)
+            new,newpin=prepare("new",[b"a\n",b"b\n",b"c\n"],lineage)
+            a=SimpleNamespace(credit_campaign_prior_prepared=old,credit_prepared=new,
+                credit_prepared_sha256=newpin,credit_windows=3)
+            self.assertEqual(verify_source_append(a,pin,2)["new_windows"],3)
+            new,newpin=prepare("new",[b"a\n",b"changed\n",b"c\n"],lineage)
+            a.credit_prepared_sha256=newpin
+            with self.assertRaisesRegex(ValueError,"original row changed"):
+                verify_source_append(a,pin,2)
