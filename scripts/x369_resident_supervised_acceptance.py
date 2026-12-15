@@ -382,6 +382,7 @@ def main():
     p.add_argument("--credit-campaign-minutes",type=int,choices=(5,10,30))
     p.add_argument("--credit-campaign-prior",type=Path)
     p.add_argument("--credit-campaign-prior-sha256")
+    p.add_argument("--credit-campaign-prior-prepared",type=Path,help="original pinned prepared source for strict occurrence-preserving append")
     p.add_argument("--credit-campaign-generation-prior",type=Path)
     p.add_argument("--credit-campaign-generation-prior-sha256")
     p.add_argument("--generation-prepared",type=Path)
@@ -432,6 +433,8 @@ def main():
     campaign=[a.credit_campaign_minutes is not None,a.credit_campaign_prior is not None,a.credit_campaign_prior_sha256 is not None]
     if any(campaign) and (not all(campaign) or not (a.prepare_display_plan or all(execution)) or not all(supplied)):
         p.error("campaign requires exact preceding accepted output and display plan")
+    if a.credit_campaign_prior_prepared is not None and not all(campaign):
+        p.error("source append requires exact accepted campaign predecessor")
     bridge=[a.credit_campaign_generation_prior is not None,a.credit_campaign_generation_prior_sha256 is not None]
     if any(bridge) and (not all(bridge) or not all(campaign)):
         p.error("generation bridge requires accepted campaign predecessor")
