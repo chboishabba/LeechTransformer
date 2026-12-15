@@ -179,3 +179,7 @@ The [accepted core 40b4805e receipt](https://github.com/chboishabba/dashiCORE/tr
 ## Current execution ledger
 
 [Full-source campaign and next quality/source gates](X369_NIX_RADV_FULL_SOURCE_HANDOFF_20261214.md) supersedes first-credit and generation status. Source-complete, not five-minute duration complete. Preserve accepted execution checkout 393f5c42 for evaluation and prior generation lineage; this is a documentation-only commit.
+
+### Future objective source weld (15 December 2026)
+
+The existing [supervised acceptance owner](../scripts/x369_resident_supervised_acceptance.py) has explicit future-credit selection, with the same lease, source hash, preflight, runtime and display evidence gates. The 423-class joint lexical objective is separately bound in candidate, checkpoint and cumulative table; old token-only acceptance cannot authorize the future objective. It is still the all-missing, bounded two-transition control. The existing [native corpus runner](../scripts/x369_native_corpus_run.py) also exposes the semantic future host mode on the archived, reviewed SLR support alignment: all five support coordinates are retained, unavailable targets are not treated as zero, and target variation must exist in the admitted training prefix. Independent original alignment proof, learned target selection, multimodal device credit, device-owned cross-submission state, native build and held-out/physical acceptance remain unpaid. No execution readiness is asserted. Original source and authorship retained.
