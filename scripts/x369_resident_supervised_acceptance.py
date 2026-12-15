@@ -339,7 +339,6 @@ def parent(a):
     if display is None:os.environ["X369_REQUIRE_HEADLESS"]="1"
     else:
         monitor=DisplayProgress(display["device"],a.output)
-        monitor.before()
     minutes=display["workload"]["minutes"] if display is not None else 0
     wait_limit=90 if not minutes else minutes*60+180
     obs=SimpleNamespace(output=a.output,gfx803_observer_root=a.gfx803_observer_root,
@@ -352,6 +351,7 @@ def parent(a):
             with lease.begin_supervision() as token:
                 if display is not None and validate_execution(a,core,d,r,ROOT)!=display:
                     raise ValueError("candidate changed under supervision")
+                if monitor is not None:monitor.before()
                 cmd=[sys.executable,str(Path(__file__).resolve()),*sys.argv[1:],
                      "--child","--guard-fd",str(token.guard.fileno())]
                 p=token.spawn(cmd,cwd=ROOT)

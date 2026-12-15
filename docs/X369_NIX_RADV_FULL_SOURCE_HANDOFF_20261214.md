@@ -24,3 +24,45 @@ Example CPU evaluation, from the accepted LILA checkout (CORE, HOST, PREPARED ar
     done
 
 Verify CP256/CPFULL against the accepted checkpoint hashes before invoking. No new source implementation or execution claimed by this ledger update.
+
+## 15 December — same-boot supervisor sampling-gap disposition
+
+The 09:20 resident discovery attempt reported an initial KWin observation gap
+after long host validation. This is a different refusal from the previous
+Python-only and RADV SIGSEGV cases. The existing supervisor latch prevents
+blind continuation. Move the first timed KWin sample under supervision,
+after the second expensive validation, immediately before spawn. Do not
+increase the gap threshold or falsify missing samples.
+
+The new [same-boot observation-gap owner](../scripts/x369_supervisor_gap_requalify.py)
+accepts only one exact same-boot supervisor termination marker for an
+independently observed reaped resident child (SIGKILL, non-deadline).
+Require the actual original display-progress.json with an initial
+before-to-during sampling gap, exact original journal capture, retained
+boot authority, no kernel faults or coredump, present empty KFD inventory,
+and current positive progress of the same KWin client. The old marker
+does not encode the primary error; the display evidence and operator
+acknowledgement distinguish this case, not a generic supervisor marker.
+If any evidence is absent or inconsistent, stop and inspect. Do not
+rewrite the historical report. This is residual-risk operational
+admission, not a proof of physical retirement or successful prior workload.
+
+Run under the existing local operator, in the actual clean checkout, using
+the existing authenticated KWin reader. Locate the display-progress.json
+belonging to the failed 09:20 attempt, not a later or unrelated run.
+
+    sudo -v
+    python3 -m scripts.x369_supervisor_gap_requalify \
+      --marker "$HOME/.local/state/x369/device-leases/0000:01:00.0/supervisor-fault-5693939c3afa4dc782d1e97c43c14e2b.json" \
+      --display-progress "$FAILED_RUN/display-progress.json" \
+      --accept-observation-gap-risk
+
+Use the existing Nix interpreter if that is the checkout's normal runtime.
+Both supervisor and ordinary lease locks are held. Exact original state,
+marker and display/journal bytes are retained in a fresh archive; the old
+latch is moved only after the new state is durable. The next child still
+requires the original monitored boot and closes the journal gap under
+the normal supervisor. No manual deletion, device reset, or reboot.
+Regenerate the display plan for the new exact committed source head before
+resuming discovery. Do not reuse a plan bound to the old checkout.
+CPU test sources added, not GPU execution or physical qualification.
