@@ -41,7 +41,7 @@ def preflight(a):
     for filename,key in [("dispatch.json","dispatch_sha256"),("oracle.json","oracle_sha256"),
                          ("x369_selected_ports.spv","spv_sha256"),("shader-receipt.json","shader_receipt_sha256")]:
         if sha(d/filename)!=r[key]:raise ValueError("preflight artifact mismatch: "+filename)
-    if a.credit_prepared is not None:
+    if a.credit_prepared is not None or getattr(a,"future_credit",False):
         if not {"credit-batch-functional","credit-shader-build","credit-shader-validation"}<={s["name"] for s in r["steps"] if s["status"]=="PASS"}:
             raise ValueError("credit kernel acceptance incomplete")
         for filename,key in [("x369_credit_batch.spv","credit_spv_sha256"),
@@ -127,6 +127,8 @@ def child(a):
         return
     from gpu_dashi_x369_packet import validate_packet,validate_credit_packet,validate_generation_packet
     from gpu_dashi_shader_build import build
+    from scripts.x369_packed_display_plan import credit_mode
+    schema,rows,credit_cmd,generation_cmd=credit_mode(a)
     credit=a.credit_prepared is not None
     block=a.block_input is not None
     repair=a.repair_requests is not None
@@ -135,10 +137,11 @@ def child(a):
     if credit:
         manifest,stream=credit_source(a)
         binary=d/"rust"/"release"/"x369_corpus"
-        raw=subprocess.check_output([str(binary),"parallel-credit-plan",str(stream),str(a.credit_windows)],timeout=30)
+        raw=subprocess.check_output([str(binary),credit_cmd+"-plan",str(stream),str(a.credit_windows)],timeout=30)
         if display is not None and hashlib.sha256(raw).hexdigest()!=display["packet_sha256"]:
             raise ValueError("actual credit dispatch differs from registered bytes")
         packet=json.loads(raw)
+        if packet.get("schema")!=schema:raise ValueError("credit objective mismatch")
         validate_credit_packet(packet)
         lease.write_atomic(a.output/"credit-dispatch.json",packet)
         packet_sha=sha(a.output/"credit-dispatch.json")
@@ -169,7 +172,7 @@ def child(a):
         manifest,stream,cp=generation_source(a)
         binary=d/"rust"/"release"/"x369_corpus"
         plan=a.output/"generation-plan"
-        subprocess.run([str(binary),"parallel-generation-plan",str(stream),manifest["training_identity"],
+        subprocess.run([str(binary),generation_cmd,str(stream),manifest["training_identity"],
             str(cp),str(a.generation_steps),str(plan),"10000000","1000000000","24",
             *map(str,a.generation_prompt)],check=True,timeout=45)
         packet=json.loads((plan/"dispatch.json").read_text())
@@ -220,14 +223,14 @@ def child(a):
             # readback verify every GPU row with the original native
             # consumer reference before publishing a normal checkpoint.
             values=result.pop("outputs");histories=result.pop("histories")
-            if len(values)!=1 or histories or values[0].shape!=(packet["digits"],81 if packet["schema"]=="x369.credit-batch.v2" else 39366):
+            if len(values)!=1 or histories or values[0].shape!=(packet["digits"],rows):
                 raise RuntimeError("resident credit table extent")
             table=a.output/"gpu-credit.u32"
             with table.open("xb") as f:
                 f.write(values[0].astype("<u4",copy=False).tobytes());f.flush();os.fsync(f.fileno())
             manifest2,stream2=credit_source(a)
             if manifest2!=manifest or stream2!=stream:raise RuntimeError("credit source changed")
-            raw=subprocess.check_output([str(binary),"parallel-credit-commit",str(stream),
+            raw=subprocess.check_output([str(binary),credit_cmd+"-commit",str(stream),
                 manifest["training_identity"],str(a.credit_windows),str(table),str(a.output/"checkpoint"),
                 "10000000","1000000000","24"],timeout=60)
             accepted=json.loads(raw)
@@ -375,6 +378,7 @@ def main():
     p.add_argument("--credit-prepared",type=Path)
     p.add_argument("--credit-prepared-sha256")
     p.add_argument("--credit-windows",type=int)
+    p.add_argument("--future-credit",action="store_true",help="explicit joint lexical history objective; same native and physical gates")
     p.add_argument("--credit-campaign-minutes",type=int,choices=(5,10,30))
     p.add_argument("--credit-campaign-prior",type=Path)
     p.add_argument("--credit-campaign-prior-sha256")
@@ -415,6 +419,8 @@ def main():
         a.generation_prepared=a.generation_prepared.resolve();a.generation_checkpoint=a.generation_checkpoint.resolve()
         if a.block_input is not None:a.block_input=a.block_input.resolve()
     repair=[getattr(a,k) is not None for k in ("repair_witness","repair_witness_sha256","repair_requests","repair_requests_sha256")]
+    if a.future_credit and (any(block+repair) or not (all(supplied) or all(common+gen))):
+        p.error("future objective requires credit or generation, not block repair or unbound mode")
     if any(repair):
         if not all(repair) or not all(block) or not all(common) or any(gen+supplied):
             p.error("repair requires actual checkpoint, initial block anchors, complete witness and sparse request source")
