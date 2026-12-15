@@ -107,8 +107,12 @@ def register(a,binary,m,delta,cp,tmp):
     # the old redundant plan. Preserve cross-core checkpoint replay,
     # generate the first packet once, and still verify every actual GPU row.
     owner.verify_predecessor(a,binary,m,cp)
+    old_cache=prior_cache(a,cp)
+    old_pin=None if old_cache is None else sha(old_cache)
     first=preview(binary,m,delta,a.generation_prepared/"development.tokens",cp,
-        m["extension"]["parent_training_identity"],tmp/"first",prior_cache(a,cp))
+        m["extension"]["parent_training_identity"],tmp/"first",old_cache)
+    require(prior_cache(a,cp)==old_cache and first["input_feature_cache_sha256"]==old_pin,
+        "authenticated previous feature credit unchanged during planning")
     original=(tmp/"first"/"dispatch.json").read_bytes()
     require(hashlib.sha256(original).hexdigest()==first["packet_sha256"],"first native preview packet identity")
     second=preview(binary,n,delta2,dev2,tmp/"first"/"weld-model.x369",m["training_identity"],tmp/"second",tmp/"first"/CACHE_NAME)
@@ -172,6 +176,8 @@ def commit_sealed(a,binary,m,stream,cp,table,out,root,expected,extent,reopen):
     with (out/"sealed-device-table.json").open("xb") as f:f.write(raw);f.flush();os.fsync(f.fileno())
     require(sha(cp)==expected["input_model_sha256"] and sha(cp.with_suffix(".credit"))==expected["input_credit_sha256"] and
         sha(stream)==expected["input_delta_sha256"] and sha(dev)==expected["input_dev_sha256"],"actual source changed during publication")
+    require(expected["input_feature_cache_sha256"] is None or sha(cache)==expected["input_feature_cache_sha256"],
+        "prior feature credit changed during publication")
     return dict(model_sha256=expected["model_sha256"],credit_sha256=expected["credit_sha256"],
         stdout_sha256=expected["stdout_sha256"],full_score_parity=True,counts_as_new_training=True,
         new_transitions=m["extension"]["new_transitions"],new_asset_groups=m["extension"]["new_asset_groups"],
