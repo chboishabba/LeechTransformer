@@ -1,4 +1,9 @@
 # X369 P0 — native ternary path and original neural source attachment
+
+## 15 December — controlling hybrid cognition synchronization
+
+The [controlling hybrid cognition roadmap](https://github.com/chboishabba/dashi_agda/blob/ee753e8128d2fc8afd0618eb0f604fc3e8fe0072/Docs/roadmaps/X369PlatonicJEPAExternalTeacherTOEWeld20261201.md) now governs H1–H6. Preserve the [physical execution ledger](X369_NIX_RADV_FULL_SOURCE_HANDOFF_20261214.md) and [external teacher](X369_EXTERNAL_TEACHER_GEOMETRY_P0_20261201.md) / [embodied](X369_MALECNS_EMBODIED_SHARED_WORLD_P0_20261202.md) owners. H1 exact source seal/compile and H2 resident persistent joint credit precede operator handoff. H3 actual PNF target selection and H4 original recurrent multimodal closure are implementation work, not additional proof-only programmes. No host fallback, routine reboot, repeated exhausted windows or premature run. Earlier receipts do not qualify the new future objective.
+
 13 December 2026. Owner LeechTransformer #5, source head ead056d7607e8cc007b1721099ad8308825596ed. Original Leech-LILA: Anatolii Kornienko; DASHI/JMD original geometric donors. Preserve original stability PRs #9–13 and original 900 tok/s admission; no GPU execution or CI requested in this pass.
 
 See the **Current delivery cut — 14 December 2026** at the end of this document for superseding readiness and run ordering. Earlier status sections are historical.
