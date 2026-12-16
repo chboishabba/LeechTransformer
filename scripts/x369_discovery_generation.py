@@ -122,8 +122,12 @@ def current_predecessor(q, local, source_head):
     require(subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", old, source_head],
                            timeout=5, check=False).returncode == 0,
             "current source must descend from observed discovery source")
-    state = json.loads(local.state.read_bytes())
-    same_boot_requaled = state.get("status") == "complete" and state.get("same_boot_requal_receipt") is not None
+    same_boot_requaled = False
+    if q["lease_sha256"] != sha(local.state):
+        raw_state = local.state.read_bytes()
+        if raw_state.lstrip().startswith(b"{"):
+            state = json.loads(raw_state)
+            same_boot_requaled = state.get("status") == "complete" and state.get("same_boot_requal_receipt") is not None
     require(q["boot_id"] == local.boot_id and (q["lease_sha256"] == sha(local.state) or same_boot_requaled),
             "discovery is not the current observed lease predecessor")
 
