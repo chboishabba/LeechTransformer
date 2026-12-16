@@ -19,7 +19,7 @@ from scripts.x369_native_corpus_run import canonical,verified
 
 TRAIN_SHA256="6418d412de72888f52b5142c761ac21a582f7d1166f0bfbdb5f03ccfdec90443"
 MARKER=b"<|endoftext|>"
-ARCHIVE_MASS=8_000_000
+ARCHIVE_MASS=16_000_000
 MIN_RATE=900
 TARGET_MINUTES=(15,30,60)
 

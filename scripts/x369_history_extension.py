@@ -15,7 +15,7 @@ from scripts.x369_integrated_qualification import wire, encode, group
 
 # Logical chronological archive policy; each new native delta remains
 # bounded by the original 2M-address wire/packet limit.
-MAX_ARCHIVE_MASS=8_000_000
+MAX_ARCHIVE_MASS=16_000_000
 
 def archive_rows(path,pin,vocab,length,windows,*,validate_tokens=True):
     require(type(windows) is int and windows>0 and 2<=vocab<=65536 and 2<=length<=4096 and

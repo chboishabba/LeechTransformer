@@ -829,3 +829,16 @@ one resident workspace, never retries/relabels a delta, stops on any <900
 tok/s pair, and records immutable 15/30/60-minute charged-time milestones.
 At 900 tok/s the cumulative targets are 810000, 1620000 and 3240000 new
 target transitions, requiring 12858, 25715 and 51429 64-token windows.
+
+
+## Duration archive quota
+
+The streamed chronological evidence archive quota is 16,000,000
+transitions for the duration candidate. This is a disk/evidence policy only.
+The original 2,000,000-address per-delta source bound, 1,000,000,000 active
+work bound, shader dispatch/page limits and GPU workspace limits are unchanged.
+With 4,096×64-token disjoint batches this permits roughly 60 paired batches
+from the current ~260k-transition TinyStories checkpoint, i.e. about 15.48M
+new transitions: enough for a 60-minute campaign up to about 4.3k charged
+target tok/s before source-archive exhaustion. The 2.23GB TinyStories train
+source is much larger than this admitted subset.
