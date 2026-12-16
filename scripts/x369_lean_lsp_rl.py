@@ -28,11 +28,11 @@ from typing import Any
 SORRY_RE = re.compile(r"\b(sorry|admit|axiom)\b")
 TACTIC_SEEDS = [
     "",
-    "\n  rfl",
-    "\n  simp",
-    "\n  omega",
-    "\n  ring",
-    "\n  decide",
+    "\n  rfl\n",
+    "\n  simp\n",
+    "\n  omega\n",
+    "\n  ring\n",
+    "\n  decide\n",
     "\n  exact ",
     "\n  intro ",
 ]
@@ -287,7 +287,11 @@ class LeanLSPClient:
 
 
 def evaluate_stdin(lean_root: Path, toolchain_bin: Path, prefix: str, candidate: str) -> dict[str, Any]:
-    """Evaluate candidate using `run_lean428_local.sh --stdin` (authoritative Lean 4.28.0 kernel)."""
+    """Evaluate candidate using `run_lean428_local.sh --stdin` (authoritative Lean 4.28.0 kernel).
+
+    Tests line-1 prefix first (and progressive prefixes up to 6 lines) so a valid
+    closing tactic on line 1 is not invalidated by trailing rollout tokens.
+    """
     local_runner = lean_root / "scripts" / "run_lean428_local.sh"
     if local_runner.is_file():
         cmd = [str(local_runner), "--stdin"]
@@ -295,35 +299,58 @@ def evaluate_stdin(lean_root: Path, toolchain_bin: Path, prefix: str, candidate:
     else:
         bcmd, env = build_lean_env(lean_root, toolchain_bin)
         cmd = [*bcmd, "--stdin"]
-    lines = candidate.splitlines()[:12]
-    body = "\n".join("  " + ln.strip() for ln in lines if ln.strip())
-    if not body.strip():
-        body = "  skip"
-    doc_text = prefix + "\n" + body + "\n"
-    proc = subprocess.run(
-        cmd,
-        cwd=str(lean_root),
-        env=env,
-        input=doc_text,
-        text=True,
-        capture_output=True,
-        timeout=30,
-    )
-    out_txt = (proc.stdout or "") + "\n" + (proc.stderr or "")
-    err_lines: list[tuple[int, str]] = []
-    for ln in out_txt.splitlines():
-        m = re.match(r"^[^:]+:(\d+):\d+:\s*error:\s*(.+)$", ln)
-        if m:
-            err_lines.append((int(m.group(1)), m.group(2)))
-    has_sorry = bool(SORRY_RE.search(body))
-    prefix_line_count = len(prefix.splitlines())
-    end_line = len(doc_text.splitlines())
-    first_err_line = min((ln for ln, _ in err_lines), default=10**9)
-    valid_steps = max(0, min(end_line, first_err_line - 1) - prefix_line_count)
-    if proc.returncode == 0 and not err_lines and not has_sorry:
-        reward = 3
-        status = "GOAL_CLOSED"
-    elif valid_steps > 0 and not has_sorry:
+    raw_lines = ["  " + ln.strip() for ln in candidate.splitlines()[:6] if ln.strip()]
+    if not raw_lines:
+        raw_lines = ["  skip"]
+
+    def _run_body(body_str: str) -> tuple[int, list[tuple[int, str]], str, str]:
+        doc_text = prefix + "\n" + body_str + "\n"
+        proc = subprocess.run(
+            cmd,
+            cwd=str(lean_root),
+            env=env,
+            input=doc_text,
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        out_txt = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        errs: list[tuple[int, str]] = []
+        for ln in out_txt.splitlines():
+            m = re.match(r"^[^:]+:(\d+):\d+:\s*error:\s*(.+)$", ln)
+            if m:
+                errs.append((int(m.group(1)), m.group(2)))
+        return proc.returncode, errs, out_txt, doc_text
+
+    # Check 1-line prefix first, then full multi-line body
+    candidates_to_try = [raw_lines[0]]
+    if len(raw_lines) > 1:
+        candidates_to_try.append("\n".join(raw_lines))
+
+    best_res = None
+    for body_try in candidates_to_try:
+        rc, err_lines, out_txt, doc_text = _run_body(body_try)
+        has_sorry = bool(SORRY_RE.search(body_try))
+        prefix_line_count = len(prefix.splitlines())
+        end_line = len(doc_text.splitlines())
+        first_err_line = min((ln for ln, _ in err_lines), default=10**9)
+        valid_steps = max(0, min(end_line, first_err_line - 1) - prefix_line_count)
+        if rc == 0 and not err_lines and not has_sorry:
+            return {
+                "status": "GOAL_CLOSED",
+                "reward": 3,
+                "error_count": 0,
+                "first_error": "",
+                "valid_steps": max(1, len(body_try.splitlines())),
+                "has_sorry": False,
+                "doc_text": doc_text,
+                "body": body_try,
+            }
+        best_res = (rc, err_lines, out_txt, doc_text, body_try, valid_steps, has_sorry)
+
+    assert best_res is not None
+    rc, err_lines, out_txt, doc_text, body, valid_steps, has_sorry = best_res
+    if valid_steps > 0 and not has_sorry:
         reward = 1
         status = "PARTIAL_PROGRESS"
     else:
@@ -333,7 +360,7 @@ def evaluate_stdin(lean_root: Path, toolchain_bin: Path, prefix: str, candidate:
         "status": status,
         "reward": reward,
         "error_count": len(err_lines),
-        "first_error": err_lines[0][1][:180] if err_lines else (out_txt.strip()[:180] if proc.returncode != 0 else ""),
+        "first_error": err_lines[0][1][:180] if err_lines else (out_txt.strip()[:180] if rc != 0 else ""),
         "valid_steps": valid_steps,
         "has_sorry": has_sorry,
         "doc_text": doc_text,
@@ -487,6 +514,7 @@ def main() -> int:
             "error_count": ev["error_count"],
             "first_error": ev["first_error"],
             "body": ev["body"][:300],
+            "proof_text": (lemma["header"] + "\n" + ev["body"] + "\n") if ev["status"] == "GOAL_CLOSED" else "",
         }
 
     with ThreadPoolExecutor(max_workers=8) as pool:
