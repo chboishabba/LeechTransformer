@@ -837,8 +837,14 @@ The streamed chronological evidence archive quota is 16,000,000
 transitions for the duration candidate. This is a disk/evidence policy only.
 The original 2,000,000-address per-delta source bound, 1,000,000,000 active
 work bound, shader dispatch/page limits and GPU workspace limits are unchanged.
-With 4,096×64-token disjoint batches this permits roughly 60 paired batches
+With 2,048×64-token disjoint batches this permits roughly 120 paired batches
 from the current ~260k-transition TinyStories checkpoint, i.e. about 15.48M
 new transitions: enough for a 60-minute campaign up to about 4.3k charged
 target tok/s before source-archive exhaustion. The 2.23GB TinyStories train
 source is much larger than this admitted subset.
+
+The default delta is 2,048 windows (129,024 target transitions). At vocab
+2,048 the chart work factor is 1,408; this leaves materially more headroom
+under the unchanged 1B active-work cap on hot fibres than a 4,096-window
+delta. The source builder permits an explicit smaller even campaign but does
+not automatically retry/re-tokenize after a refusal.

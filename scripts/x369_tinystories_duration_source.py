@@ -232,7 +232,7 @@ def main():
     q.add_argument("--tokenizer-sha256",required=True);q.add_argument("--prior-union-spec-sha256",required=True)
     q.add_argument("--base-sha256",required=True);q.add_argument("--output-relative",type=Path,required=True)
     q.add_argument("--vocab",type=int,default=2048);q.add_argument("--length",type=int,default=64)
-    q.add_argument("--windows-per-batch",type=int,default=4096);q.add_argument("--batches",type=int)
+    q.add_argument("--windows-per-batch",type=int,default=2048);q.add_argument("--batches",type=int)
     q=sub.add_parser("prepare-history")
     for n in ("campaign","union-root","base-prepared","output"):q.add_argument("--"+n,type=Path,required=True)
     q.add_argument("--campaign-sha256",required=True);q.add_argument("--base-sha256",required=True)
