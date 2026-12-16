@@ -129,6 +129,10 @@ def requalify(local, marker, report_path, *, accept_observation_gap_risk=False,
             and old.get("exit_returncode") == -9 and old.get("exit_observed_ns")
             and str(old.get("stage", "")).startswith("resident_x369_")),
             "not an independently observed resident child terminated after a non-deadline supervision refusal")
+    if obs_budget_gap and "cold_boot_receipt" not in old:
+        prev_log = local.root / f"attempt-{m['previous_attempt_id']}.jsonl"
+        prev = json.loads(prev_log.read_text().splitlines()[0])
+        old = {**old, "requires_passive_observer": prev.get("requires_passive_observer"), "cold_boot_receipt": prev.get("cold_boot_receipt")}
     local._verify_boot_receipt(old)
     ko = old.get("kernel_observation") or {}
     if pre_arm or obs_budget_gap:
