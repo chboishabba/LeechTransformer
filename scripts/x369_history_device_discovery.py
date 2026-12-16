@@ -78,7 +78,7 @@ def stream_audit(path,m):
         q["retained_mass"]+q["delta_mass"]==q["cumulative_mass"]==m["splits"]["train"]["transitions"] and
         q["affected_old_distinct"]<=q["retained_distinct"] and
         q["affected_new_distinct"]>=q["affected_old_distinct"] and
-        0<q["active_cells"]<=int(LIMITS[0]) and 0<q["active_work"]<=int(LIMITS[1]),"streamed native mass and active budget")
+        0<q["active_cells"]<=64_000_000 and 0<q["active_work"]<=64_000_000*4096,"streamed native mass and active budget")
     return q
 
 def commit(a,binary,m,stream,cp,table,out,*,source_reopen=None):
