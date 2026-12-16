@@ -73,6 +73,10 @@ def feature_audit(path):
 def prior_cache(a,cp):
     from scripts.x369_native_corpus_run import verified
     r=verified(a.weld_qualification/"receipt.json",a.weld_qualification_sha256)
+    index=cp.parent/INDEX_NAME;index_pin=r.get("credit_index_sha256")
+    require((index_pin is None and not index.exists()) or
+        (index_pin is not None and index.is_file() and sha(index)==index_pin),
+        "observed prior reverse-index presence and identity")
     pin=r.get("feature_cache_sha256")
     if pin is None:
         # A historical checkpoint may predate the cache. Never silently
