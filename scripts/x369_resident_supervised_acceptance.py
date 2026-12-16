@@ -324,6 +324,11 @@ def child(a):
             lease.write_atomic(a.output/"display-runtime.json",identity)
         owner.stage("resident_x369_build")
         resident_start=time.perf_counter()
+        if discovery and getattr(a,"weld_duration_campaign",None) is not None:
+            from scripts import x369_history_campaign as campaign
+            import gpu_dashi_x369_packet as packet_module
+            campaign.run(a,binary,manifest,stream,cp,display,handles,owner,packet_module,ResidentX369,shader_sha,began)
+            return
         if discovery and getattr(a,"weld_next_prepared",None) is not None:
             from scripts import x369_history_chain as chain
             import gpu_dashi_x369_packet as packet_module
@@ -556,7 +561,8 @@ def parent(a):
     minutes=display["workload"]["minutes"] if display is not None else 0
     # Two bounded native acquisitions, with the original one-second fence
     # and unchanged per-native-command timeout; whole group gets its own bound.
-    wait_limit=360 if display is not None and "chain" in display else 90 if not minutes else minutes*60+180
+    wait_limit=(display["duration_chain"]["target_seconds"]+180 if display is not None and "duration_chain" in display
+        else 360 if display is not None and "chain" in display else 90 if not minutes else minutes*60+180)
     obs=SimpleNamespace(output=a.output,gfx803_observer_root=a.gfx803_observer_root,
         gfx803_observer_head=a.gfx803_observer_head,gfx803_observer_seconds=wait_limit+90)
     with passive_observation(obs,a.preflight_sha256):
@@ -619,6 +625,9 @@ def main():
     p.add_argument("--weld-parent-prepared",type=Path)
     p.add_argument("--weld-next-prepared",type=Path,help="second genuine prepared extension in one bounded resident transaction")
     p.add_argument("--weld-next-prepared-sha256")
+    p.add_argument("--weld-duration-campaign",type=Path,help="prepared N-acquisition campaign for one resident supervised child")
+    p.add_argument("--weld-duration-campaign-sha256")
+    p.add_argument("--weld-duration-seconds",type=int,choices=(900,1800,3600))
     p.add_argument("--weld-generation-prior",type=Path,help="observed read-only return before another prompt or a new device delta")
     p.add_argument("--weld-generation-prior-sha256")
     p.add_argument("--block-input",type=Path)
@@ -684,6 +693,15 @@ def main():
     if a.weld_parent_prepared is not None:
         if not (a.weld_discovery or all(device_prior)):p.error("parent source requires device continuation or its observed generation")
         a.weld_parent_prepared=a.weld_parent_prepared.resolve(strict=True)
+    duration_scope=[a.weld_duration_campaign is not None,a.weld_duration_campaign_sha256 is not None,
+        a.weld_duration_seconds is not None]
+    if any(duration_scope):
+        from scripts.x369_discovery_generation import CHAIN_CORE
+        if not all(duration_scope) or a.weld_next_prepared is not None or not a.weld_discovery or
+            a.weld_parent_prepared is None or not a.weld_reuse_workspace or a.core_head!=CHAIN_CORE or
+            not (a.prepare_display_plan or all(execution)):
+            p.error("duration campaign requires exact streamed chained core, parent source and reviewed display path")
+        a.weld_duration_campaign=a.weld_duration_campaign.resolve(strict=True)
     next_scope=[a.weld_next_prepared is not None,a.weld_next_prepared_sha256 is not None]
     if any(next_scope):
         from scripts.x369_discovery_generation import CHAIN_CORE

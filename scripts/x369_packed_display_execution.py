@@ -427,13 +427,19 @@ def validate_execution(a,core,d,r,root):
         shards,extent=mod.history_discovery_shards(q)
         require(all(p.get(k)==v for k,v in extent.items()),"registered weighted discovery scope")
         from scripts import x369_history_chain as chain
-        if chain.requested(a):
+        from scripts import x369_history_campaign as duration_chain
+        if duration_chain.requested(a):
+            _,_,stages,cap=duration_chain.packets(a,p,manifest,mod)
+            require(p["duration_extents"]==[x[1] for x in stages] and p["discovery_workspace_capacity"]==cap and
+                type(p["duration_registration_seconds"]) in (int,float) and p["duration_registration_seconds"]>0,
+                "exact registered duration-chain capacity")
+        elif chain.requested(a):
             n,stages,cap=chain.packets(a,p,manifest,mod,packet.read_bytes(),(path.parent/"next-dispatch.json").read_bytes())
             require(p["next_extent"]==stages[1][1] and p["discovery_workspace_capacity"]==cap and
                 type(p["chain_registration_seconds"]) in (int,float) and p["chain_registration_seconds"]>0,
                 "exact registered two-acquisition capacity")
         else:
-            require("chain" not in p,"explicit registered chained acquisition")
+            require("chain" not in p and "duration_chain" not in p,"explicit registered chained acquisition")
             if work.get("reuse_discovery_workspace"):
                 capacity=mod.discovery_workspace_capacity(s["packet"] for s,_ in shards)
                 require(p.get("discovery_workspace_capacity")==list(capacity),
@@ -466,6 +472,8 @@ def publish_acceptance(a,p,pid,observer_id):
     local=lease.local_lease()
     if p["workload"].get("kind")=="history-discovery":
         from scripts import x369_history_chain as chain
+        from scripts import x369_history_campaign as duration_chain
+        if duration_chain.requested(a):return duration_chain.publish(a,p,pid,observer_id,local,lease,publish_history_discovery)
         if chain.requested(a):return chain.publish(a,p,pid,observer_id,local,lease,publish_history_discovery)
         return publish_history_discovery(a,p,pid,observer_id,local,lease)
     if p["workload"].get("kind") in ("generation","weld-generation"):
@@ -566,7 +574,7 @@ def publish_generation_acceptance(a,p,pid,observer_id,local,lease):
             observer_id=observer_id,observer_finish_sha256=sha(observer),generated_tokens=q["generated_tokens"],
             invalid_readout_stop=q["invalid_readout_stop"],physical_retirement_certified=False,**example))
 
-def publish_history_discovery(a,p,pid,observer_id,local,lease,*,chain_ordinal=None):
+def publish_history_discovery(a,p,pid,observer_id,local,lease,*,chain_ordinal=None,chain_count=None):
     from scripts import x369_history_device_discovery as owner
     out=a.output;w=p["workload"]
     diag=out/"history-discovery-diagnostic.json";q=json.loads(diag.read_bytes())
@@ -626,7 +634,9 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease,*,chain_ordinal=No
                 require(q.get("stream_credit_audit")==audit,"observed streamed native audit")
                 lineage["stream_credit_audit"]=audit
         if chain_ordinal is not None:
-            require(chain_ordinal in (1,2) and "chain" in p,"actual bounded chain receipt")
+            count=2 if chain_count is None else chain_count
+            require(type(count) is int and 1<=chain_ordinal<=count and
+                ("chain" in p or "duration_chain" in p),"actual bounded chain receipt")
             from scripts.x369_history_chain import CACHE_NAME,INDEX_NAME,feature_audit
             expected=p["chain"]["previews"][chain_ordinal-1]
             cache_audit=feature_audit(out/"discovery-commit.stderr")
@@ -637,7 +647,7 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease,*,chain_ordinal=No
                 "observed exact retained feature credit")
             lineage.update(feature_cache_sha256=q["feature_cache_sha256"],feature_cache_audit=cache_audit,
                 credit_index_sha256=q["credit_index_sha256"],credit_index_use=q["credit_index_use"])
-            lineage.update(chain_ordinal=chain_ordinal,chain_count=2,terminal_acquisition=chain_ordinal==2,
+            lineage.update(chain_ordinal=chain_ordinal,chain_count=count,terminal_acquisition=chain_ordinal==count,
                 chain_candidate_sha256=a.display_candidate_sha256)
         lease.write_atomic(out/"receipt.json",dict(schema="x369.history-device-discovery.v1",
             status="PASS_DEVICE_HISTORY_DISCOVERY",core_head=p["core_head"],source_head=p["source_head"],

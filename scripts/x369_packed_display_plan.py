@@ -102,13 +102,20 @@ def prepare(a):
     from scripts import x369_history_device_discovery as history_device
     discovery=history_device.requested(a)
     from scripts import x369_history_chain as chain
+    from scripts import x369_history_campaign as duration_chain
+    duration=duration_chain.requested(a)
     chained=chain.requested(a)
+    require(not (duration and chained),"duration and two-acquisition chains are exclusive")
     if discovery:
         import tempfile
         workload=generation_scope(a,local,source_head,cp)
         if "discovery_driver_sha256" in workload:
             require(runtime["driver_sha256"]==workload["discovery_driver_sha256"],"same admitted discovery driver")
-        if chained:
+        if duration:
+            a.output.mkdir(parents=True,exist_ok=False)
+            proofs=a.output/"preview";proofs.mkdir()
+            duration_info,raw=duration_chain.register(a,binary,manifest,stream,cp,proofs)
+        elif chained:
             # Keep native proof artifacts in the new external candidate
             # directory. An incomplete registration has no candidate.json.
             a.output.mkdir(parents=True,exist_ok=False)
@@ -122,7 +129,12 @@ def prepare(a):
         spec=importlib.util.spec_from_file_location("admitted_history_discovery_packet",core/"gpu_dashi_x369_packet.py")
         mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
         shards,scope=mod.history_discovery_shards(packet)
-        if chained:
+        if duration:
+            probe=dict(duration_chain=duration_info,packet_sha256=hashlib.sha256(raw).hexdigest())
+            _,_,duration_stages,cap=duration_chain.packets(a,probe,manifest,mod)
+            scope.update(duration_chain=duration_info,duration_extents=[x[1] for x in duration_stages],
+                discovery_workspace_capacity=cap,duration_registration_seconds=time.perf_counter()-registration_start)
+        elif chained:
             n,stages,cap=chain.packets(a,dict(chain=chain_info,packet_sha256=hashlib.sha256(raw).hexdigest()),manifest,mod,raw,next_raw)
             scope.update(chain=chain_info,next_extent=stages[1][1],discovery_workspace_capacity=cap)
         elif workload.get("reuse_discovery_workspace"):
@@ -169,7 +181,7 @@ def prepare(a):
     else:credit_source(a)
     require(local.check_current_cold_boot()==before and sha(local.state)==lease_sha,
         "lease changed before candidate publication")
-    if not chained:a.output.mkdir(parents=True,exist_ok=False)
+    if not chained and not duration:a.output.mkdir(parents=True,exist_ok=False)
     packet_path=a.output/"dispatch.json"
     with packet_path.open("xb") as f:f.write(raw)
     if chained:
