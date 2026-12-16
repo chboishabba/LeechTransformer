@@ -638,7 +638,8 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease,*,chain_ordinal=No
             require(type(count) is int and 1<=chain_ordinal<=count and
                 ("chain" in p or "duration_chain" in p),"actual bounded chain receipt")
             from scripts.x369_history_chain import CACHE_NAME,INDEX_NAME,feature_audit
-            expected=p["chain"]["previews"][chain_ordinal-1]
+            expected=(p["duration_chain"]["stages"][chain_ordinal-1] if "duration_chain" in p
+                else p["chain"]["previews"][chain_ordinal-1])
             cache_audit=feature_audit(out/"discovery-commit.stderr")
             require(sha(out/CACHE_NAME)==q["feature_cache_sha256"]==expected["feature_cache_sha256"] and
                 sha(out/INDEX_NAME)==q["credit_index_sha256"]==expected["credit_index_sha256"] and

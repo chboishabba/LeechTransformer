@@ -381,5 +381,5 @@ def publish(a,p,pid,observer_id,local,lease,publish_one):
         feature_cache_audits=[v["feature_cache_audit"] for v in p["chain"]["previews"]],
         acquisition_seconds=[json.loads((root/f"acquisition-{i}"/"history-discovery-diagnostic.json").read_bytes())["device_acquisition_seconds"] for i in (1,2)],
         commit_seconds=[json.loads((root/f"acquisition-{i}"/"history-discovery-diagnostic.json").read_bytes())["table_and_native_commit_seconds"] for i in (1,2)],
-        commit_mode="sealed_full_table",
+        commit_mode="sealed_terminal_decisions",
         sustained_training_qualified=False,original_b64_qualified=False,physical_retirement_certified=False))

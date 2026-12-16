@@ -153,14 +153,6 @@ def stage_namespace(a,s,out,cp,prior,prior_sha):
     v.weld_duration_campaign=None;v.weld_duration_campaign_sha256=None
     return v
 
-def source_reopen(a,s,cp):
-    parent=verified(s["parent_prepared"]/"manifest.json",s["parent_sha256"])
-    m=verified(s["prepared"]/"manifest.json",s["prepared_sha256"])
-    delta,_=validate_source_union(s["prepared"],m,s["parent_prepared"],parent,a.core_head,parent.get("window_index"))
-    require(delta==s["delta"] and sha(cp)==s["preview"]["input_model_sha256"] if "preview" in s else True,
-        "duration source/checkpoint reopen")
-    return m,delta,cp
-
 def run(a,binary,first_manifest,first_delta,cp,p,handles,device_owner,packet_module,resident_class,shader_sha,began):
     from scripts import x369_device_lease as lease
     q,src,stages,cap=packets(a,p,first_manifest,packet_module)
