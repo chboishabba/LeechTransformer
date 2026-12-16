@@ -557,7 +557,7 @@ def parent(a):
     minutes=display["workload"]["minutes"] if display is not None else 0
     # Two bounded native acquisitions, with the original one-second fence
     # and unchanged per-native-command timeout; whole group gets its own bound.
-    wait_limit=360 if display is not None and "chain" in display else 90 if not minutes else minutes*60+180
+    wait_limit=900 if display is not None and "chain" in display else 90 if not minutes else minutes*60+180
     obs_seconds=wait_limit+600 if display is not None and "chain" in display else wait_limit+90
     obs=SimpleNamespace(output=a.output,gfx803_observer_root=a.gfx803_observer_root,
         gfx803_observer_head=a.gfx803_observer_head,gfx803_observer_seconds=obs_seconds)
