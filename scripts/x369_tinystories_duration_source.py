@@ -78,11 +78,27 @@ def source(a):
         "each extension remains inside original 2M-address bound")
     out=(root/a.output_relative).resolve()
     require(out.is_relative_to(root) and not out.exists(),"fresh campaign directory inside existing union root")
-    prior_raw=a.prior_union_spec.read_bytes()
-    require(hashlib.sha256(prior_raw).hexdigest()==a.prior_union_spec_sha256,"prior union spec identity")
-    prior=strict_json(prior_raw)
-    require(set(prior)=={"schema","batches"} and prior["schema"]=="x369.corpus-union.v1" and prior["batches"],
-        "existing reviewed union spec")
+    if a.prior_union_spec is not None:
+        require(a.prior_union_spec_sha256 is not None,"paired prior union spec digest")
+        prior_raw=a.prior_union_spec.read_bytes()
+        require(hashlib.sha256(prior_raw).hexdigest()==a.prior_union_spec_sha256,"prior union spec identity")
+        prior=strict_json(prior_raw)
+        require(set(prior)=={"schema","batches"} and prior["schema"]=="x369.corpus-union.v1" and prior["batches"],
+            "existing reviewed union spec")
+    else:
+        require(a.prior_union_spec_sha256 is None and "asset_ledger_sha256" in base,
+            "ledgered base or explicit prior union spec required")
+        ledger=verified(a.base_prepared.resolve(strict=True)/"asset-ledger.json",base["asset_ledger_sha256"])
+        wanted=set(ledger["source_manifests"]);found={}
+        for p in sorted(root.rglob("manifest.json")):
+            if not p.is_file():continue
+            raw=p.read_bytes();q=hashlib.sha256(raw).hexdigest()
+            if q in wanted:
+                require(q not in found,"duplicate reviewed source manifest inside explicit union root")
+                found[q]=p
+        require(set(found)==wanted,"missing reviewed source manifest inside explicit union root")
+        prior=dict(schema="x369.corpus-union.v1",batches=[
+            dict(manifest=str(found[q].relative_to(root)),sha256=q) for q in ledger["source_manifests"]])
     # Resolve prior manifests before writing anything.
     for b in prior["batches"]:
         p=(root/b["manifest"]).resolve(strict=True)
@@ -227,9 +243,10 @@ def prepare_history(a):
 def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="command",required=True)
     q=sub.add_parser("source")
-    for n in ("source","tokenizer","union-root","prior-union-spec","base-prepared"):q.add_argument("--"+n,type=Path,required=True)
+    for n in ("source","tokenizer","union-root","base-prepared"):q.add_argument("--"+n,type=Path,required=True)
+    q.add_argument("--prior-union-spec",type=Path)
     q.add_argument("--source-sha256",default=TRAIN_SHA256)
-    q.add_argument("--tokenizer-sha256",required=True);q.add_argument("--prior-union-spec-sha256",required=True)
+    q.add_argument("--tokenizer-sha256",required=True);q.add_argument("--prior-union-spec-sha256")
     q.add_argument("--base-sha256",required=True);q.add_argument("--output-relative",type=Path,required=True)
     q.add_argument("--vocab",type=int,default=2048);q.add_argument("--length",type=int,default=64)
     q.add_argument("--windows-per-batch",type=int,default=2048);q.add_argument("--batches",type=int)
