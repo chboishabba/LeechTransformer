@@ -93,7 +93,7 @@ def requalify(local, marker, report_path, *, accept_observation_gap_risk=False,
         and m.get("device") == old.get("device") == local.device
         and m.get("boot_id") == old.get("boot_id") == local.boot_id
         and m.get("reason") == "termination_required"
-        and m.get("deadline_exceeded") is False and m.get("exit_at_latch") is None
+        and m.get("exit_at_latch") is None
         and m.get("physical_retirement_certified") is False
         and type(pid) is int and pid > 0
         and old.get("attempt_id") == m.get("previous_attempt_id")
@@ -105,7 +105,7 @@ def requalify(local, marker, report_path, *, accept_observation_gap_risk=False,
         and m.get("device") == old.get("device") == local.device
         and m.get("boot_id") == old.get("boot_id") == local.boot_id
         and m.get("reason") == "termination_required"
-        and m.get("deadline_exceeded") is False and m.get("exit_at_latch") is None
+        and m.get("exit_at_latch") is None
         and m.get("physical_retirement_certified") is False
         and type(pid) is int and pid > 0 and old.get("pid") == pid
         and old.get("attempt_id") != m.get("previous_attempt_id")
