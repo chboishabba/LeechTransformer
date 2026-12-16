@@ -52,7 +52,7 @@ def preflight(a):
     if a.generation_prepared is not None:
         if getattr(a,"weld_discovery",False):
             required={"integrated-reference","weighted-discovery-reference","group-confirmation-reference","histogram-fibre-reference","raw-fit-packet-reference","resident-decision-reference","local-fibre-reference",
-                "event-locality-reference","fusion-locality-reference","credit-batch-functional",
+                "event-locality-reference","event-fabric-reference","fusion-locality-reference","credit-batch-functional",
                 "history-discovery-shader-build","history-discovery-shader-validation"}
             if not required<={v["name"] for v in r["steps"] if v["status"]=="PASS"}:
                 raise ValueError("weighted discovery host acceptance incomplete")

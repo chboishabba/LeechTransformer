@@ -789,3 +789,24 @@ mutation. Existing qualified eff329e8/c920c66 remains available. Full
 raw-row reopening, device-resident delta statistics, adaptive next-query
 ownership, full score table D2H elimination, TRAIN rate and quality remain
 open. Do not label the candidate physically qualified.
+
+
+## SLR-style reverse credit index successor
+
+Core 8899edcd76b53391da1d4935cc325a2b9b5003af. The streamed credit now
+persists X369CINDEX1 beside the canonical X369ECREDIT1 archive. Following
+SLR SharedIncidence / checked reverse-posting ownership, it binds exact
+three-role additive HistoryMarginal state and a canonical fibre -> distinct
+row interval posting. On the first migration from an older checkpoint the
+legacy full semantic scan is retained; the produced successor writes the
+index in the same canonical merge pass. Every later acquisition reopens only
+old rows in delta-touched fibres plus the authenticated additive marginals.
+The complete raw credit remains an immutable canonical evidence archive and
+is byte-copied into its canonical sorted successor, but it is no longer
+semantically rescanned to reconstruct all old marginals/fibres/groups.
+The native audit reports indexed=true/false and retained vs touched distinct
+rows. The index is checkpoint-bound in the observed receipt; corruption or
+credit/header mismatch refuses. This reuses the SLR reverse-posting pattern,
+not a new semantic policy. It remains host/disk resident; GPU-resident
+histogram mutation and actual-root-driven recursive program construction are
+separate ownership cuts.

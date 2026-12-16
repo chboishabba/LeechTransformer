@@ -17,15 +17,16 @@ QUALIFIED_CHAIN_CORE="eff329e8c2087275ee81790d992dbfa4742e4f2d"
 SEALED_CHAIN_CORE="a8e0161d77382e80826a1a244cbb80eb80c40507"
 HISTORY_CACHE_CORE="a2133f7a35a40820ab1f87cd4e90913576ce418b"
 EVENT_FABRIC_CORE="ddf61c3593293406c3b49fcdba5efd64891d3834"
-CHAIN_CORE="6450c719329e86b846575b1e9b7989e9567e3d00"
-STREAMED_CORES=(STREAMED_CORE,QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,HISTORY_CACHE_CORE,EVENT_FABRIC_CORE,CHAIN_CORE)
+DECISION_D2H_CORE="6450c719329e86b846575b1e9b7989e9567e3d00"
+CHAIN_CORE="8899edcd76b53391da1d4935cc325a2b9b5003af"
+STREAMED_CORES=(STREAMED_CORE,QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,HISTORY_CACHE_CORE,EVENT_FABRIC_CORE,DECISION_D2H_CORE,CHAIN_CORE)
 
 def parent_native_identity(a,q):
     if q["core_head"]==a.core_head:
         require(q["preflight_sha256"]==a.preflight_sha256,"same-core predecessor preflight")
     else:
-        require(a.core_head in STREAMED_CORES and q["core_head"] in (BASE_CORE,STREAMED_CORE,QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,HISTORY_CACHE_CORE,EVENT_FABRIC_CORE) and
-                (q["core_head"]==BASE_CORE or a.core_head in (QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,HISTORY_CACHE_CORE,EVENT_FABRIC_CORE,CHAIN_CORE)) and
+        require(a.core_head in STREAMED_CORES and q["core_head"] in (BASE_CORE,STREAMED_CORE,QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,HISTORY_CACHE_CORE,EVENT_FABRIC_CORE,DECISION_D2H_CORE) and
+                (q["core_head"]==BASE_CORE or a.core_head in (QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,HISTORY_CACHE_CORE,EVENT_FABRIC_CORE,DECISION_D2H_CORE,CHAIN_CORE)) and
                 q["schema"]=="x369.history-device-discovery.v1" and
                 q["status"]=="PASS_DEVICE_HISTORY_DISCOVERY",
                 "only exact streamed-native successor may reopen old device evidence")
@@ -94,6 +95,10 @@ def observed(root, pin, core_head, preflight_sha256, prepared_sha256, manifest, 
         require(q["counts_as_new_training"] is True and
             sha(root/"weld-model.features")==q["feature_cache_sha256"]==diag["feature_cache_sha256"] and
             q["feature_cache_audit"]==diag["feature_cache_audit"],"actual retained feature credit")
+    if "credit_index_sha256" in q:
+        require(q["counts_as_new_training"] is True and sha(root/"weld-model.index")==q["credit_index_sha256"]==
+            diag["credit_index_sha256"] and q["credit_index_use"]==diag["credit_index_use"],
+            "actual sparse reverse credit index")
     if q["counts_as_new_training"]:
         require(diag["new_transitions"]==q["new_transitions"] and diag["new_asset_groups"]==q["new_asset_groups"] and
                 q["delta_sha256"]==manifest["extension"]["delta_sha256"] and

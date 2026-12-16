@@ -41,16 +41,18 @@ def source(a,m,*,admission=True):
     return n,delta,dev
 
 CACHE_NAME="weld-model.features"
+INDEX_NAME="weld-model.index"
 
 def feature_audit(path):
-    found=[];event=[]
+    found=[];event=[];index=[]
     for line in path.read_text().splitlines():
         try:q=json.loads(line)
         except json.JSONDecodeError:continue
         if not isinstance(q,dict):continue
         if q.get("schema")=="x369.feature-cache-audit.v1":found.append(q)
         elif q.get("schema")=="x369.event-cache-audit.v1":event.append(q)
-    require(len(found)==1 and len(event)==1,"one exact native history and event credit audit")
+        elif q.get("schema")=="x369.credit-index-use.v1":index.append(q)
+    require(len(found)==1 and len(event)==1 and len(index)==1,"one exact native history/event/index audit")
     q=found[0];e=event[0]
     fields=("hits","misses","reused_rows","delta_rows","rebuilt_rows","retained_cells","dropped","capacity")
     fields2=("fit_hits","discovery_hits","confirmation_hits","fit_misses","discovery_misses","confirmation_misses","suffix_rebases","reused_rows")
@@ -61,7 +63,12 @@ def feature_audit(path):
         sum(e[k] for k in fields2[3:6])<=q["misses"] and
         e["suffix_rebases"]<=sum(e[k] for k in fields2[3:6]) and e["reused_rows"]<=q["reused_rows"],
         "bounded native feature and event cache audit")
-    return {**q,"event":e}
+    i=index[0]
+    require(set(i)=={"schema","indexed","retained_distinct","affected_old_distinct"} and
+        type(i["indexed"]) is bool and type(i["retained_distinct"]) is int and i["retained_distinct"]>0 and
+        type(i["affected_old_distinct"]) is int and 0<=i["affected_old_distinct"]<=i["retained_distinct"],
+        "bounded reverse index audit")
+    return {**q,"event":e,"credit_index":i}
 
 def prior_cache(a,cp):
     from scripts.x369_native_corpus_run import verified
@@ -104,6 +111,7 @@ def preview(binary,m,delta,dev,cp,old_id,out,cache=None):
     feature=feature_audit(stderr)
     score_rows,decision_rows=sealed_decisions(transcript,out/"expected-decisions.u32")
     return dict(feature_cache_sha256=sha(out/CACHE_NAME),feature_cache_audit=feature,
+        credit_index_sha256=sha(out/INDEX_NAME),credit_index_use=feature["credit_index"],
         expected_decisions_sha256=sha(out/"expected-decisions.u32"),
         expected_score_rows=score_rows,expected_decision_rows=decision_rows,
         input_feature_cache_sha256=None if cache is None else sha(cache),packet_sha256=sha(packet),model_sha256=sha(target),credit_sha256=sha(target.with_suffix(".credit")),
@@ -160,7 +168,8 @@ def packets(a,p,m,packet_module,first_raw,second_raw):
 PREVIEW_FILES={"dispatch.json":"packet_sha256","weld-model.x369":"model_sha256",
     "weld-model.credit":"credit_sha256","discovery-quality.jsonl":"stdout_sha256",
     "discovery-commit.stderr":"stderr_sha256","expected-table.u32":"expected_table_sha256",
-    "expected-decisions.u32":"expected_decisions_sha256",CACHE_NAME:"feature_cache_sha256"}
+    "expected-decisions.u32":"expected_decisions_sha256",CACHE_NAME:"feature_cache_sha256",
+    INDEX_NAME:"credit_index_sha256"}
 
 def verify_preview(root,p,extent,m):
     require(all(sha(root/name)==p[key] for name,key in PREVIEW_FILES.items()),"immutable native preview bytes")
@@ -195,7 +204,7 @@ def commit_sealed(a,binary,m,stream,cp,decisions,out,root,expected,extent,reopen
     # Deterministic replay of the same scores selects the same model.
     # Publish the already reopened native model and canonical credit,
     # only after complete actual device parity and source revalidation.
-    for name in ("weld-model.x369","weld-model.credit","discovery-quality.jsonl","discovery-commit.stderr",CACHE_NAME):
+    for name in ("weld-model.x369","weld-model.credit","discovery-quality.jsonl","discovery-commit.stderr",CACHE_NAME,INDEX_NAME):
         with (root/name).open("rb") as f,(out/name).open("xb") as dst:
             shutil.copyfileobj(f,dst,1<<20);dst.flush();os.fsync(dst.fileno())
         require(sha(out/name)==expected[PREVIEW_FILES[name]],"exact verified native publication")
@@ -210,7 +219,8 @@ def commit_sealed(a,binary,m,stream,cp,decisions,out,root,expected,extent,reopen
         counts_as_new_training=True,
         new_transitions=m["extension"]["new_transitions"],new_asset_groups=m["extension"]["new_asset_groups"],
         stream_credit_audit=expected["stream_credit_audit"],feature_cache_sha256=expected["feature_cache_sha256"],
-        feature_cache_audit=expected["feature_cache_audit"],commit_mode="sealed_terminal_decisions",
+        feature_cache_audit=expected["feature_cache_audit"],credit_index_sha256=expected["credit_index_sha256"],
+        credit_index_use=expected["credit_index_use"],commit_mode="sealed_terminal_decisions",
         sealed_device_decisions_sha256=sha(out/"sealed-device-decisions.json"))
 
 def stage_args(a,out,cp,*,second=False,prior_pin=None):
@@ -335,6 +345,8 @@ def publish(a,p,pid,observer_id,local,lease,publish_one):
             q["device_evidence_sha256"]==expected["expected_decisions_sha256"]==
                 sha(out/"gpu-history-decisions.u32") and
             sha(out/CACHE_NAME)==q["feature_cache_sha256"]==expected["feature_cache_sha256"] and
+            sha(out/INDEX_NAME)==q["credit_index_sha256"]==expected["credit_index_sha256"] and
+            q["credit_index_use"]==expected["credit_index_use"] and
             q["feature_cache_audit"]==expected["feature_cache_audit"] and
             sha(out/"sealed-device-decisions.json")==q["sealed_device_decisions_sha256"] and
             json.loads((out/"sealed-device-decisions.json").read_bytes())==dict(

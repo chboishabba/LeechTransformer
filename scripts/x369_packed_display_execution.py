@@ -627,13 +627,16 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease,*,chain_ordinal=No
                 lineage["stream_credit_audit"]=audit
         if chain_ordinal is not None:
             require(chain_ordinal in (1,2) and "chain" in p,"actual bounded chain receipt")
-            from scripts.x369_history_chain import CACHE_NAME,feature_audit
+            from scripts.x369_history_chain import CACHE_NAME,INDEX_NAME,feature_audit
             expected=p["chain"]["previews"][chain_ordinal-1]
             cache_audit=feature_audit(out/"discovery-commit.stderr")
             require(sha(out/CACHE_NAME)==q["feature_cache_sha256"]==expected["feature_cache_sha256"] and
+                sha(out/INDEX_NAME)==q["credit_index_sha256"]==expected["credit_index_sha256"] and
+                q["credit_index_use"]==expected["credit_index_use"] and
                 cache_audit==q["feature_cache_audit"]==expected["feature_cache_audit"],
                 "observed exact retained feature credit")
-            lineage.update(feature_cache_sha256=q["feature_cache_sha256"],feature_cache_audit=cache_audit)
+            lineage.update(feature_cache_sha256=q["feature_cache_sha256"],feature_cache_audit=cache_audit,
+                credit_index_sha256=q["credit_index_sha256"],credit_index_use=q["credit_index_use"])
             lineage.update(chain_ordinal=chain_ordinal,chain_count=2,terminal_acquisition=chain_ordinal==2,
                 chain_candidate_sha256=a.display_candidate_sha256)
         lease.write_atomic(out/"receipt.json",dict(schema="x369.history-device-discovery.v1",
