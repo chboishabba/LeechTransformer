@@ -100,7 +100,22 @@ def requalify(local, marker, report_path, *, accept_observation_gap_risk=False,
         and old.get("status") == "complete"
         and old.get("physical_retirement_certified") is False
     )
-    require(pre_arm or (
+    obs_budget_gap = (
+        m.get("schema") == "x369.supervisor-fault.v1"
+        and m.get("device") == old.get("device") == local.device
+        and m.get("boot_id") == old.get("boot_id") == local.boot_id
+        and m.get("reason") == "termination_required"
+        and m.get("deadline_exceeded") is False and m.get("exit_at_latch") is None
+        and m.get("physical_retirement_certified") is False
+        and type(pid) is int and pid > 0 and old.get("pid") == pid
+        and old.get("attempt_id") != m.get("previous_attempt_id")
+        and old.get("status") == "blocked"
+        and old.get("physical_retirement_certified") is False
+        and old.get("exit_returncode") == -9
+        and old.get("stage") == "missing_child_attempt"
+        and (old.get("kernel_observation") or {}).get("observer_error") == "ValueError('passive observation session budget insufficient for child')"
+    )
+    require(pre_arm or obs_budget_gap or (
             m.get("schema") == "x369.supervisor-fault.v1"
             and m.get("device") == old.get("device") == local.device
             and m.get("boot_id") == old.get("boot_id") == local.boot_id
@@ -116,10 +131,10 @@ def requalify(local, marker, report_path, *, accept_observation_gap_risk=False,
             "not an independently observed resident child terminated after a non-deadline supervision refusal")
     local._verify_boot_receipt(old)
     ko = old.get("kernel_observation") or {}
-    if pre_arm:
+    if pre_arm or obs_budget_gap:
         capture_raw = None
         report_raw = Path(report_path).read_bytes() if report_path and Path(report_path).exists() else None
-        if report_raw is not None:
+        if report_raw is not None and not obs_budget_gap:
             previous, gap = display_gap(json.loads(report_raw), local.device, old)
         else:
             previous, gap = None, [0, 0]
