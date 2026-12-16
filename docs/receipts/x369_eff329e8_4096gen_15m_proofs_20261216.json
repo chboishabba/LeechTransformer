@@ -1,0 +1,83 @@
+{
+  "dashiCORE_head": "eff329e8c2087275ee81790d992dbfa4742e4f2d",
+  "date": "2026-12-16",
+  "gpu_faults": 0,
+  "leech_head": "c920c6695f8b4c1b07aabf7b0e1f08fb0d8c9bac",
+  "proofs_1m_one_shot": {
+    "actual_training_transitions_per_second": 534556.8814814823,
+    "dev_eval": {
+      "constant_baseline_exact": 994,
+      "elapsed_ns": 103826263,
+      "exact": 0,
+      "invalid": 0,
+      "tokens": 16128,
+      "trit_loss": 60529
+    },
+    "full_table_parity": true,
+    "submit_to_fence_ms": 0.8436659991275519,
+    "tokens": 1968750,
+    "windows": 1000000
+  },
+  "proofs_history_1024_gen": {
+    "end_to_end_tokens_per_second": 333.22969369163604,
+    "generated_tokens": 1024,
+    "gpu_tokens_per_second": 43321.58437256663,
+    "prompt": "module DASHI.",
+    "repeated_output_8grams": 951,
+    "resident_tokens_per_second": 42681.28147478552,
+    "status": "PASS_BOUNDED_RESIDENT_GENERATION_EXAMPLE",
+    "unique_tokens": 49
+  },
+  "schema": "x369.operator-workstation-results.v1",
+  "tinystories_15m_one_shot_loop": {
+    "all_full_table_parity": true,
+    "avg_submit_to_fence_ms": 0.45644047811789357,
+    "elapsed_seconds": 895.6989641633118,
+    "exec_only_mean_transitions_per_second": 691304.7495407485,
+    "iterations": 115,
+    "overall_transitions_per_second": 252770.47206534405,
+    "shards": 5,
+    "total_transitions": 226406250
+  },
+  "tinystories_4096_baseline": {
+    "end_to_end_tokens_per_second": 750.0007804875701,
+    "generated_tokens": 4096,
+    "gpu_tokens_per_second": 36630.464449854764,
+    "repeated_output_8grams": 3813,
+    "resident_tokens_per_second": 36450.39795160285,
+    "status": "PASS_BOUNDED_RESIDENT_GENERATION_EXAMPLE",
+    "unique_tokens": 124
+  },
+  "tinystories_4096_post_chain": {
+    "end_to_end_tokens_per_second": 1036.7539201977957,
+    "generated_tokens": 4096,
+    "gpu_tokens_per_second": 35118.46209280162,
+    "repeated_output_8grams": 4037,
+    "resident_tokens_per_second": 34607.95548372373,
+    "status": "PASS_BOUNDED_RESIDENT_GENERATION_EXAMPLE",
+    "unique_tokens": 38
+  },
+  "tinystories_chained_train": {
+    "bounded_rate_pass": false,
+    "candidate_sha256": "867ae8e726a98cebad32f915a9317703c31fee976aadd58db7547473b02b219d",
+    "charged_seconds": 171.0129080760089,
+    "charged_target_tokens_per_second": 11.78858381324036,
+    "discovery_workspace_builds": 1,
+    "new_target_tokens": 2016,
+    "original_b64_qualified": false,
+    "physical_retirement_certified": false,
+    "receipts": [
+      {
+        "path": "/var/tmp/x369_ts_learn16_run/acquisition-1/receipt.json",
+        "sha256": "0ccc68cc856e61c7d97166313f2a7c31da24c602bf7eeb7ff8cdfad83c97c506"
+      },
+      {
+        "path": "/var/tmp/x369_ts_learn16_run/acquisition-2/receipt.json",
+        "sha256": "590ccdeb68bf321c2c5dde33ee8f20b5e7d28defa75f4e7d6c9027020da34862"
+      }
+    ],
+    "schema": "x369.two-acquisition-result.v1",
+    "status": "PASS_OBSERVED_TWO_ACQUISITIONS",
+    "sustained_training_qualified": false
+  }
+}
