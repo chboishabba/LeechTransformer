@@ -70,8 +70,10 @@ def source(a):
     per=a.windows_per_batch*(a.length-1)
     maximum=remaining//per
     require(maximum>0,"no duration campaign archive headroom")
-    batches=maximum if a.batches is None else a.batches
-    require(type(batches) is int and 1<=batches<=maximum,"campaign batches exceed retained archive policy")
+    paired_max=maximum-(maximum%2)
+    batches=paired_max if a.batches is None else a.batches
+    require(type(batches) is int and 2<=batches<=maximum and batches%2==0,
+        "duration campaign requires an even number of paired source batches inside retained archive policy")
     require(a.windows_per_batch*a.length<=2_000_000 and a.windows_per_batch>0,
         "each extension remains inside original 2M-address bound")
     out=(root/a.output_relative).resolve()
@@ -174,7 +176,8 @@ def source(a):
         base_transitions=base["splits"]["train"]["transitions"],archive_mass_limit=ARCHIVE_MASS,
         windows_per_batch=a.windows_per_batch,batches=batches,new_windows=batches*a.windows_per_batch,
         new_transitions=total,final_archive_transitions=base["splits"]["train"]["transitions"]+total,
-        floor_content_seconds=total/MIN_RATE,targets=targets(a.length),batches_manifest=records,
+        floor_content_seconds=total/MIN_RATE,max_average_rate_for_60_minutes=total/(60*60),
+        targets=targets(a.length),batches_manifest=records,
         validation_used_for_training=False,heldout_used_for_training=False)
     require(report["final_archive_transitions"]<=ARCHIVE_MASS and
         report["new_transitions"]>=TARGET_MINUTES[-1]*60*MIN_RATE,

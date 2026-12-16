@@ -810,3 +810,22 @@ credit/header mismatch refuses. This reuses the SLR reverse-posting pattern,
 not a new semantic policy. It remains host/disk resident; GPU-resident
 histogram mutation and actual-root-driven recursive program construction are
 separate ownership cuts.
+
+
+## 15/30/60-minute categorical TRAIN campaign
+
+LeechTransformer provides x369_tinystories_duration_source and
+x369_weld_duration_campaign. Source acquisition is restricted to the official
+TinyStoriesV2-GPT4 TRAIN file SHA256
+6418d412de72888f52b5142c761ac21a582f7d1166f0bfbdb5f03ccfdec90443.
+The earlier TinyStories V2 GPT-4 validation file is not eligible for new
+training. The source builder streams marker-delimited whole stories, creates
+new reviewed train-only asset groups, selects globally unique non-overlapping
+64-token windows, preserves frozen base development/heldout, and prepares
+sequential history extensions through the existing union owner. By default it
+fills the largest even number of 4096-window acquisition batches that fit the
+existing 8M transition archive policy. The campaign runner consumes pairs in
+one resident workspace, never retries/relabels a delta, stops on any <900
+tok/s pair, and records immutable 15/30/60-minute charged-time milestones.
+At 900 tok/s the cumulative targets are 810000, 1620000 and 3240000 new
+target transitions, requiring 12858, 25715 and 51429 64-token windows.

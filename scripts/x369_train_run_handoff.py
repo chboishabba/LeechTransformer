@@ -41,7 +41,8 @@ def audit(a):
         r=json.loads(rpath.read_bytes())
         require(r["schema"]=="x369.host-preflight.v1" and r["status"]=="PASS_HOST_PREFLIGHT_ONLY" and
             r["gpu_executed"] is False and r["device_created"] is False and
-            {"rust-tests","rust-release","resident-fence-policy","history-discovery-shader-validation"}<=
+            {"rust-tests","rust-release","native-corpus-functional","event-fabric-reference",
+             "resident-fence-policy","history-discovery-shader-validation"}<=
                 {v["name"] for v in r["steps"] if v["status"]=="PASS"},
             "complete native preflight")
         require(all((core/k).resolve().is_relative_to(core) and sha(core/k)==v for k,v in r["owners"].items()) and
