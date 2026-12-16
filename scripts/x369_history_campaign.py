@@ -162,7 +162,8 @@ def run(a,binary,first_manifest,first_delta,cp,p,handles,device_owner,packet_mod
     campaign_started=time.perf_counter();diagnostics=[];milestones=[];tokens=0;status="SOURCE_EXHAUSTED"
     def create(packet):
         return resident_class(handles,packet,diagnostic=False,expected_shader_sha256=shader_sha,
-            fence_timeout_ns=p["queue_policy"]["fence_timeout_ns"],discovery_capacity=tuple(cap))
+            fence_timeout_ns=p["queue_policy"]["fence_timeout_ns"],discovery_capacity=tuple(cap),
+            terminal_decision_readback=True)
     for s,(shards,extent),expected in zip(src,stages,p["duration_chain"]["stages"]):
         if time.perf_counter()-campaign_started>=p["duration_chain"]["target_seconds"]:
             status="DURATION_COMPLETE";break

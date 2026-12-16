@@ -284,7 +284,7 @@ def run(a,binary,m,delta,cp,p,handles,device_owner,packet_module,resident_class,
     manifests=(m,n);root=a.output;resident=None
     def create(packet):return resident_class(handles,packet,diagnostic=False,
         expected_shader_sha256=shader_sha,fence_timeout_ns=p["queue_policy"]["fence_timeout_ns"],
-        discovery_capacity=tuple(cap))
+        discovery_capacity=tuple(cap),terminal_decision_readback=True)
     staged=cp
     for i,((shards,extent),manifest,expected) in enumerate(zip(stages,manifests,p["chain"]["previews"])):
         started=began if i==0 else time.perf_counter()
