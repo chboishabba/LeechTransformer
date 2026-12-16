@@ -15,15 +15,16 @@ BASE_CORE="d22eaa71e17a5a68643990b99c848d5fb4617f06"
 STREAMED_CORE="8389ccdb499eae607f1218e4b62ab48b21da9f6b"
 PREV_CHAIN_CORE="eff329e8c2087275ee81790d992dbfa4742e4f2d"
 PREV_CYCLE_CORE="093b1b4a50b97cde64552a6d06d672446c0cb64b"
-CHAIN_CORE="557787bb1a52fb9c6bc1052e9893b929e2432223"
-STREAMED_CORES=(STREAMED_CORE,PREV_CHAIN_CORE,PREV_CYCLE_CORE,CHAIN_CORE)
+PREV_CELL_CORE="557787bb1a52fb9c6bc1052e9893b929e2432223"
+CHAIN_CORE="0293e5b1ba8197faf72cc2c06ea377dd5bb81944"
+STREAMED_CORES=(STREAMED_CORE,PREV_CHAIN_CORE,PREV_CYCLE_CORE,PREV_CELL_CORE,CHAIN_CORE)
 
 def parent_native_identity(a,q):
     if q["core_head"]==a.core_head:
         require(q["preflight_sha256"]==a.preflight_sha256,"same-core predecessor preflight")
     else:
-        require(a.core_head in STREAMED_CORES and q["core_head"] in (BASE_CORE,STREAMED_CORE,PREV_CHAIN_CORE,PREV_CYCLE_CORE) and
-                (q["core_head"]==BASE_CORE or a.core_head in (PREV_CHAIN_CORE,PREV_CYCLE_CORE,CHAIN_CORE)) and
+        require(a.core_head in STREAMED_CORES and q["core_head"] in (BASE_CORE,STREAMED_CORE,PREV_CHAIN_CORE,PREV_CYCLE_CORE,PREV_CELL_CORE) and
+                (q["core_head"]==BASE_CORE or a.core_head in (PREV_CHAIN_CORE,PREV_CYCLE_CORE,PREV_CELL_CORE,CHAIN_CORE)) and
                 q["schema"]=="x369.history-device-discovery.v1" and
                 q["status"]=="PASS_DEVICE_HISTORY_DISCOVERY",
                 "only exact streamed-native successor may reopen old device evidence")
