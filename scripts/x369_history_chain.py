@@ -75,6 +75,17 @@ def prior_cache(a,cp):
     require(sha(p)==pin,"observed prior feature cache identity")
     return p
 
+def sealed_decisions(table,out):
+    raw=table.read_bytes()
+    require(len(raw)>=24 and len(raw)%12==0,"sealed decision transcript extent")
+    magic,scores,decisions=struct.unpack("<III",raw[:12])
+    require(magic==0x58334450 and scores>0 and decisions>0 and
+        len(raw)==12*(1+scores+decisions),"sealed decision transcript header")
+    data=raw[12*(1+scores):]
+    require(len(data)==12*decisions,"sealed decision suffix coverage")
+    with out.open("xb") as f:f.write(data);f.flush();os.fsync(f.fileno())
+    return scores,decisions
+
 def preview(binary,m,delta,dev,cp,old_id,out,cache=None):
     out.mkdir()
     target=out/"weld-model.x369";packet=out/"dispatch.json"
@@ -91,7 +102,10 @@ def preview(binary,m,delta,dev,cp,old_id,out,cache=None):
         m["splits"]["development"]["transitions"],"native preview reopen parity")
     audit=owner.stream_audit(stderr,m)
     feature=feature_audit(stderr)
+    score_rows,decision_rows=sealed_decisions(transcript,out/"expected-decisions.u32")
     return dict(feature_cache_sha256=sha(out/CACHE_NAME),feature_cache_audit=feature,
+        expected_decisions_sha256=sha(out/"expected-decisions.u32"),
+        expected_score_rows=score_rows,expected_decision_rows=decision_rows,
         input_feature_cache_sha256=None if cache is None else sha(cache),packet_sha256=sha(packet),model_sha256=sha(target),credit_sha256=sha(target.with_suffix(".credit")),
         stdout_sha256=sha(report),stderr_sha256=sha(stderr),expected_table_sha256=sha(transcript),
         input_model_sha256=sha(cp),input_credit_sha256=sha(cp.with_suffix(".credit")),
@@ -146,16 +160,19 @@ def packets(a,p,m,packet_module,first_raw,second_raw):
 PREVIEW_FILES={"dispatch.json":"packet_sha256","weld-model.x369":"model_sha256",
     "weld-model.credit":"credit_sha256","discovery-quality.jsonl":"stdout_sha256",
     "discovery-commit.stderr":"stderr_sha256","expected-table.u32":"expected_table_sha256",
-    CACHE_NAME:"feature_cache_sha256"}
+    "expected-decisions.u32":"expected_decisions_sha256",CACHE_NAME:"feature_cache_sha256"}
 
 def verify_preview(root,p,extent,m):
     require(all(sha(root/name)==p[key] for name,key in PREVIEW_FILES.items()),"immutable native preview bytes")
     require((root/"expected-table.u32").stat().st_size==12*(extent["candidate_count"]+int(extent["decision_rows"]>0)) and
+        extent["decision_rows"]>0 and
+        (root/"expected-decisions.u32").stat().st_size==12*extent["decision_rows"] and
+        p["expected_score_rows"]==extent["score_rows"] and p["expected_decision_rows"]==extent["decision_rows"] and
         owner.stream_audit(root/"discovery-commit.stderr",m)==p["stream_credit_audit"] and
         feature_audit(root/"discovery-commit.stderr")==p["feature_cache_audit"],
         "complete sealed transcript and original audit")
 
-def commit_sealed(a,binary,m,stream,cp,table,out,root,expected,extent,reopen):
+def commit_sealed(a,binary,m,stream,cp,decisions,out,root,expected,extent,reopen):
     verify_preview(root,expected,extent,m)
     dev=a.generation_prepared/"development.tokens"
     require(sha(cp)==expected["input_model_sha256"] and sha(cp.with_suffix(".credit"))==expected["input_credit_sha256"] and
@@ -163,14 +180,16 @@ def commit_sealed(a,binary,m,stream,cp,table,out,root,expected,extent,reopen):
     cache=cp.parent/CACHE_NAME
     require(expected["input_feature_cache_sha256"] is None or
         sha(cache)==expected["input_feature_cache_sha256"],"actual prior feature cache")
-    # The native verifier compares every byte of the ACTUAL device table.
-    # Expected scores were computed once in the same original record pass,
-    # not supplied to the shader. Any mismatch refuses all publication.
-    raw=subprocess.check_output([str(binary),"history-discovery-verify-seal",
-        str(root/"expected-table.u32"),str(table)],timeout=90)
+    # Ordinary candidate scores never leave the device. Every nonlinear
+    # decision that can alter the checkpoint must equal the independently
+    # sealed native suffix before publication.
+    raw=subprocess.check_output([str(binary),"history-discovery-verify-decisions",
+        str(root/"expected-table.u32"),str(decisions)],timeout=90)
     verified=json.loads(raw)
-    require(verified==dict(schema="x369.sealed-device-table.v1",bytes=table.stat().st_size,full_score_parity=True) and
-        sha(table)==expected["expected_table_sha256"],"exact actual GPU score and decision transcript")
+    require(verified==dict(schema="x369.sealed-device-decisions.v1",
+        decision_rows=extent["decision_rows"],bytes=12*extent["decision_rows"],terminal_decision_parity=True) and
+        sha(decisions)==expected["expected_decisions_sha256"],
+        "exact actual terminal device decisions")
     m2,s2,cp2=reopen()
     require((m2,s2,cp2)==(m,stream,cp),"actual source changed")
     # Deterministic replay of the same scores selects the same model.
@@ -180,17 +199,19 @@ def commit_sealed(a,binary,m,stream,cp,table,out,root,expected,extent,reopen):
         with (root/name).open("rb") as f,(out/name).open("xb") as dst:
             shutil.copyfileobj(f,dst,1<<20);dst.flush();os.fsync(dst.fileno())
         require(sha(out/name)==expected[PREVIEW_FILES[name]],"exact verified native publication")
-    with (out/"sealed-device-table.json").open("xb") as f:f.write(raw);f.flush();os.fsync(f.fileno())
+    with (out/"sealed-device-decisions.json").open("xb") as f:f.write(raw);f.flush();os.fsync(f.fileno())
     require(sha(cp)==expected["input_model_sha256"] and sha(cp.with_suffix(".credit"))==expected["input_credit_sha256"] and
         sha(stream)==expected["input_delta_sha256"] and sha(dev)==expected["input_dev_sha256"],"actual source changed during publication")
     require(expected["input_feature_cache_sha256"] is None or sha(cache)==expected["input_feature_cache_sha256"],
         "prior feature credit changed during publication")
     return dict(model_sha256=expected["model_sha256"],credit_sha256=expected["credit_sha256"],
-        stdout_sha256=expected["stdout_sha256"],full_score_parity=True,counts_as_new_training=True,
+        stdout_sha256=expected["stdout_sha256"],full_score_parity=False,terminal_decision_parity=True,
+        device_evidence_sha256=sha(decisions),device_evidence_kind="terminal-decisions",
+        counts_as_new_training=True,
         new_transitions=m["extension"]["new_transitions"],new_asset_groups=m["extension"]["new_asset_groups"],
         stream_credit_audit=expected["stream_credit_audit"],feature_cache_sha256=expected["feature_cache_sha256"],
-        feature_cache_audit=expected["feature_cache_audit"],commit_mode="sealed_full_table",
-        sealed_device_table_sha256=sha(out/"sealed-device-table.json"))
+        feature_cache_audit=expected["feature_cache_audit"],commit_mode="sealed_terminal_decisions",
+        sealed_device_decisions_sha256=sha(out/"sealed-device-decisions.json"))
 
 def stage_args(a,out,cp,*,second=False,prior_pin=None):
     v=SimpleNamespace(**vars(a))
@@ -208,9 +229,11 @@ def stage_args(a,out,cp,*,second=False,prior_pin=None):
 def run_acquisition(resident,create,shards,extent,stage):
     import numpy as np
     score_rows=extent["score_rows"];decision_rows=extent["decision_rows"]
-    values=np.empty((score_rows+decision_rows,3),dtype="<u4")
+    require(decision_rows>0,"chained learning requires terminal decision evidence")
+    values=np.empty((decision_rows,3),dtype="<u4")
     counters=dict(submissions=0,fence_waits=0,discovery_workspace_builds=0,
-        discovery_full_table_readbacks=0,host_upload_copy_bytes=0,host_readback_copy_bytes=0,
+        discovery_full_table_readbacks=0,discovery_terminal_decision_readbacks=0,
+        host_upload_copy_bytes=0,host_readback_copy_bytes=0,
         allocated_payload_bytes=0,submit_to_fence_ms=0.,wall_ms=0.)
     for shard,e in shards:
         fresh=resident is None
@@ -220,17 +243,21 @@ def run_acquisition(resident,create,shards,extent,stage):
         else:
             stage("resident_x369_submit_retire");part=resident.run_next_discovery(shard["packet"])
         y=part["outputs"];h=part["histories"];n=e["score_rows"];m=e["decision_rows"]
-        require(len(y)==1 and not h and y[0].shape==(n+m,3) and
+        require(m>0 and len(y)==1 and not h and y[0].shape==(m,3) and
             part["submissions"]==e["discovery_pages"]==part["fence_waits"] and
-            part["discovery_workspace_builds"]==int(fresh) and part["discovery_full_table_readbacks"]==1 and
-            part["host_readback_copy_bytes"]==12*(n+m),"actual chained shard coverage")
-        i=shard["score_start"];j=score_rows+shard["decision_start"]
-        values[i:i+n]=y[0][:n];values[j:j+m]=y[0][n:]
+            part["discovery_workspace_builds"]==int(fresh) and
+            part["discovery_full_table_readbacks"]==0 and
+            part["discovery_terminal_decision_readbacks"]==1 and
+            part["discovery_readback_mode"]=="terminal-decisions" and
+            part["discovery_score_rows"]==n and part["discovery_decision_rows"]==m and
+            part["host_readback_copy_bytes"]==12*m,"actual chained terminal-decision coverage")
+        j=shard["decision_start"];values[j:j+m]=y[0]
         for k in counters:
             counters[k]=max(counters[k],part[k]) if k=="allocated_payload_bytes" else counters[k]+part[k]
     require(counters["submissions"]==counters["fence_waits"]==extent["discovery_pages"] and
-        counters["discovery_full_table_readbacks"]==extent["discovery_shards"] and
-        counters["host_readback_copy_bytes"]==12*extent["candidate_count"],"complete acquisition coverage")
+        counters["discovery_full_table_readbacks"]==0 and
+        counters["discovery_terminal_decision_readbacks"]==extent["discovery_shards"] and
+        counters["host_readback_copy_bytes"]==12*extent["decision_rows"],"complete terminal acquisition coverage")
     return resident,values,counters
 
 def run(a,binary,m,delta,cp,p,handles,device_owner,packet_module,resident_class,shader_sha,began):
@@ -266,20 +293,19 @@ def run(a,binary,m,delta,cp,p,handles,device_owner,packet_module,resident_class,
         gpu_seconds=time.perf_counter()-gpu_started
         device_owner.stage("resident_x369_independent_oracle")
         commit_started=time.perf_counter()
-        table=out/"gpu-history-discovery.u32"
-        with table.open("xb") as f:
-            if extent["decision_rows"]:f.write(struct.pack("<III",0x58334450,extent["score_rows"],extent["decision_rows"]))
+        decisions=out/"gpu-history-decisions.u32"
+        with decisions.open("xb") as f:
             f.write(values.astype("<u4",copy=False).tobytes());f.flush();os.fsync(f.fileno())
         del values
         proof=a.display_candidate.parent/"preview"/("second" if i else "first")
-        result=commit_sealed(v,binary,manifest,stream,staged,table,out,proof,expected,extent,reopen)
+        result=commit_sealed(v,binary,manifest,stream,staged,decisions,out,proof,expected,extent,reopen)
         require(all(result[k]==expected[k] for k in ("model_sha256","credit_sha256","stdout_sha256")),
             "actual GPU replay must equal sealed native preview before next acquisition")
         staged=out/"weld-model.x369"
         lease.write_atomic(out/"history-discovery-diagnostic.json",dict(
             schema="x369.resident.history-discovery.v1",source_head=a.core_head,
             prepared_sha256=v.generation_prepared_sha256,training_identity=manifest["training_identity"],
-            preflight_sha256=a.preflight_sha256,packet_sha256=expected["packet_sha256"],table_sha256=sha(table),
+            preflight_sha256=a.preflight_sha256,packet_sha256=expected["packet_sha256"],
             native_device_execution=True,physical_retirement_certified=False,**extent,**result,**counters,
             discovery_workspace_capacity=cap,device_acquisition_seconds=gpu_seconds,
             table_and_native_commit_seconds=time.perf_counter()-commit_started,
@@ -304,12 +330,16 @@ def publish(a,p,pid,observer_id,local,lease,publish_one):
         q=json.loads((out/"history-discovery-diagnostic.json").read_bytes())
         expected=p["chain"]["previews"][i-1]
         require(all(q[k]==expected[k] for k in ("model_sha256","credit_sha256","stdout_sha256","packet_sha256")) and
-            q["commit_mode"]=="sealed_full_table" and q["table_sha256"]==expected["expected_table_sha256"] and
+            q["commit_mode"]=="sealed_terminal_decisions" and
+            q["terminal_decision_parity"] is True and q["full_score_parity"] is False and
+            q["device_evidence_sha256"]==expected["expected_decisions_sha256"]==
+                sha(out/"gpu-history-decisions.u32") and
             sha(out/CACHE_NAME)==q["feature_cache_sha256"]==expected["feature_cache_sha256"] and
             q["feature_cache_audit"]==expected["feature_cache_audit"] and
-            sha(out/"sealed-device-table.json")==q["sealed_device_table_sha256"] and
-            json.loads((out/"sealed-device-table.json").read_bytes())==dict(schema="x369.sealed-device-table.v1",
-                bytes=(out/"gpu-history-discovery.u32").stat().st_size,full_score_parity=True),
+            sha(out/"sealed-device-decisions.json")==q["sealed_device_decisions_sha256"] and
+            json.loads((out/"sealed-device-decisions.json").read_bytes())==dict(
+                schema="x369.sealed-device-decisions.v1",decision_rows=q["decision_rows"],
+                bytes=(out/"gpu-history-decisions.u32").stat().st_size,terminal_decision_parity=True),
             "sealed preview/actual parity at observation")
         for name in ("display-progress.json","display-runtime.json"):shutil.copyfile(root/name,out/name)
         relative=Path("runtime")/("observer_"+observer_id)/"finish.json"

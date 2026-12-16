@@ -252,7 +252,8 @@ def admit_extension(a):
     else:
         require((r.get("schema")=="x369.history-credit-extension.v1" and r.get("status")=="PASS_HOST_CONTINUATION_ONLY") or
             (r.get("schema")=="x369.history-device-discovery.v1" and r.get("status")=="PASS_DEVICE_HISTORY_DISCOVERY" and
-            r.get("native_device_execution") is True and r.get("full_score_parity") is True),
+            r.get("native_device_execution") is True and
+            (r.get("full_score_parity") is True or r.get("terminal_decision_parity") is True)),
             "accepted continuation predecessor")
         model=prior/"weld-model.x369";credit=prior/"weld-model.credit"
         require(digest(model)==r["model_sha256"] and digest(credit)==r["credit_sha256"],"prior continuation checkpoint")

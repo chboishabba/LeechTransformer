@@ -16,15 +16,16 @@ STREAMED_CORE="8389ccdb499eae607f1218e4b62ab48b21da9f6b"
 QUALIFIED_CHAIN_CORE="eff329e8c2087275ee81790d992dbfa4742e4f2d"
 SEALED_CHAIN_CORE="a8e0161d77382e80826a1a244cbb80eb80c40507"
 HISTORY_CACHE_CORE="a2133f7a35a40820ab1f87cd4e90913576ce418b"
-CHAIN_CORE="ddf61c3593293406c3b49fcdba5efd64891d3834"
-STREAMED_CORES=(STREAMED_CORE,QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,HISTORY_CACHE_CORE,CHAIN_CORE)
+EVENT_FABRIC_CORE="ddf61c3593293406c3b49fcdba5efd64891d3834"
+CHAIN_CORE="6450c719329e86b846575b1e9b7989e9567e3d00"
+STREAMED_CORES=(STREAMED_CORE,QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,HISTORY_CACHE_CORE,EVENT_FABRIC_CORE,CHAIN_CORE)
 
 def parent_native_identity(a,q):
     if q["core_head"]==a.core_head:
         require(q["preflight_sha256"]==a.preflight_sha256,"same-core predecessor preflight")
     else:
-        require(a.core_head in STREAMED_CORES and q["core_head"] in (BASE_CORE,STREAMED_CORE,QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,HISTORY_CACHE_CORE) and
-                (q["core_head"]==BASE_CORE or a.core_head in (QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,HISTORY_CACHE_CORE,CHAIN_CORE)) and
+        require(a.core_head in STREAMED_CORES and q["core_head"] in (BASE_CORE,STREAMED_CORE,QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,HISTORY_CACHE_CORE,EVENT_FABRIC_CORE) and
+                (q["core_head"]==BASE_CORE or a.core_head in (QUALIFIED_CHAIN_CORE,SEALED_CHAIN_CORE,HISTORY_CACHE_CORE,EVENT_FABRIC_CORE,CHAIN_CORE)) and
                 q["schema"]=="x369.history-device-discovery.v1" and
                 q["status"]=="PASS_DEVICE_HISTORY_DISCOVERY",
                 "only exact streamed-native successor may reopen old device evidence")
@@ -43,7 +44,8 @@ def observed(root, pin, core_head, preflight_sha256, prepared_sha256, manifest, 
     q = json.loads(receipt.read_bytes())
     require(q["schema"] == "x369.history-device-discovery.v1" and
             q["status"] == "PASS_DEVICE_HISTORY_DISCOVERY" and
-            q["native_device_execution"] is True and q["full_score_parity"] is True and
+            q["native_device_execution"] is True and
+            (q.get("full_score_parity") is True or q.get("terminal_decision_parity") is True) and
             q["heldout_used_for_training"] is False and
             q["core_head"] == core_head and q["preflight_sha256"] == preflight_sha256 and
             q["prepared_sha256"] == prepared_sha256 and q["training_identity"] == manifest["training_identity"],
@@ -59,9 +61,17 @@ def observed(root, pin, core_head, preflight_sha256, prepared_sha256, manifest, 
                 "fixed-source device discovery extent")
     require(cp == (root / "weld-model.x369").resolve(strict=True) and cp.is_relative_to(root) and
             sha(cp) == q["model_sha256"] and sha(cp.with_suffix(".credit")) == q["credit_sha256"] and
-            sha(root / "discovery-quality.jsonl") == q["stdout_sha256"] and
-            sha(root / "gpu-history-discovery.u32") == q["table_sha256"],
+            sha(root / "discovery-quality.jsonl") == q["stdout_sha256"],
             "actual device-produced checkpoint and credit")
+    if q.get("terminal_decision_parity") is True:
+        require(q.get("full_score_parity") is False and
+            q.get("device_evidence_kind")=="terminal-decisions" and
+            sha(root/"gpu-history-decisions.u32")==q["device_evidence_sha256"],
+            "actual terminal device decision evidence")
+    else:
+        require(q.get("full_score_parity") is True and
+            sha(root/"gpu-history-discovery.u32")==q["table_sha256"],
+            "historical full device table evidence")
     for name, key in (("history-discovery-diagnostic.json", "diagnostic_sha256"),
                       ("display-progress.json", "display_sha256"),
                       ("display-runtime.json", "runtime_sha256")):
@@ -70,10 +80,11 @@ def observed(root, pin, core_head, preflight_sha256, prepared_sha256, manifest, 
     display = json.loads((root / "display-progress.json").read_bytes())
     runtime = json.loads((root / "display-runtime.json").read_bytes())
     require(diag["schema"] == "x369.resident.history-discovery.v1" and
-            diag["native_device_execution"] is True and diag["full_score_parity"] is True and
+            diag["native_device_execution"] is True and
+            (diag.get("full_score_parity") is True or diag.get("terminal_decision_parity") is True) and
             diag["counts_as_new_training"] is q["counts_as_new_training"] and
             all(diag[k] == q[k] for k in ("model_sha256", "credit_sha256", "stdout_sha256",
-                                          "table_sha256", "packet_sha256", "training_identity",
+                                          "packet_sha256", "training_identity",
                                           "prepared_sha256", "preflight_sha256")) and
             diag["source_head"] == q["core_head"] and
             display["positive_during"] is True and display["positive_after"] is True and
@@ -98,8 +109,9 @@ def observed(root, pin, core_head, preflight_sha256, prepared_sha256, manifest, 
             o["host_observation_complete"] is True and not o["errors"],
             "complete independent predecessor observation")
     require(sha(receipt) == pin, "discovery predecessor changed")
+    evidence=q.get("device_evidence_sha256",q.get("table_sha256"))
     return q, dict(discovery_prior=str(root), discovery_receipt_sha256=pin,
-                   discovery_source_head=q["source_head"], discovery_table_sha256=q["table_sha256"],
+                   discovery_source_head=q["source_head"], discovery_evidence_sha256=evidence,
                    discovery_credit_sha256=q["credit_sha256"], discovery_driver_sha256=runtime["driver_sha256"])
 
 def admit(a, host, manifest, cp):
@@ -221,7 +233,8 @@ def training_completion(diag, transitions):
     """Bounded new target-token rate, not weighted scores or original B64 training."""
     require(type(transitions) is int and transitions > 0 and
             diag["counts_as_new_training"] is True and diag["new_transitions"] == transitions and
-            diag["native_device_execution"] is True and diag["full_score_parity"] is True,
+            diag["native_device_execution"] is True and
+            (diag.get("full_score_parity") is True or diag.get("terminal_decision_parity") is True),
             "actual new source learning")
     elapsed = diag["end_to_end_seconds"]
     require(type(elapsed) in (float,int) and math.isfinite(elapsed) and elapsed > 0,

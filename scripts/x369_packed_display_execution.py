@@ -580,18 +580,20 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease,*,chain_ordinal=No
         q["preflight_sha256"]==p["preflight_sha256"] and q["training_identity"]==m["training_identity"] and
         q["packet_sha256"]==p["packet_sha256"] and q["candidate_count"]==p["candidate_count"] and
         q["weighted_rows"]==p["weighted_rows"] and q["native_device_execution"] is True and
-        q["full_score_parity"] is True and q["submissions"]==q["fence_waits"]==p["discovery_pages"] and
+        q.get("terminal_decision_parity") is True and q.get("full_score_parity") is False and
+        q["submissions"]==q["fence_waits"]==p["discovery_pages"] and
         q["discovery_pages"]==p["discovery_pages"] and
         q["score_rows"]==p["score_rows"] and q["decision_rows"]==p["decision_rows"] and
         q["score_rows"]+q["decision_rows"]==p["candidate_count"] and
-        (out/"gpu-history-discovery.u32").stat().st_size==12*(p["candidate_count"]+int(p["decision_rows"]>0)) and
+        (out/"gpu-history-decisions.u32").stat().st_size==12*p["decision_rows"] and
         q["discovery_shards"]==p["discovery_shards"] and
         q["discovery_workspace_builds"]==(int(chain_ordinal==1) if chain_ordinal is not None else 1 if w.get("reuse_discovery_workspace") else p["discovery_shards"]) and
-        q["discovery_full_table_readbacks"]==p["discovery_shards"] and
+        q["discovery_full_table_readbacks"]==0 and
+        q["discovery_terminal_decision_readbacks"]==p["discovery_shards"] and
         (not w.get("reuse_discovery_workspace") or q.get("discovery_workspace_capacity")==p["discovery_workspace_capacity"]) and
-        q["host_readback_copy_bytes"]==12*p["candidate_count"] and
+        q["host_readback_copy_bytes"]==12*p["decision_rows"] and
         q["counts_as_new_training"] is w["counts_as_new_training"] and
-        q["table_sha256"]==sha(out/"gpu-history-discovery.u32") and
+        q["device_evidence_sha256"]==sha(out/"gpu-history-decisions.u32") and
         q["model_sha256"]==sha(out/"weld-model.x369") and q["credit_sha256"]==sha(out/"weld-model.credit") and
         q["stdout_sha256"]==sha(out/"discovery-quality.jsonl") and
         v["positive_during"] is True and v["positive_after"] is True and
@@ -639,12 +641,15 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease,*,chain_ordinal=No
             prepared_sha256=p["prepared_sha256"],preflight_sha256=p["preflight_sha256"],
             training_identity=m["training_identity"],parent_receipt_sha256=w["qualification_sha256"],
             candidate_sha256=a.display_candidate_sha256,packet_sha256=q["packet_sha256"],
-            table_sha256=q["table_sha256"],model_sha256=q["model_sha256"],credit_sha256=q["credit_sha256"],
+            device_evidence_sha256=q["device_evidence_sha256"],device_evidence_kind=q["device_evidence_kind"],
+            model_sha256=q["model_sha256"],credit_sha256=q["credit_sha256"],
             stdout_sha256=q["stdout_sha256"],counts_as_new_training=q["counts_as_new_training"],
             new_transitions=q["new_transitions"],new_asset_groups=q["new_asset_groups"],
-            full_score_parity=True,native_device_execution=True,heldout_used_for_training=False,
+            full_score_parity=False,terminal_decision_parity=True,native_device_execution=True,heldout_used_for_training=False,
             diagnostic_sha256=sha(diag),display_sha256=sha(display),runtime_sha256=sha(runtime),
             lease_sha256=sha(local.state),boot_id=local.boot_id,observer_id=observer_id,
             observer_finish_sha256=sha(observer),physical_retirement_certified=False,
-            discovery_workspace_builds=q["discovery_workspace_builds"],discovery_full_table_readbacks=q["discovery_full_table_readbacks"],
+            discovery_workspace_builds=q["discovery_workspace_builds"],
+            discovery_full_table_readbacks=q["discovery_full_table_readbacks"],
+            discovery_terminal_decision_readbacks=q["discovery_terminal_decision_readbacks"],
             **lineage,**rate))

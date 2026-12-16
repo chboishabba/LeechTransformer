@@ -135,7 +135,9 @@ def execute(a):
         delta_sha256=r["delta_sha256"],new_asset_groups=r["new_asset_groups"],**rate)
     if v["core_head"] in STREAMED_CORES:
         require(r.get("stream_credit_audit")==d.get("stream_credit_audit") and isinstance(r.get("stream_credit_audit"),dict) and r["discovery_workspace_builds"]==1,"streamed learning evidence")
-        result.update(stream_credit_audit=r["stream_credit_audit"],discovery_workspace_builds=1,discovery_full_table_readbacks=r["discovery_full_table_readbacks"])
+        result.update(stream_credit_audit=r["stream_credit_audit"],discovery_workspace_builds=1,
+            discovery_full_table_readbacks=r["discovery_full_table_readbacks"],
+            discovery_terminal_decision_readbacks=r.get("discovery_terminal_decision_readbacks",0))
     publish(out/"learning-result.json",result)
     print(json.dumps(result,sort_keys=True))
     # Operationally accepted learning remains a valid checkpoint even if
