@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import json, subprocess
 from scripts.x369_native_corpus_run import require, digest
 
-LIMITS=("10000000","1000000000","24")
+LIMITS=("64000000","16000000000","24")
 
 def requested(a):return getattr(a,"weld_discovery",False) is True
 
