@@ -124,14 +124,15 @@ def source(a):
         for split in ("train","development","heldout"):
             provenance["array_sha256"][split]=sha_file(d/(split+"_ids.npy"))
         write_json(d/"provenance.json",provenance)
-        rel_manifest=str((d/"manifest.json").relative_to(root))
+        final_d=out/f"batch-{number:03d}"
+        rel_manifest=str((final_d/"manifest.json").relative_to(root))
         cumulative=[*prior["batches"],*[r["union_entry"] for r in records],
             dict(manifest=rel_manifest,sha256=hashlib.sha256(manifest_raw).hexdigest())]
         union=dict(schema="x369.corpus-union.v1",batches=cumulative)
         write_json(d/"union-spec.json",union)
-        rec=dict(ordinal=number,manifest=str(d/"manifest.json"),manifest_sha256=hashlib.sha256(manifest_raw).hexdigest(),
-            windows=str(d),provenance_sha256=sha_file(d/"provenance.json"),
-            union_spec=str(d/"union-spec.json"),union_spec_sha256=sha_file(d/"union-spec.json"),
+        rec=dict(ordinal=number,manifest=str(final_d/"manifest.json"),manifest_sha256=hashlib.sha256(manifest_raw).hexdigest(),
+            windows=str(final_d),provenance_sha256=sha_file(d/"provenance.json"),
+            union_spec=str(final_d/"union-spec.json"),union_spec_sha256=sha_file(d/"union-spec.json"),
             windows_count=a.windows_per_batch,transitions=a.windows_per_batch*(a.length-1),
             assets=len(assets),union_entry=dict(manifest=rel_manifest,sha256=hashlib.sha256(manifest_raw).hexdigest()))
         records.append(rec);batch_rows=[];batch_assets=[]
