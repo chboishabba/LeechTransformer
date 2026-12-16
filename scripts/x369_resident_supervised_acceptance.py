@@ -170,8 +170,9 @@ def weld_source(a):
 
 def generation_plan(a,binary,manifest,stream,cp,plan):
     if weld_requested(a):
+        extra=["--cycle-escape"] if getattr(a,"cycle_escape",False) else []
         cmd=[binary,"history-weld-device-plan",manifest["training_identity"],cp,plan,
-            a.generation_steps,"10000000","1000000000","24",*a.generation_prompt]
+            a.generation_steps,"10000000","1000000000","24",*extra,*a.generation_prompt]
     else:
         cmd=[binary,"parallel-generation-plan",stream,manifest["training_identity"],cp,
             a.generation_steps,plan,"10000000","1000000000","24",*a.generation_prompt]
@@ -603,6 +604,7 @@ def main():
     p.add_argument("--generation-checkpoint-sha256")
     p.add_argument("--generation-prompt",type=int,nargs="+")
     p.add_argument("--generation-steps",type=int)
+    p.add_argument("--cycle-escape",action="store_true")
     p.add_argument("--weld-qualification",type=Path)
     p.add_argument("--weld-qualification-sha256")
     p.add_argument("--weld-discovery",action="store_true")

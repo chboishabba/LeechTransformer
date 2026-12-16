@@ -104,6 +104,8 @@ def common(plan):
         "--weld-qualification", v["integrated"], "--weld-qualification-sha256", v["integrated_sha256"],
         "--weld-discovery-prior", v["discovery"], "--weld-discovery-prior-sha256", v["discovery_sha256"],
         "--generation-steps", str(plan["steps"]), "--generation-prompt", *map(str, plan["prompt_ids"])]
+    if plan.get("cycle_escape"):
+        args.append("--cycle-escape")
     if v.get("parent_prepared") is not None:
         args.extend(["--weld-parent-prepared",v["parent_prepared"]])
     if v.get("generation_prior") is not None:
@@ -160,7 +162,7 @@ def prepare(a):
         handoff=str(handoff),handoff_sha256=a.handoff_sha256,tokenizer=str(tp),
         tokenizer_sha256=m["tokenizer_sha256"],tokenizer_python=str(py) if py is not None else None,
         tokenizer_python_sha256=py_pin,vocab=m["vocab"],prompt=a.prompt,
-        prompt_ids=ids,steps=a.steps,inputs=dict(core=str(core),**gate,integrated=prior,
+        prompt_ids=ids,steps=a.steps,cycle_escape=bool(a.cycle_escape),inputs=dict(core=str(core),**gate,integrated=prior,
         integrated_sha256=prior_pin,prepared=str(prepared),prepared_sha256=prepared_pin,parent_prepared=parent_prepared,
         checkpoint=str(discovery/"weld-model.x369"),checkpoint_sha256=q["model_sha256"],
         discovery=str(discovery),discovery_sha256=a.discovery_sha256,
@@ -248,6 +250,7 @@ def main():
     for n in ("handoff-sha256","discovery-sha256","gfx803-observer-head","display-driver-sha256","prompt"):
         q.add_argument("--"+n,required=True)
     q.add_argument("--steps",type=int,default=STEPS)
+    q.add_argument("--cycle-escape",action="store_true")
     q.add_argument("--tokenizer-python",type=Path,help="existing local CPU Python with SentencePiece; never used for GPU execution")
     for n in ("extended-prepared","parent-prepared","parent-device"):
         q.add_argument("--"+n,type=Path)
