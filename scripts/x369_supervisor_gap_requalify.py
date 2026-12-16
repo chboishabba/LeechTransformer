@@ -138,7 +138,7 @@ def requalify(local, marker, report_path, *, accept_observation_gap_risk=False,
     if pre_arm or obs_budget_gap:
         capture_raw = None
         report_raw = Path(report_path).read_bytes() if report_path and Path(report_path).exists() else None
-        if report_raw is not None and not obs_budget_gap:
+        if report_raw is not None and not obs_budget_gap and not m.get("deadline_exceeded"):
             previous, gap = display_gap(json.loads(report_raw), local.device, old)
         else:
             previous, gap = None, [0, 0]
