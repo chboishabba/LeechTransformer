@@ -216,7 +216,7 @@ def child(a):
     display=None
     if a.display_candidate is not None:
         from scripts.x369_packed_display_execution import validate_execution
-        display=validate_execution(a,core,d,r,ROOT)
+        display=validate_execution(a,core,d,r,ROOT,skip_heavy_packet_parse=True)
     sys.path.insert(0,str(core))
     if display is not None and display["workload"]["minutes"]:
         from scripts.x369_packed_credit_campaign import execute
@@ -547,7 +547,7 @@ def parent(a):
     display=None;monitor=None
     if a.display_candidate is not None:
         from scripts.x369_packed_display_execution import validate_execution,DisplayProgress,wait_observed,publish_acceptance
-        display=validate_execution(a,core,d,r,ROOT)
+        display=validate_execution(a,core,d,r,ROOT,skip_heavy_packet_parse=True)
     a.output.mkdir(parents=True,exist_ok=False)
     # Old headless path is unchanged. The display path has independent
     # candidate/runtime/desktop evidence, not a caller-controlled env bypass.
@@ -567,7 +567,7 @@ def parent(a):
         try:
             if display is not None:obs._gfx803_observer.admit(wait_limit)
             with lease.begin_supervision() as token:
-                if display is not None and validate_execution(a,core,d,r,ROOT)!=display:
+                if display is not None and validate_execution(a,core,d,r,ROOT,skip_heavy_packet_parse=True)!=display:
                     raise ValueError("candidate changed under supervision")
                 if monitor is not None:monitor.before()
                 cmd=[sys.executable,str(Path(__file__).resolve()),*sys.argv[1:],

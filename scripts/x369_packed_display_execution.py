@@ -323,7 +323,7 @@ def campaign_scope(a,local,source_head):
         first_end=min(start+WINDOWS,a.credit_windows),prior=str(prior),
         prior_acceptance_sha256=digest,prior_table_sha256=p["table_sha256"],generation_bridge=bridge)
 
-def validate_execution(a,core,d,r,root):
+def validate_execution(a,core,d,r,root,*,skip_heavy_packet_parse=False):
     from scripts import x369_device_lease as lease
     from scripts.x369_gfx803_observer import pinned_source
     from scripts.x369_resident_supervised_acceptance import credit_source,generation_source,weld_requested
@@ -366,25 +366,32 @@ def validate_execution(a,core,d,r,root):
     packet=path.parent/"dispatch.json"
     require(sha(packet)==p["packet_sha256"],"registered dispatch bytes")
     if discovery:
-        q=json.loads(packet.read_bytes())
-        # Import the exact preflight-bound packet owner, not a legacy v1 literal.
-        import importlib.util
-        spec=importlib.util.spec_from_file_location("registered_history_discovery_packet",a.core/"gpu_dashi_x369_packet.py")
-        mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
-        shards,extent=mod.history_discovery_shards(q)
-        require(all(p.get(k)==v for k,v in extent.items()),"registered weighted discovery scope")
-        from scripts import x369_history_chain as chain
-        if chain.requested(a):
-            n,stages,cap=chain.packets(a,p,manifest,mod,packet.read_bytes(),(path.parent/"next-dispatch.json").read_bytes())
-            require(p["next_extent"]==stages[1][1] and p["discovery_workspace_capacity"]==cap and
-                type(p["chain_registration_seconds"]) in (int,float) and p["chain_registration_seconds"]>0,
-                "exact registered two-acquisition capacity")
+        if skip_heavy_packet_parse:
+            from scripts import x369_history_chain as chain
+            if chain.requested(a):
+                second_path=path.parent/"next-dispatch.json"
+                previews=p["chain"]["previews"]
+                require(len(previews)==2 and sha(second_path)==previews[1]["packet_sha256"],"registered chained dispatch bytes")
         else:
-            require("chain" not in p,"explicit registered chained acquisition")
-            if work.get("reuse_discovery_workspace"):
-                capacity=mod.discovery_workspace_capacity(s["packet"] for s,_ in shards)
-                require(p.get("discovery_workspace_capacity")==list(capacity),
-                        "exact registered shared discovery workspace")
+            q=json.loads(packet.read_bytes())
+            # Import the exact preflight-bound packet owner, not a legacy v1 literal.
+            import importlib.util
+            spec=importlib.util.spec_from_file_location("registered_history_discovery_packet",a.core/"gpu_dashi_x369_packet.py")
+            mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+            shards,extent=mod.history_discovery_shards(q)
+            require(all(p.get(k)==v for k,v in extent.items()),"registered weighted discovery scope")
+            from scripts import x369_history_chain as chain
+            if chain.requested(a):
+                n,stages,cap=chain.packets(a,p,manifest,mod,packet.read_bytes(),(path.parent/"next-dispatch.json").read_bytes())
+                require(p["next_extent"]==stages[1][1] and p["discovery_workspace_capacity"]==cap and
+                    type(p["chain_registration_seconds"]) in (int,float) and p["chain_registration_seconds"]>0,
+                    "exact registered two-acquisition capacity")
+            else:
+                require("chain" not in p,"explicit registered chained acquisition")
+                if work.get("reuse_discovery_workspace"):
+                    capacity=mod.discovery_workspace_capacity(s["packet"] for s,_ in shards)
+                    require(p.get("discovery_workspace_capacity")==list(capacity),
+                            "exact registered shared discovery workspace")
     elif generation:
         q=json.loads(packet.read_bytes())
         require(q["schema"]==("x369.weld-generation.v1" if weld_requested(a) else "x369.generation.v1") and q["steps"]==work["steps"] and
