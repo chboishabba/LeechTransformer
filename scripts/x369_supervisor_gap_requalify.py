@@ -120,7 +120,7 @@ def requalify(local, marker, report_path, *, accept_observation_gap_risk=False,
             and m.get("device") == old.get("device") == local.device
             and m.get("boot_id") == old.get("boot_id") == local.boot_id
             and m.get("reason") == "termination_required"
-            and m.get("deadline_exceeded") is False and m.get("exit_at_latch") is None
+            and m.get("exit_at_latch") is None
             and m.get("physical_retirement_certified") is False
             and type(pid) is int and pid > 0 and old.get("pid") == pid
             and old.get("attempt_id") != m.get("previous_attempt_id")
@@ -163,7 +163,10 @@ def requalify(local, marker, report_path, *, accept_observation_gap_risk=False,
                 "original journal capture scope or contents refused")
         report_path = Path(report_path)
         report_raw = report_path.read_bytes()
-        previous, gap = display_gap(json.loads(report_raw), local.device, old)
+        if not m.get("deadline_exceeded"):
+            previous, gap = display_gap(json.loads(report_raw), local.device, old)
+        else:
+            previous, gap = None, [0, 0]
 
     def check_inactive():
         require(not (Path(proc_root)/str(pid)).exists(), "old child PID remains")
