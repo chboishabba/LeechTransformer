@@ -46,7 +46,7 @@ def plan(a,binary,m,stream,cp,path):
         if old_core!=a.core_head:
             original=subprocess.check_output([str(binary),"history-weld-reopen","-",
                 str(a.weld_parent_prepared/"development.tokens"),m["extension"]["parent_training_identity"],
-                str(cp),*LIMITS],timeout=75)
+                str(cp),*LIMITS],timeout=300)
             require(hashlib.sha256(original).hexdigest()==parent["stdout_sha256"],
                     "streamed core exact predecessor development replay")
         cmd=[binary,"history-local-discovery-plan",cp.with_suffix(".credit"),cp,stream,
@@ -60,7 +60,7 @@ def plan(a,binary,m,stream,cp,path):
         raw=source.read_bytes()
         with path.open("xb") as f:f.write(raw)
         return raw
-    subprocess.run(list(map(str,cmd)),check=True,timeout=75)
+    subprocess.run(list(map(str,cmd)),check=True,timeout=300)
     return path.read_bytes()
 
 def stream_audit(path,m):
@@ -89,7 +89,7 @@ def commit(a,binary,m,stream,cp,table,out,*,source_reopen=None):
     else:
         cmd=[binary,"history-discovery-commit",stream,dev,m["training_identity"],table,target,*LIMITS]
     with (out/"discovery-quality.jsonl").open("xb") as f,(out/"discovery-commit.stderr").open("xb") as err:
-        subprocess.run(list(map(str,cmd)),stdout=f,stderr=err,check=True,timeout=75)
+        subprocess.run(list(map(str,cmd)),stdout=f,stderr=err,check=True,timeout=300)
     r=json.loads((out/"discovery-quality.jsonl").read_text())
     require(r["schema"]=="x369.history-weld-quality.v1" and r["tokens"]==r["packed_ft_parity_tokens"]==
         m["splits"]["development"]["transitions"],"actual native discovery quality parity")

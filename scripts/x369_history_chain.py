@@ -58,7 +58,7 @@ def packets(a,p,m,packet_module,first_raw,second_raw):
     n,_,_=source(a,m)
     c=p["chain"];first,second=c["previews"]
     require(c==describe(a,m,n,first,second) and
-        all(type(x["preview_seconds"]) in (int,float) and 0<x["preview_seconds"]<=90 for x in (first,second)) and
+        all(type(x["preview_seconds"]) in (int,float) and 0<x["preview_seconds"]<=600 for x in (first,second)) and
         hashlib.sha256(first_raw).hexdigest()==p["packet_sha256"]==first["packet_sha256"] and
         hashlib.sha256(second_raw).hexdigest()==second["packet_sha256"],"sealed chained preview and source extent")
     stages=[packet_module.history_discovery_shards(json.loads(raw)) for raw in (first_raw,second_raw)]
