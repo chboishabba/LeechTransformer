@@ -18,6 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def build_seed_packet(vocab: int, width: int, digits: int, windows: int) -> dict:
     # Minimal valid x369.credit-future.v1 seed packet for ResidentX369 initialization
+    counts = [0] * (digits * 36)
+    for i in range(digits):
+        counts[i * 36 + 0] = windows
+        counts[i * 36 + 9] = windows
     return {
         "schema": "x369.credit-future.v1",
         "vocab": vocab,
@@ -25,8 +29,7 @@ def build_seed_packet(vocab: int, width: int, digits: int, windows: int) -> dict
         "digits": digits,
         "windows": windows,
         "transitions": 2 * windows,
-        "rows": 423,
-        "counts": [0] * (digits * 36),
+        "counts": counts,
     }
 
 
@@ -150,15 +153,16 @@ def main() -> int:
     eval_out = None
     if a.commit_checkpoint:
         ckpt_dir = a.output / "checkpoints"
+        ckpt_dir.mkdir(parents=True, exist_ok=True)
         raw = subprocess.check_output(
-            [str(a.binary), "parallel-pbin-commit", str(a.pbin), a.corpus_id, str(cursor), str(cum_path), str(ckpt_dir), "64000000", "16000000000", "24"],
+            [str(a.binary), "parallel-pbin-commit", str(a.pbin), a.corpus_id, str(cursor), str(cum_path), str(ckpt_dir), "10000000", "1000000000", "24"],
             text=True,
         )
         commit_out = json.loads(raw)
         if a.dev_pbin is not None:
             ckpt_file = ckpt_dir / commit_out["checkpoint"]
             eraw = subprocess.check_output(
-                [str(a.binary), "parallel-pbin-eval", str(a.dev_pbin), a.corpus_id, str(ckpt_file), "64000000", "16000000000", "24"],
+                [str(a.binary), "parallel-pbin-eval", str(a.dev_pbin), a.corpus_id, str(ckpt_file), "10000000", "1000000000", "24"],
                 text=True,
             )
             eval_out = json.loads(eraw)
