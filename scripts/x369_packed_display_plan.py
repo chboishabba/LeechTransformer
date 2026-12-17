@@ -71,12 +71,18 @@ def validate_packet_extent(packet, windows=WINDOWS, *, one_shot=False):
             sum(counts[i*36+9:(i+1)*36])==packet["transitions"]-windows,"histogram mass")
 
 def prepare(a):
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="x369-discovery-") as tmp:
+        return _prepare(a,Path(tmp))
+
+def _prepare(a,stage):
     # Import existing receipt/source admission owners. They do not load
     # Vulkan. Display execution is separately supervised and qualified.
     from scripts.x369_resident_supervised_acceptance import preflight,credit_source,generation_source,generation_plan,weld_requested,ROOT
     from scripts.x369_gfx803_observer import pinned_source
     from scripts import x369_device_lease as lease
     registration_start=time.perf_counter()
+    registration_start_ns=time.monotonic_ns()
     core,d,r=preflight(a)
     from scripts.x369_packed_display_execution import require_new_host_gate,campaign_scope,generation_scope,snapshot
     require_new_host_gate(r)
@@ -108,15 +114,25 @@ def prepare(a):
         workload=generation_scope(a,local,source_head,cp,admitted_source=(manifest,stream,cp))
         if "discovery_driver_sha256" in workload:
             require(runtime["driver_sha256"]==workload["discovery_driver_sha256"],"same admitted discovery driver")
-        with tempfile.TemporaryDirectory(prefix="x369-history-discovery-") as tmp:
+        from scripts.x369_discovery_generation import PACKED_DISCOVERY_CORE,LEGACY_PACKED_CORE,PREV_WIRE_CORE
+        sealed=a.core_head==PACKED_DISCOVERY_CORE and history_device.extension(a)
+        if sealed:
+            if chained:chain_info,raw,next_raw=chain.register(a,binary,manifest,stream,cp,stage)
+            else:
+                history_device.reopen_predecessor(a,binary,manifest,cp)
+                record,raw=history_device.seal(binary,manifest,stream,a.generation_prepared/"development.tokens",
+                    cp,manifest["extension"]["parent_training_identity"],stage/"first")
+        else:
+            tmp=stage
             if chained:chain_info,raw,next_raw=chain.register(a,binary,manifest,stream,cp,Path(tmp))
             else:
                 from scripts.x369_discovery_generation import PACKED_DISCOVERY_CORE,LEGACY_PACKED_CORE
-                name="dispatch.bin" if a.core_head in (PACKED_DISCOVERY_CORE,LEGACY_PACKED_CORE) else "dispatch.json"
+                name="dispatch.bin" if a.core_head in (PACKED_DISCOVERY_CORE,LEGACY_PACKED_CORE,PREV_WIRE_CORE) else "dispatch.json"
                 raw=history_device.plan(a,binary,manifest,stream,cp,Path(tmp)/name)
         import importlib.util
         spec=importlib.util.spec_from_file_location("admitted_history_discovery_packet",core/"gpu_dashi_x369_packet.py")
         mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+        if a.core_head==PACKED_DISCOVERY_CORE:require(raw.startswith(b"X369DP01"),"packed discovery required")
         packet=getattr(mod,"decode_history_discovery",json.loads)(raw)
         shards,scope=mod.history_discovery_shards(packet)
         if chained:
@@ -169,6 +185,11 @@ def prepare(a):
     a.output.mkdir(parents=True,exist_ok=False)
     # Keep the established receipt-relative filename; X369DP01 magic selects
     # the packed decoder. No JSON serialization of packed numeric rows.
+    if discovery and sealed:
+        import shutil
+        shutil.copytree(stage,a.output/"preview")
+        scope["registration_start_ns"]=registration_start_ns
+        if not chained:scope["native_preview"]=record
     packet_path=a.output/"dispatch.json"
     with packet_path.open("xb") as f:f.write(raw)
     if chained:

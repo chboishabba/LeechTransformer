@@ -530,6 +530,11 @@ def publish_history_discovery(a,p,pid,observer_id,local,lease,*,chain_ordinal=No
     runtime=out/"display-runtime.json";x=json.loads(runtime.read_bytes())
     observer=out/"runtime"/("observer_"+observer_id)/"finish.json";o=json.loads(observer.read_bytes())
     m,_,cp=owner.source(a)
+    if "native_preview" in p:
+        require(q.get("commit_mode")=="sealed_native_transcript" and
+            q["table_sha256"]==p["native_preview"]["expected_table_sha256"] and
+            all(q[k]==p["native_preview"][k] for k in ("model_sha256","credit_sha256","stdout_sha256")),
+            "observed native transcript parity")
     base_scope=owner.scope(a,m,cp)
     require(all(w.get(k)==v for k,v in base_scope.items()) and q["schema"]=="x369.resident.history-discovery.v1" and
         q["source_head"]==p["core_head"] and q["prepared_sha256"]==p["prepared_sha256"] and

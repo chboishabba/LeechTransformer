@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from scripts.x369_packed_display_plan import require,sha
 from scripts import x369_history_device_discovery as owner
-from scripts.x369_discovery_generation import CHAIN_CORE,PREV_DOMAIN_CORE,PACKED_DISCOVERY_CORE,LEGACY_PACKED_CORE,training_completion
+from scripts.x369_discovery_generation import CHAIN_CORE,PREV_DOMAIN_CORE,PACKED_DISCOVERY_CORE,LEGACY_PACKED_CORE,PREV_WIRE_CORE,training_completion
 from scripts.x369_history_extension import validate_source_union
 
 def requested(a):return getattr(a,"weld_next_prepared",None) is not None
@@ -42,14 +42,20 @@ def describe(a,m,n,first,second):
         previews=[first,second])
 
 def register(a,binary,m,delta,cp,tmp):
-    require(a.core_head in (CHAIN_CORE,LEGACY_PACKED_CORE,PREV_DOMAIN_CORE) and owner.extension(a) and a.weld_reuse_workspace,
+    require(a.core_head in (CHAIN_CORE,LEGACY_PACKED_CORE,PREV_WIRE_CORE,PREV_DOMAIN_CORE) and owner.extension(a) and a.weld_reuse_workspace,
         "exact chained native successor and disjoint extension")
     n,delta2,dev2=source(a,m)
     # A preview is already the original native learner in record mode.
     # Reopen the predecessor independently, but do not run that same
     # learner a second time just to rediscover the first packet.
-    packed=a.core_head in (PACKED_DISCOVERY_CORE,LEGACY_PACKED_CORE)
+    packed=a.core_head in (PACKED_DISCOVERY_CORE,LEGACY_PACKED_CORE,PREV_WIRE_CORE)
     owner.reopen_predecessor(a,binary,m,cp)
+    if a.core_head==PACKED_DISCOVERY_CORE:
+        first,raw=owner.seal(binary,m,delta,a.generation_prepared/"development.tokens",cp,
+            m["extension"]["parent_training_identity"],tmp/"first")
+        second,next_raw=owner.seal(binary,n,delta2,dev2,tmp/"first"/"weld-model.x369",
+            m["training_identity"],tmp/"second")
+        return describe(a,m,n,first,second),raw,next_raw
     first=preview(binary,m,delta,a.generation_prepared/"development.tokens",cp,
         m["extension"]["parent_training_identity"],tmp/"first",packed=packed)
     second=preview(binary,n,delta2,dev2,tmp/"first"/"weld-model.x369",m["training_identity"],tmp/"second",packed=packed)
@@ -63,6 +69,8 @@ def packets(a,p,m,packet_module,first_raw,second_raw,*,first_stage=None):
         all(type(x["preview_seconds"]) in (int,float) and 0<x["preview_seconds"]<=600 for x in (first,second)) and
         hashlib.sha256(first_raw).hexdigest()==p["packet_sha256"]==first["packet_sha256"] and
         hashlib.sha256(second_raw).hexdigest()==second["packet_sha256"],"sealed chained preview and source extent")
+    if a.core_head==PACKED_DISCOVERY_CORE:
+        require(first_raw.startswith(b"X369DP01") and second_raw.startswith(b"X369DP01"),"packed chain required")
     decode=getattr(packet_module,"decode_history_discovery",json.loads)
     stages=[first_stage if first_stage is not None else packet_module.history_discovery_shards(decode(first_raw)),
         packet_module.history_discovery_shards(decode(second_raw))]
@@ -147,7 +155,12 @@ def run(a,binary,m,delta,cp,p,handles,device_owner,packet_module,resident_class,
             if extent["decision_rows"]:f.write(struct.pack("<III",0x58334450,extent["score_rows"],extent["decision_rows"]))
             f.write(values.astype("<u4",copy=False).tobytes());f.flush();os.fsync(f.fileno())
         del values
-        result=owner.commit(v,binary,manifest,stream,staged,table,out,source_reopen=reopen if i else None)
+        if a.core_head==PACKED_DISCOVERY_CORE:
+            root_dir=a.display_candidate.parent/"preview"/("second" if i else "first")
+            result=owner.commit_sealed(v,manifest,stream,staged,table,out,root_dir,expected,
+                dict(extent,packet_sha256=p["packet_sha256"] if i==0 else expected["packet_sha256"]),reopen if i else None)
+        else:
+            result=owner.commit(v,binary,manifest,stream,staged,table,out,source_reopen=reopen if i else None)
         require(all(result[k]==expected[k] for k in ("model_sha256","credit_sha256","stdout_sha256")),
             "actual GPU replay must equal sealed native preview before next acquisition")
         staged=out/"weld-model.x369"
@@ -177,6 +190,9 @@ def publish(a,p,pid,observer_id,local,lease,publish_one):
         q=json.loads((out/"history-discovery-diagnostic.json").read_bytes())
         require(all(q[k]==p["chain"]["previews"][i-1][k] for k in ("model_sha256","credit_sha256","stdout_sha256","packet_sha256")),
             "sealed preview/actual parity at observation")
+        if a.core_head==PACKED_DISCOVERY_CORE:
+            require(q.get("commit_mode")=="sealed_native_transcript" and
+                q["table_sha256"]==p["chain"]["previews"][i-1]["expected_table_sha256"],"observed transcript parity")
         for name in ("display-progress.json","display-runtime.json"):shutil.copyfile(root/name,out/name)
         relative=Path("runtime")/("observer_"+observer_id)/"finish.json"
         (out/relative).parent.mkdir(parents=True);shutil.copyfile(root/relative,out/relative)

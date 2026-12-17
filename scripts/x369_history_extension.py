@@ -264,6 +264,31 @@ def admit_extension(a):
     delta,dev=validate_source_union(prepared,p,a.parent_prepared,parent,a.core_head,r.get("window_index"))
     return p,b,prepared,g,e,parent,r,model,credit,delta,dev
 
+# Process-local reuse of a completed canonical merge. A hit still reopens
+# the current bytes of every input. No persisted memo can authorize itself.
+_UNION_RESULTS={}
+
+def checked_union(base,parent,rows,reuse_index):
+    h=hashlib.sha256(canonical(parent))
+    h.update(bytes([reuse_index]))
+    for row in rows:h.update(row)
+    key=h.digest()
+    cached=_UNION_RESULTS.get(key)
+    if cached is not None:
+        for split in SPLITS:
+            require(digest(base/(split+".tokens"))==parent["splits"][split]["sha256"],
+                    "retained archive changed after admission")
+        if reuse_index:
+            require(digest(base/INDEX_NAME)==parent["window_index"]["sha256"],
+                    "retained collision index changed after admission")
+        union,old_count,new_count,n,index=cached
+        return union,set(range(old_count)),set(range(old_count,old_count+new_count)),n,dict(index)
+    result=archive_union(base,parent,rows,reuse_index=reuse_index)
+    union,old,new,n,index=result
+    if len(_UNION_RESULTS)>=4:_UNION_RESULTS.pop(next(iter(_UNION_RESULTS)))
+    _UNION_RESULTS[key]=(union,len(old),len(new),n,dict(index))
+    return result
+
 def validate_source_union(prepared,p,parent_prepared,parent,core_head,admitted_index=None):
     """Source admission only. Does not admit a model or device predecessor."""
     e=p["extension"]
@@ -299,7 +324,7 @@ def validate_source_union(prepared,p,parent_prepared,parent,core_head,admitted_i
     require(v==p["vocab"]==parent["vocab"] and l==p["original_row_length"]==parent["original_row_length"],
             "actual delta/parent chart")
     reuse_index=parent.get("window_index") is not None and admitted_index==parent["window_index"]
-    union_sha,old_groups,new_groups,joined_windows,index=archive_union(parent_prepared,parent,new,reuse_index=reuse_index)
+    union_sha,old_groups,new_groups,joined_windows,index=checked_union(parent_prepared,parent,new,reuse_index)
     if "window_index" in p:
         require(p["window_index"]==index and digest(prepared/INDEX_NAME)==index["sha256"],
                 "independently derived canonical source index")

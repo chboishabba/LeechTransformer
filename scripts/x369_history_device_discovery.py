@@ -110,3 +110,92 @@ def commit(a,binary,m,stream,cp,table,out,*,source_reopen=None):
         stdout_sha256=digest(out/"discovery-quality.jsonl"),full_score_parity=True,
         counts_as_new_training=extension(a),new_transitions=m["extension"]["new_transitions"] if extension(a) else 0,
         new_asset_groups=m["extension"]["new_asset_groups"] if extension(a) else 0,**audit)
+
+# A registered native preview is kept apart from GPU inputs. Only an
+# exact actual transcript permits publication of the corresponding state.
+SEALED_FILES=("weld-model.x369","weld-model.credit","discovery-quality.jsonl","discovery-commit.stderr")
+
+def seal(binary,m,delta,dev,cp,old_id,out):
+    import time
+    start=time.perf_counter()
+    out.mkdir()
+    packet=out/"dispatch.bin"
+    table=out/"expected-table.u32"
+    with (out/SEALED_FILES[2]).open("xb") as stdout,(out/SEALED_FILES[3]).open("xb") as stderr:
+        subprocess.run(list(map(str,[binary,"history-local-discovery-seal",cp.with_suffix(".credit"),
+            cp,delta,dev,old_id,m["training_identity"],packet,out/SEALED_FILES[0],*LIMITS,table])),
+            check=True,stdout=stdout,stderr=stderr,timeout=600)
+    verify_quality(out,m)
+    raw=packet.read_bytes()
+    require(raw.startswith(b"X369DP01"),"packed discovery required")
+    packet.unlink()
+    import hashlib
+    rec=dict(packet_sha256=hashlib.sha256(raw).hexdigest(),training_identity=m["training_identity"],
+        old_id=old_id,prior_model=digest(cp),prior_credit=digest(cp.with_suffix(".credit")),
+        delta=digest(delta),dev=digest(dev),expected_table_sha256=digest(table),
+        model_sha256=digest(out/SEALED_FILES[0]),credit_sha256=digest(out/SEALED_FILES[1]),
+        stdout_sha256=digest(out/SEALED_FILES[2]),stderr_sha256=digest(out/SEALED_FILES[3]),
+        preview_seconds=time.perf_counter()-start)
+    table.unlink()
+    return rec,raw
+
+def verify_quality(root,m):
+    q=json.loads((root/SEALED_FILES[2]).read_bytes())
+    require(q["schema"]=="x369.history-weld-quality.v1" and q["tokens"]==q["packed_ft_parity_tokens"]==
+        m["splits"]["development"]["transitions"],"sealed preview development parity")
+    return stream_audit(root/SEALED_FILES[3],m)
+
+def commit_sealed(a,m,stream,cp,table,out,root,record,extent,source_reopen=None):
+    import os,shutil
+    keys=("model_sha256","credit_sha256","stdout_sha256","stderr_sha256")
+    require(record["training_identity"]==m["training_identity"] and
+        record["old_id"]==m["extension"]["parent_training_identity"] and
+        record["delta"]==m["extension"]["delta_sha256"]==digest(stream) and
+        record["dev"]==m["splits"]["development"]["sha256"]==digest(a.generation_prepared/"development.tokens") and
+        record["prior_model"]==digest(cp) and record["prior_credit"]==digest(cp.with_suffix(".credit")) and
+        record["packet_sha256"]==extent["packet_sha256"] and
+        table.stat().st_size==12*(extent["candidate_count"]+int(extent["decision_rows"]>0)) and
+        digest(table)==record["expected_table_sha256"],"sealed native inputs or actual device transcript changed")
+    require((source_reopen or (lambda:source(a)))()==(m,stream,cp),"changed source before sealed publication")
+    for name,key in zip(SEALED_FILES,keys):
+        src=root/name
+        require(not src.is_symlink() and digest(src)==record[key],"changed sealed preview")
+    for name,key in zip(SEALED_FILES,keys):
+        with (root/name).open("rb") as src,(out/name).open("xb") as dst:
+            shutil.copyfileobj(src,dst,1<<20)
+            dst.flush()
+            os.fsync(dst.fileno())
+        require(digest(out/name)==record[key],"changed sealed publication")
+    return dict(model_sha256=record["model_sha256"],credit_sha256=record["credit_sha256"],
+        stdout_sha256=record["stdout_sha256"],full_score_parity=True,commit_mode="sealed_native_transcript",
+        counts_as_new_training=True,new_transitions=m["extension"]["new_transitions"],
+        new_asset_groups=m["extension"]["new_asset_groups"],stream_credit_audit=verify_quality(out,m))
+
+def publish_timing(a,display):
+    """Measure the entire observed interval, including registration and publication."""
+    import time
+    from scripts import x369_device_lease as lease
+    root=a.output
+    chain="chain" in display
+    roots=[root/"acquisition-1",root/"acquisition-2"] if chain else [root]
+    reports=[]
+    for path in roots:
+        receipt=json.loads((path/"receipt.json").read_bytes())
+        diagnostic=path/"history-discovery-diagnostic.json"
+        require(receipt["status"]=="PASS_DEVICE_HISTORY_DISCOVERY" and
+                receipt["counts_as_new_training"] is True and digest(diagnostic)==receipt["diagnostic_sha256"],
+                "published discovery timing source")
+        reports.append(json.loads(diagnostic.read_bytes()))
+    end=time.monotonic_ns()
+    start=display["registration_start_ns"]
+    require(type(start) is int and 0<start<=display["captured_monotonic_ns"]<end,"discovery clock order")
+    elapsed=(end-start)/1e9
+    targets=sum(q["new_transitions"] for q in reports)
+    totals={k:sum(q[k] for q in reports) for k in ("host_upload_copy_bytes","host_readback_copy_bytes",
+            "discovery_workspace_builds","discovery_full_table_readbacks","submit_to_fence_ms","submissions")}
+    lease.write_atomic(root/"discovery-wall.json",dict(schema="x369.discovery-wall.v1",
+        candidate_sha256=a.display_candidate_sha256,boot_id=display["boot_id"],
+        start_monotonic_ns=start,end_monotonic_ns=end,wall_seconds=elapsed,
+        new_target_transitions=targets,transitions_per_wall_second=targets/elapsed,
+        registration_seconds=(display["captured_monotonic_ns"]-start)/1e9,
+        campaign_target_per_second=700_000,campaign_qualified=False,**totals))

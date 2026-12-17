@@ -421,7 +421,13 @@ def child(a):
                     # nonlinear result following it is actual GPU readback.
                     f.write(struct.pack("<III",0x58334450,discovery_extent["score_rows"],discovery_extent["decision_rows"]))
                 f.write(y[0].astype("<u4",copy=False).tobytes());f.flush();os.fsync(f.fileno())
-            verified=history_device.commit(a,binary,manifest,stream,cp,table,a.output)
+            from scripts.x369_discovery_generation import PACKED_DISCOVERY_CORE
+            if a.core_head==PACKED_DISCOVERY_CORE and history_device.extension(a):
+                verified=history_device.commit_sealed(a,manifest,stream,cp,table,a.output,
+                    a.display_candidate.parent/"preview"/"first",display["native_preview"],
+                    dict(discovery_extent,packet_sha256=packet_sha))
+            else:
+                verified=history_device.commit(a,binary,manifest,stream,cp,table,a.output)
             lease.write_atomic(a.output/"history-discovery-diagnostic.json",dict(
                 schema="x369.resident.history-discovery.v1",source_head=a.core_head,
                 prepared_sha256=a.generation_prepared_sha256,training_identity=manifest["training_identity"],
@@ -589,7 +595,11 @@ def parent(a):
                     _,errors=lease.cleanup_supervised(p,token,monitor=monitor,primary=primary)
                     lease.require_cleanup(errors,primary)
         finally:lease.GATE_OBSERVER=None
-    if display is not None:publish_acceptance(a,display,p.pid,observer_id)
+    if display is not None:
+        publish_acceptance(a,display,p.pid,observer_id)
+        if "registration_start_ns" in display:
+            from scripts.x369_history_device_discovery import publish_timing
+            publish_timing(a,display)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
