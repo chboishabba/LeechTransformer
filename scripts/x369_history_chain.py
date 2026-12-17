@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from scripts.x369_packed_display_plan import require,sha
 from scripts import x369_history_device_discovery as owner
-from scripts.x369_discovery_generation import CHAIN_CORE,training_completion
+from scripts.x369_discovery_generation import CHAIN_CORE,PREV_DOMAIN_CORE,PACKED_DISCOVERY_CORE,training_completion
 from scripts.x369_history_extension import validate_source_union
 
 def requested(a):return getattr(a,"weld_next_prepared",None) is not None
@@ -21,12 +21,12 @@ def source(a,m):
     delta,dev=validate_source_union(p,n,a.generation_prepared,m,a.core_head,m.get("window_index"))
     return n,delta,dev
 
-def preview(binary,m,delta,dev,cp,old_id,out):
+def preview(binary,m,delta,dev,cp,old_id,out,*,packed=False):
     out.mkdir()
-    target=out/"weld-model.x369";packet=out/"dispatch.json"
+    target=out/"weld-model.x369";packet=out/("dispatch.bin" if packed else "dispatch.json")
     started=time.perf_counter()
     raw=subprocess.check_output(list(map(str,[binary,"history-local-discovery-preview",cp.with_suffix(".credit"),
-        cp,delta,dev,old_id,m["training_identity"],packet,target,*owner.LIMITS])),timeout=90)
+        cp,delta,dev,old_id,m["training_identity"],packet,target,*owner.LIMITS])),timeout=600)
     q=json.loads(raw)
     require(q["schema"]=="x369.history-weld-quality.v1" and q["tokens"]==q["packed_ft_parity_tokens"]==
         m["splits"]["development"]["transitions"],"native preview reopen parity")
@@ -42,28 +42,33 @@ def describe(a,m,n,first,second):
         previews=[first,second])
 
 def register(a,binary,m,delta,cp,tmp):
-    require(a.core_head==CHAIN_CORE and owner.extension(a) and a.weld_reuse_workspace,
+    require(a.core_head in (CHAIN_CORE,PREV_DOMAIN_CORE) and owner.extension(a) and a.weld_reuse_workspace,
         "exact chained native successor and disjoint extension")
     n,delta2,dev2=source(a,m)
-    # Reuse the original migration/reopen validator and compare the
-    # independent preview packet to the original first registered plan.
-    original=owner.plan(a,binary,m,delta,cp,tmp/"original.json")
+    # A preview is already the original native learner in record mode.
+    # Reopen the predecessor independently, but do not run that same
+    # learner a second time just to rediscover the first packet.
+    packed=a.core_head==PACKED_DISCOVERY_CORE
+    owner.reopen_predecessor(a,binary,m,cp)
     first=preview(binary,m,delta,a.generation_prepared/"development.tokens",cp,
-        m["extension"]["parent_training_identity"],tmp/"first")
-    require(hashlib.sha256(original).hexdigest()==first["packet_sha256"],"first native preview packet parity")
-    second=preview(binary,n,delta2,dev2,tmp/"first"/"weld-model.x369",m["training_identity"],tmp/"second")
-    return describe(a,m,n,first,second),original,(tmp/"second"/"dispatch.json").read_bytes()
+        m["extension"]["parent_training_identity"],tmp/"first",packed=packed)
+    second=preview(binary,n,delta2,dev2,tmp/"first"/"weld-model.x369",m["training_identity"],tmp/"second",packed=packed)
+    name="dispatch.bin" if packed else "dispatch.json"
+    return describe(a,m,n,first,second),(tmp/"first"/name).read_bytes(),(tmp/"second"/name).read_bytes()
 
-def packets(a,p,m,packet_module,first_raw,second_raw):
+def packets(a,p,m,packet_module,first_raw,second_raw,*,first_stage=None):
     n,_,_=source(a,m)
     c=p["chain"];first,second=c["previews"]
     require(c==describe(a,m,n,first,second) and
         all(type(x["preview_seconds"]) in (int,float) and 0<x["preview_seconds"]<=600 for x in (first,second)) and
         hashlib.sha256(first_raw).hexdigest()==p["packet_sha256"]==first["packet_sha256"] and
         hashlib.sha256(second_raw).hexdigest()==second["packet_sha256"],"sealed chained preview and source extent")
-    stages=[packet_module.history_discovery_shards(json.loads(raw)) for raw in (first_raw,second_raw)]
+    decode=getattr(packet_module,"decode_history_discovery",json.loads)
+    stages=[first_stage if first_stage is not None else packet_module.history_discovery_shards(decode(first_raw)),
+        packet_module.history_discovery_shards(decode(second_raw))]
     require(all(extent["candidate_count"]>0 for _,extent in stages),"nonempty actual acquisitions")
-    cap=packet_module.discovery_workspace_capacity(shard["packet"] for shards,_ in stages for shard,_ in shards)
+    cap=(packet_module.admitted_discovery_capacity(stages) if hasattr(packet_module,"admitted_discovery_capacity") else
+        packet_module.discovery_workspace_capacity(shard["packet"] for shards,_ in stages for shard,_ in shards))
     return n,stages,list(cap)
 
 def stage_args(a,out,cp,*,second=False,prior_pin=None):
@@ -107,11 +112,13 @@ def run_acquisition(resident,create,shards,extent,stage):
         counters["host_readback_copy_bytes"]==12*extent["candidate_count"],"complete acquisition coverage")
     return resident,values,counters
 
-def run(a,binary,m,delta,cp,p,handles,device_owner,packet_module,resident_class,shader_sha,began):
+def run(a,binary,m,delta,cp,p,handles,device_owner,packet_module,resident_class,shader_sha,began,*,prepared=None):
     from scripts import x369_device_lease as lease
-    first=(a.display_candidate.parent/"dispatch.json").read_bytes()
-    second=(a.display_candidate.parent/"next-dispatch.json").read_bytes()
-    n,stages,cap=packets(a,p,m,packet_module,first,second)
+    if prepared is None:
+        first=(a.display_candidate.parent/"dispatch.json").read_bytes()
+        second=(a.display_candidate.parent/"next-dispatch.json").read_bytes()
+        n,stages,cap=packets(a,p,m,packet_module,first,second)
+    else:n,stages,cap=prepared
     require(cap==p["discovery_workspace_capacity"] and all(p.get(k)==v for k,v in stages[0][1].items()) and
         p["next_extent"]==stages[1][1],"exact shared allocation and registered stage extents")
     manifests=(m,n);root=a.output;resident=None

@@ -105,22 +105,25 @@ def prepare(a):
     chained=chain.requested(a)
     if discovery:
         import tempfile
-        workload=generation_scope(a,local,source_head,cp)
+        workload=generation_scope(a,local,source_head,cp,admitted_source=(manifest,stream,cp))
         if "discovery_driver_sha256" in workload:
             require(runtime["driver_sha256"]==workload["discovery_driver_sha256"],"same admitted discovery driver")
         with tempfile.TemporaryDirectory(prefix="x369-history-discovery-") as tmp:
             if chained:chain_info,raw,next_raw=chain.register(a,binary,manifest,stream,cp,Path(tmp))
-            else:raw=history_device.plan(a,binary,manifest,stream,cp,Path(tmp)/"dispatch.json")
-        packet=json.loads(raw)
+            else:
+                from scripts.x369_discovery_generation import PACKED_DISCOVERY_CORE
+                name="dispatch.bin" if a.core_head==PACKED_DISCOVERY_CORE and history_device.extension(a) else "dispatch.json"
+                raw=history_device.plan(a,binary,manifest,stream,cp,Path(tmp)/name)
         import importlib.util
         spec=importlib.util.spec_from_file_location("admitted_history_discovery_packet",core/"gpu_dashi_x369_packet.py")
         mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+        packet=getattr(mod,"decode_history_discovery",json.loads)(raw)
         shards,scope=mod.history_discovery_shards(packet)
         if chained:
-            n,stages,cap=chain.packets(a,dict(chain=chain_info,packet_sha256=hashlib.sha256(raw).hexdigest()),manifest,mod,raw,next_raw)
+            n,stages,cap=chain.packets(a,dict(chain=chain_info,packet_sha256=hashlib.sha256(raw).hexdigest()),manifest,mod,raw,next_raw,first_stage=(shards,scope))
             scope.update(chain=chain_info,next_extent=stages[1][1],discovery_workspace_capacity=cap)
         elif workload.get("reuse_discovery_workspace"):
-            scope["discovery_workspace_capacity"]=list(mod.discovery_workspace_capacity(s["packet"] for s,_ in shards))
+            scope["discovery_workspace_capacity"]=list(mod.admitted_discovery_capacity([(shards,scope)]) if hasattr(mod,"admitted_discovery_capacity") else mod.discovery_workspace_capacity(s["packet"] for s,_ in shards))
         prepared=a.generation_prepared_sha256;shader=r["history_discovery_spv_sha256"]
     elif generation:
         import tempfile
@@ -164,6 +167,8 @@ def prepare(a):
     require(local.check_current_cold_boot()==before and sha(local.state)==lease_sha,
         "lease changed before candidate publication")
     a.output.mkdir(parents=True,exist_ok=False)
+    # Keep the established receipt-relative filename; X369DP01 magic selects
+    # the packed decoder. No JSON serialization of packed numeric rows.
     packet_path=a.output/"dispatch.json"
     with packet_path.open("xb") as f:f.write(raw)
     if chained:

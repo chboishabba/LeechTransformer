@@ -197,12 +197,12 @@ def duration_disposition(minutes,active_seconds,cursor,max_windows):
     return dict(duration_completed=completed,
         stop_reason="duration_budget" if completed else "source_prefix_limit")
 
-def generation_scope(a,local,source_head,cp):
+def generation_scope(a,local,source_head,cp,*,admitted_source=None):
     """Only a checkpoint from the current independently observed credit return."""
     from scripts.x369_resident_supervised_acceptance import weld_requested,weld_source
     from scripts import x369_history_device_discovery as history_device
     if history_device.requested(a):
-        m,_,actual=history_device.source(a)
+        m,_,actual=admitted_source if admitted_source is not None else history_device.source(a)
         require(actual==cp,"actual weighted discovery predecessor")
         scope=history_device.scope(a,m,cp)
         if getattr(a,"weld_reuse_workspace",False):
@@ -214,7 +214,7 @@ def generation_scope(a,local,source_head,cp):
             scope.update(device_generation.continuation_predecessor(a,local,source_head,cp))
         return scope
     if weld_requested(a):
-        manifest,_,actual=weld_source(a)
+        manifest,_,actual=admitted_source if admitted_source is not None else weld_source(a)
         require(actual==cp,"exact combined generation checkpoint")
         from scripts import x369_discovery_generation as device_generation
         lineage={}
@@ -323,7 +323,7 @@ def campaign_scope(a,local,source_head):
         first_end=min(start+WINDOWS,a.credit_windows),prior=str(prior),
         prior_acceptance_sha256=digest,prior_table_sha256=p["table_sha256"],generation_bridge=bridge)
 
-def validate_execution(a,core,d,r,root,*,skip_heavy_packet_parse=False):
+def validate_execution(a,core,d,r,root,*,skip_heavy_packet_parse=False,admitted=None):
     from scripts import x369_device_lease as lease
     from scripts.x369_gfx803_observer import pinned_source
     from scripts.x369_resident_supervised_acceptance import credit_source,generation_source,weld_requested
@@ -339,7 +339,7 @@ def validate_execution(a,core,d,r,root,*,skip_heavy_packet_parse=False):
     runtime=p["runtime"];local=lease.local_lease();state=local.check_current_cold_boot()
     if generation:
         manifest,stream,cp=generation_source(a)
-        work=generation_scope(a,local,current,cp)
+        work=generation_scope(a,local,current,cp,admitted_source=(manifest,stream,cp))
         if "discovery_driver_sha256" in work:
             require(runtime["driver_sha256"]==work["discovery_driver_sha256"],"same admitted discovery driver")
         prepared=a.generation_prepared_sha256;shader=r["history_discovery_spv_sha256" if discovery else "weld_generation_spv_sha256" if weld_requested(a) else "generation_spv_sha256"]
@@ -373,16 +373,17 @@ def validate_execution(a,core,d,r,root,*,skip_heavy_packet_parse=False):
                 previews=p["chain"]["previews"]
                 require(len(previews)==2 and sha(second_path)==previews[1]["packet_sha256"],"registered chained dispatch bytes")
         else:
-            q=json.loads(packet.read_bytes())
+            raw=packet.read_bytes()
             # Import the exact preflight-bound packet owner, not a legacy v1 literal.
             import importlib.util
             spec=importlib.util.spec_from_file_location("registered_history_discovery_packet",a.core/"gpu_dashi_x369_packet.py")
             mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+            q=getattr(mod,"decode_history_discovery",json.loads)(raw)
             shards,extent=mod.history_discovery_shards(q)
             require(all(p.get(k)==v for k,v in extent.items()),"registered weighted discovery scope")
             from scripts import x369_history_chain as chain
             if chain.requested(a):
-                n,stages,cap=chain.packets(a,p,manifest,mod,packet.read_bytes(),(path.parent/"next-dispatch.json").read_bytes())
+                n,stages,cap=chain.packets(a,p,manifest,mod,raw,(path.parent/"next-dispatch.json").read_bytes(),first_stage=(shards,extent))
                 require(p["next_extent"]==stages[1][1] and p["discovery_workspace_capacity"]==cap and
                     type(p["chain_registration_seconds"]) in (int,float) and p["chain_registration_seconds"]>0,
                     "exact registered two-acquisition capacity")
@@ -401,6 +402,7 @@ def validate_execution(a,core,d,r,root,*,skip_heavy_packet_parse=False):
     require(os.environ.get("X369_REQUIRE_HEADLESS")!="1","explicit headless policy cannot be overridden")
     live=snapshot(local.device)
     delta(p["display_client"],live)  # same compositor/client lifetime, read-only
+    if admitted is not None and generation:admitted['generation_source']=(manifest,stream,cp)
     return p
 
 def wait_observed(process,monitor,observer,timeout):

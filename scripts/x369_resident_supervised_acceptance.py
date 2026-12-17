@@ -213,10 +213,10 @@ def child(a):
     if a.guard_fd is None or not os.path.samestat(os.fstat(a.guard_fd),p.stat()):
         raise ValueError("inherited existing supervisor guard required")
     fcntl.flock(a.guard_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    display=None
+    display=None;admitted={}
     if a.display_candidate is not None:
         from scripts.x369_packed_display_execution import validate_execution
-        display=validate_execution(a,core,d,r,ROOT,skip_heavy_packet_parse=True)
+        display=validate_execution(a,core,d,r,ROOT,skip_heavy_packet_parse=True,admitted=admitted)
     sys.path.insert(0,str(core))
     if display is not None and display["workload"]["minutes"]:
         from scripts.x369_packed_credit_campaign import execute
@@ -272,14 +272,20 @@ def child(a):
     elif discovery:
         if display is None or display["workload"]["kind"]!="history-discovery":
             raise ValueError("weighted discovery requires reviewed display candidate")
-        manifest,stream,cp=generation_source(a)
+        manifest,stream,cp=admitted['generation_source'] if 'generation_source' in admitted else generation_source(a)
         binary=d/"rust"/"release"/"x369_corpus"
         raw=(a.display_candidate.parent/"dispatch.json").read_bytes()
         packet_sha=hashlib.sha256(raw).hexdigest()
         if packet_sha!=display["packet_sha256"]:raise ValueError("weighted discovery dispatch identity")
-        packet=json.loads(raw);shards,discovery_extent=history_discovery_shards(packet)
+        import gpu_dashi_x369_packet as packet_module
+        packet=getattr(packet_module,'decode_history_discovery',json.loads)(raw);shards,discovery_extent=history_discovery_shards(packet)
         if any(display.get(k)!=v for k,v in discovery_extent.items()):
             raise ValueError("registered weighted discovery page extent")
+        chain_prepared=None
+        if getattr(a,"weld_next_prepared",None) is not None:
+            from scripts import x369_history_chain as chain
+            second=(a.display_candidate.parent/"next-dispatch.json").read_bytes()
+            chain_prepared=chain.packets(a,display,manifest,packet_module,raw,second,first_stage=(shards,discovery_extent))
         kind="x369_ternary_history_discovery";shader_sha=r["history_discovery_spv_sha256"]
     elif generation:
         manifest,stream,cp=generation_source(a)
@@ -328,7 +334,7 @@ def child(a):
         if discovery and getattr(a,"weld_next_prepared",None) is not None:
             from scripts import x369_history_chain as chain
             import gpu_dashi_x369_packet as packet_module
-            chain.run(a,binary,manifest,stream,cp,display,handles,owner,packet_module,ResidentX369,shader_sha,began)
+            chain.run(a,binary,manifest,stream,cp,display,handles,owner,packet_module,ResidentX369,shader_sha,began,prepared=chain_prepared)
             return
         if discovery:
             # Every shard is validated before the lease is armed. The
@@ -541,8 +547,9 @@ def child(a):
 
 def parent(a):
     core,d,r=preflight(a)
-    if a.credit_prepared is not None:credit_source(a)
-    if a.generation_prepared is not None:generation_source(a)
+    if a.display_candidate is None:
+        if a.credit_prepared is not None:credit_source(a)
+        if a.generation_prepared is not None:generation_source(a)
     if a.guard_fd is not None:raise ValueError("guard is supervisor-owned")
     display=None;monitor=None
     if a.display_candidate is not None:
