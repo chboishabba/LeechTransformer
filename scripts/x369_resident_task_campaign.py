@@ -1,5 +1,6 @@
-"""Formalism-aligned GPU-resident TaskArchitecture campaign (width=384 decoupled
-from lexical_width, exact trajectory scoring, persistent compatible bank, and gen).
+"""Experimental population search. Evaluation is excluded from selection coverage.
+The model bank contains survivors of the last batch only. It cannot be
+used as a cumulative TaskArchitecture credit checkpoint.
 """
 import argparse
 import hashlib
@@ -86,6 +87,20 @@ def mutate_from_bank(rng: np.random.Generator, bank: np.ndarray, total: int, wid
     return out
 
 
+def coverage(total, length, batch, rounds, models, wall):
+    """Count positions, never infer distinct source identities from positions."""
+    if min(total, length - 1, batch, rounds, models, wall) <= 0:
+        raise ValueError("empty campaign or invalid duration")
+    batches = (total + batch - 1) // batch
+    cycles, tail = divmod(rounds, batches)
+    visits = (cycles * total + min(tail * batch, total)) * (length - 1)
+    positions = min(total * (length - 1), visits)
+    return dict(selection_positions=positions, replay_positions=visits - positions,
+                candidate_visits=models * visits, evaluation_positions=total * (length - 1),
+                selection_positions_per_wall_second=positions / wall,
+                distinct_source_transitions=None, cumulative_training_qualified=False)
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--core", type=Path, required=True)
@@ -106,6 +121,9 @@ def main() -> int:
     p.add_argument("--expected-pci-bdf", default="0000:01:00.0")
     a = p.parse_args()
 
+    t_wall0 = time.perf_counter()
+    if not (1 <= a.bank_size <= a.models and a.rounds > 0 and a.batch_windows > 0):
+        p.error("invalid population, round count or batch size")
     sys.path.insert(0, str(a.core.resolve()))
     from gpu_dashi_h4_resident import ResidentTask
     from gpu_vulkan_dispatcher import VulkanDispatchConfig, create_vulkan_handles
@@ -115,10 +133,15 @@ def main() -> int:
     lex_w = 1
     while 3 ** lex_w < vocab:
         lex_w += 1
-    corpus_id = a.corpus_id or hashlib.sha256(a.tokens.read_bytes()[:4096]).hexdigest()
+    corpus_id = a.corpus_id
+    digest = hashlib.sha256()
+    with a.tokens.open("rb") as stream:
+        for block in iter(lambda: stream.read(4 << 20), b""):
+            digest.update(block)
+    source_sha256 = digest.hexdigest()
+    corpus_id = corpus_id or source_sha256
     rng = np.random.default_rng(a.seed)
 
-    t_wall0 = time.perf_counter()
     handles = create_vulkan_handles(
         VulkanDispatchConfig(
             device_index=a.device_index,
@@ -215,13 +238,20 @@ def main() -> int:
         gen_verify["gen_tok_per_s"] = gpu_gen["gen_tok_per_s"]
 
     wall_seconds = time.perf_counter() - t_wall0
+    counts = coverage(total_win, win_len, a.batch_windows, a.rounds, a.models, wall_seconds)
+    if counts["candidate_visits"] != total_eval_transitions:
+        raise RuntimeError("candidate work accounting mismatch")
     summary = {
-        "schema": "x369.resident-task-campaign.v1",
+        **counts,
+        "source_sha256": source_sha256,
+        "objective": "experimental_population_last_batch",
+        "batch_windows": a.batch_windows,
+        "schema": "x369.resident-task-campaign.v2",
         "width": a.width,
         "lexical_width": lex_w,
         "experts": a.experts,
         "windows": total_win,
-        "transitions": transitions,
+        "corpus_transitions": transitions,
         "rounds": a.rounds,
         "models_per_round": a.models,
         "active_seconds": active_seconds,
