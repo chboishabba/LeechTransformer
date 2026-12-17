@@ -36,3 +36,13 @@ class GeometryTrace(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_admitted(None, self.raw, self.expected, packet_sha256="wrong",
                             reference_sha256="wrong", shader_sha256="wrong")
+
+    def test_verified_bytes(self):
+        from scripts.x369_geometry_trace import trace_bytes
+        with self.assertRaises(ValueError):
+            trace_bytes(self.result)
+        self.result["verified_trace_sha256"] = check_trace(self.packet, self.expected, self.result)
+        self.assertEqual(trace_bytes(self.result), (self.expected, self.expected))
+        self.result["outputs"][0, 0, 0] = 1
+        with self.assertRaises(ValueError):
+            trace_bytes(self.result)

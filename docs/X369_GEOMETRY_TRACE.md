@@ -1,6 +1,6 @@
 # Source geometry and packed recurrent trace
 
-The reference implementation is [CORE 0ba6952](https://github.com/chboishabba/dashiCORE/blob/0ba6952f5be327d67d140c2142408c153a13a48d/native_fourier/src/x369_task_geometry.rs).
+The reference implementation is [CORE c113804](https://github.com/chboishabba/dashiCORE/blob/c1138047f94a44a649cf679e73aaa0b47783efeb/native_fourier/src/x369_task_geometry.rs).
 This is a bounded host learning and device correspondence path. The population
 experiment is separate. Neither path establishes sustained qualification.
 
@@ -65,3 +65,12 @@ Use the original native source checkout and offline dependencies for
 `cargo test --lib x369` in native_fourier. In LeechTransformer run
 `python -m unittest scripts.test_x369_geometry_trace scripts.test_x369_task_coverage`.
 These checks do not launch the device.
+
+Use WordStream.append_verified for a device-checked transaction. Construct
+FieldEpisode with the same source projection as append_source. The latter
+and append alone are host controls. The callback receives the request and
+independent reference before publication. Register both digests, execute
+verify_admitted in the supervised child and return trace_bytes(result) over
+the caller's authenticated channel. Only actual output and history bytes
+matching the independent native execution advance the in-memory bank.
+The application must implement that channel and durable checkpoint storage.

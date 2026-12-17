@@ -70,3 +70,14 @@ def verify_admitted(handles, raw, expected, *, packet_sha256, reference_sha256, 
         return result
     finally:
         resident.close()
+
+
+def trace_bytes(result):
+    """Return actual device bytes for WordStream.append_verified's callback."""
+    if not result.get("verified_trace_sha256"):
+        raise ValueError("unverified device trace")
+    streams = tuple(np.asarray(result[key], dtype="<u4").tobytes()
+                    for key in ("outputs", "histories"))
+    if any(sha256(data).hexdigest() != result["verified_trace_sha256"] for data in streams):
+        raise ValueError("changed trace after verification")
+    return streams
