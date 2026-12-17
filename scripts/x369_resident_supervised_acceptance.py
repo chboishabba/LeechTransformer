@@ -161,7 +161,8 @@ def weld_source(a):
     require(a.block_input is None and a.repair_requests is None,"combined scope excludes other native owners")
     if requested(a):
         require(a.generation_steps is None and a.generation_prompt is None,"discovery does not generate")
-        require(sha(root/"discovery-plan.json")==q["discovery_plan"]["sha256"],"qualified weighted discovery packet identity")
+        name=q["discovery_plan"].get("filename","discovery-plan.json")
+        require(name in ("discovery-plan.bin","discovery-plan.json") and sha(root/name)==q["discovery_plan"]["sha256"],"qualified weighted discovery packet identity")
     else:
         require(type(a.generation_steps) is int and 1<=a.generation_steps<=4096 and
             a.generation_prompt and len(a.generation_prompt)<=64 and

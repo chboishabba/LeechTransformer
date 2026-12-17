@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from scripts.x369_packed_display_plan import require,sha
 from scripts import x369_history_device_discovery as owner
-from scripts.x369_discovery_generation import CHAIN_CORE,PREV_DOMAIN_CORE,PACKED_DISCOVERY_CORE,training_completion
+from scripts.x369_discovery_generation import CHAIN_CORE,PREV_DOMAIN_CORE,PACKED_DISCOVERY_CORE,LEGACY_PACKED_CORE,training_completion
 from scripts.x369_history_extension import validate_source_union
 
 def requested(a):return getattr(a,"weld_next_prepared",None) is not None
@@ -42,13 +42,13 @@ def describe(a,m,n,first,second):
         previews=[first,second])
 
 def register(a,binary,m,delta,cp,tmp):
-    require(a.core_head in (CHAIN_CORE,PREV_DOMAIN_CORE) and owner.extension(a) and a.weld_reuse_workspace,
+    require(a.core_head in (CHAIN_CORE,LEGACY_PACKED_CORE,PREV_DOMAIN_CORE) and owner.extension(a) and a.weld_reuse_workspace,
         "exact chained native successor and disjoint extension")
     n,delta2,dev2=source(a,m)
     # A preview is already the original native learner in record mode.
     # Reopen the predecessor independently, but do not run that same
     # learner a second time just to rediscover the first packet.
-    packed=a.core_head==PACKED_DISCOVERY_CORE
+    packed=a.core_head in (PACKED_DISCOVERY_CORE,LEGACY_PACKED_CORE)
     owner.reopen_predecessor(a,binary,m,cp)
     first=preview(binary,m,delta,a.generation_prepared/"development.tokens",cp,
         m["extension"]["parent_training_identity"],tmp/"first",packed=packed)

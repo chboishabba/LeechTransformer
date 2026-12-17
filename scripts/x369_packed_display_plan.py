@@ -111,8 +111,8 @@ def prepare(a):
         with tempfile.TemporaryDirectory(prefix="x369-history-discovery-") as tmp:
             if chained:chain_info,raw,next_raw=chain.register(a,binary,manifest,stream,cp,Path(tmp))
             else:
-                from scripts.x369_discovery_generation import PACKED_DISCOVERY_CORE
-                name="dispatch.bin" if a.core_head==PACKED_DISCOVERY_CORE and history_device.extension(a) else "dispatch.json"
+                from scripts.x369_discovery_generation import PACKED_DISCOVERY_CORE,LEGACY_PACKED_CORE
+                name="dispatch.bin" if a.core_head in (PACKED_DISCOVERY_CORE,LEGACY_PACKED_CORE) else "dispatch.json"
                 raw=history_device.plan(a,binary,manifest,stream,cp,Path(tmp)/name)
         import importlib.util
         spec=importlib.util.spec_from_file_location("admitted_history_discovery_packet",core/"gpu_dashi_x369_packet.py")

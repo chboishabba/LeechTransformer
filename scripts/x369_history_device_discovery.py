@@ -58,9 +58,12 @@ def plan(a,binary,m,stream,cp,path):
         from scripts.x369_native_corpus_run import verified
         root=a.weld_qualification.resolve(strict=True)
         q=verified(root/"receipt.json",a.weld_qualification_sha256)
-        source=root/"discovery-plan.json"
+        require(q["discovery_plan"].get("filename")=="discovery-plan.bin",
+            "legacy JSON discovery qualification: requalify with the packed native producer")
+        source=root/"discovery-plan.bin"
         require(digest(source)==q["discovery_plan"]["sha256"],"exact qualified discovery packet")
         raw=source.read_bytes()
+        require(raw.startswith(b"X369DP01"),"qualified packed discovery magic")
         with path.open("xb") as f:f.write(raw)
         return raw
     subprocess.run(list(map(str,cmd)),check=True,timeout=300)

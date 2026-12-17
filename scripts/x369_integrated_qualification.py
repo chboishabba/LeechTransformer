@@ -79,10 +79,10 @@ def qualify(a):
     spec=importlib.util.spec_from_file_location("admitted_x369_packet",a.core/"gpu_dashi_x369_packet.py")
     mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
     def discovery_capacity():
-        discovery=out/"discovery-plan.json"
+        discovery=out/"discovery-plan.bin"
         native("discovery-plan",["history-discovery-plan",train,discovery,*limits])
-        packet=json.loads(discovery.read_text());_,extent=mod.history_discovery_shards(packet)
-        state["discovery_plan"]=dict(sha256=digest(discovery),packet_schema=packet["schema"],
+        packet=mod.decode_history_discovery(discovery.read_bytes());_,extent=mod.history_discovery_shards(packet)
+        state["discovery_plan"]=dict(filename=discovery.name,sha256=digest(discovery),packet_schema=packet["schema"],
             candidates=extent["candidate_count"],weighted_rows=extent["weighted_rows"],
             discovery_pages=extent["discovery_pages"],discovery_shards=extent["discovery_shards"],
             score_rows=extent["score_rows"],
@@ -140,7 +140,7 @@ def qualify(a):
         p2,b2,_,_=admitted(a)
         require(p2==p and b2==b and digest(train)==p["splits"]["train"]["sha256"] and
             digest(dev)==p["splits"]["development"]["sha256"] and
-            digest(out/"discovery-plan.json")==state["discovery_plan"]["sha256"],"admitted input or discovery plan changed")
+            digest(out/"discovery-plan.bin")==state["discovery_plan"]["sha256"],"admitted input or discovery plan changed")
         require(digest(model)==persist["weld_model"]["sha256"] and digest(credit)==persist["weld_credit"]["sha256"],
             "published model/credit changed")
     stage("identity",final)
