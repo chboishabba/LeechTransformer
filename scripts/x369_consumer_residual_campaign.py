@@ -64,11 +64,15 @@ def make_aligned_structured_bank(rng: np.random.Generator, count: int, lex_w: in
         models[m, 5] = int(rng.integers(0, lex_w))
         for e in range(experts):
             eb = 6 + e * 10
-            trits = rng.integers(-1, 2, size=8, dtype=np.int32)
-            if e == 0 and np.all(trits[:3] == 0):
-                trits[0] = 1
-            if e == 0 and trits[7] == 0:
-                trits[7] = 1
+            if m == 0 and e == 0:
+                # Collision-free trialectic + cross-block carrier: f0=+1, t1=+1 on blk 0, t2=+1 on blk 1..15
+                trits = np.array([1, 0, 0, 0, 0, 0, 0, 1], dtype=np.int32)
+            else:
+                trits = rng.integers(-1, 2, size=8, dtype=np.int32)
+                if e == 0 and np.all(trits[:3] == 0):
+                    trits[0] = 1
+                if e == 0 and trits[7] == 0:
+                    trits[7] = 1
             models[m, eb:eb + 8] = trits.view(np.uint32)
             models[m, eb + 8] = np.int32(1).view(np.uint32)  # t2 = +1 cross-block i-24 transport
         models[m, 42] = np.int32(1).view(np.uint32)  # expert 0 active (+1)
