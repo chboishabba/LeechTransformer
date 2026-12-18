@@ -116,6 +116,11 @@ def main() -> int:
     rng = np.random.default_rng(a.seed)
     models = make_aligned_structured_bank(rng, a.bank_models, lex_w, vocab, a.experts)
 
+    lease_info = None
+    if a.lease_state is not None:
+        from scripts.x369_device_lease import local_lease
+        lease_info = {"lease_state_path": str(a.lease_state), "local_lease": local_lease()}
+
     t0 = time.perf_counter()
     handles = create_vulkan_handles(
         VulkanDispatchConfig(
@@ -158,21 +163,24 @@ def main() -> int:
     # Shared-forward SWAR state export on RX 580 for reverse-solving & consumer ceilings
     train_states_path = a.output / "train_states.bin"
     dev_states_path = a.output / "dev_states.bin"
+    t_swar0 = time.perf_counter()
     try:
-        rs = ResidentStructuredStates(handles, win_len=win_len, max_batch_windows=max(a.batch_windows, dev_win))
-        tr_chunks = []
-        for s in range(0, n_train, a.batch_windows):
-            e = min(s + a.batch_windows, n_train)
-            st, ms = rs.export_states(mm["tokens"][s:e].astype(np.uint32), best_model)
-            gpu_ms += ms
-            tr_chunks.append(st)
+        rs = ResidentStructuredStates(handles, win_len=win_len, max_batch_windows=max(a.batch_windows, dev_win),
+                                      workspace_limit=512 << 20)
+        with train_states_path.open("wb") as f_st:
+            for s in range(0, n_train, a.batch_windows):
+                e = min(s + a.batch_windows, n_train)
+                st, ms = rs.export_states(mm["tokens"][s:e].astype(np.uint32), best_model)
+                gpu_ms += ms
+                f_st.write(st.astype("<u4").tobytes())
         dev_st, ms_dev = rs.export_states(dev_mm["tokens"][:dev_win].astype(np.uint32), best_model)
         gpu_ms += ms_dev
-        atomic_write_bytes(train_states_path, np.concatenate(tr_chunks, axis=0).astype("<u4").tobytes())
         atomic_write_bytes(dev_states_path, dev_st.astype("<u4").tobytes())
     finally:
         if rs is not None:
             rs.close()
+    swar_seconds = time.perf_counter() - t_swar0
+    swar_tok_per_s = (n_train * (win_len - 1)) / swar_seconds if swar_seconds > 0 else 0.0
 
     try:
         model_bin = a.output / "structured_model.bin"
@@ -235,6 +243,9 @@ def main() -> int:
         "dev_windows": dev_win,
         "wall_seconds": wall_seconds,
         "gpu_submit_to_fence_ms": gpu_ms,
+        "swar_shared_forward_seconds": swar_seconds,
+        "swar_shared_forward_tok_per_s": swar_tok_per_s,
+        "lease_info": lease_info,
         "commit": commit_out,
         "gpu_dev_eval": gpu_dev_eval,
         "rust_dev_eval": rust_dev_eval,
