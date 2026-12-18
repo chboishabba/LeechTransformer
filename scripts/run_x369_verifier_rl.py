@@ -60,7 +60,7 @@ def gpu_generate_batch(rs, fp, prompts: list[list[int]], best_model: np.ndarray,
         st = st.reshape(n, win_len - 1, 12, 2)
         step_st = np.zeros((n, 12, 2), dtype=np.uint32)
         for i in range(n):
-            idx = max(0, cur_pos[i] - 1)
+            idx = min(cur_pos[i], win_len - 2)
             step_st[i] = st[i, idx]
         if t == 0:
             first_states[:] = step_st

@@ -25,7 +25,7 @@ def open_history_tokens(path: Path) -> tuple[int, int, int, np.memmap]:
     return vocab, total_win, win_len, mm
 
 
-def gpu_generate_batch(rs, fp, prompts: np.ndarray, best_model: np.ndarray, steps: int, win_len: int) -> tuple[np.ndarray, float]:
+def gpu_generate_batch(rs, fp, prompts: np.ndarray, best_model: np.ndarray, steps: int, win_len: int, domain_id: int = 0) -> tuple[np.ndarray, float]:
     """Autoregressive GPU generation using ResidentStructuredStates + ResidentFibrePredict."""
     n_batch = int(prompts.shape[0])
     seq = np.zeros((n_batch, win_len), dtype=np.uint32)
@@ -41,9 +41,9 @@ def gpu_generate_batch(rs, fp, prompts: np.ndarray, best_model: np.ndarray, step
         st, ms1 = rs.export_states(seq, best_model)
         total_ms += ms1
         st = st.reshape(n_batch, win_len - 1, 12, 2)
-        step_idx = max(0, pos - 1)
+        step_idx = min(pos, win_len - 2)
         step_st = np.ascontiguousarray(st[:, step_idx, :, :])
-        preds, ms2 = fp.predict_rows(step_st, n_batch)
+        preds, ms2 = fp.predict_rows(step_st, n_batch, domain_id=domain_id)
         total_ms += ms2
         generated[:, t] = preds
         if pos + 1 < win_len:
@@ -188,11 +188,13 @@ def main() -> int:
                 handles, win_len=dev_wlen, max_batch_windows=512, workspace_limit=256 << 20
             )
             try:
+                DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4}
                 for hp in sorted(a.heldouts_dir.glob("heldout_*.tokens")):
                     _, h_win, _, h_mm = open_history_tokens(hp)
                     h_st, _ = rs_h.export_states(h_mm["tokens"][:h_win].astype(np.uint32), best_model)
                     h_tgt = h_mm["tokens"][:h_win, 1:].reshape(-1).astype(np.uint32)
-                    h_res = rf.eval_table(h_st, h_tgt, tbl_u32, tbl_mask, tbl_fb)
+                    did = DOMAIN_IDS.get(hp.stem, 0)
+                    h_res = rf.eval_table(h_st, h_tgt, tbl_u32, tbl_mask, tbl_fb, domain_id=did)
                     domain_evals[hp.stem] = {
                         "tokens": h_res["tokens"],
                         "exact_tokens": h_res["exact_tokens"],
