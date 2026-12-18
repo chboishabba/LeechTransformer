@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Cumulative multi-shard RX 580 acquisition with zero-thrash piped FibreSplitCounts + ResidentFibreReadout."""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+import numpy as np
+
+
+def open_history_tokens(path: Path) -> tuple[int, int, int, np.memmap]:
+    with path.open("rb") as f:
+        hdr = f.readline().decode("utf-8").split()
+    assert hdr[0] == "X369HISTORY1", f"requires X369HISTORY1 in {path}"
+    vocab, total_win, win_len = int(hdr[1]), int(hdr[2]), int(hdr[3])
+    with path.open("rb") as f:
+        hdr_len = len(f.readline())
+    dtype = np.dtype([("group", "<u4"), ("tokens", "<u2", (win_len,))])
+    mm = np.memmap(path, dtype=dtype, mode="r", offset=hdr_len, shape=(total_win,))
+    return vocab, total_win, win_len, mm
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--core", type=Path, required=True)
+    ap.add_argument("--binary", type=Path, required=True)
+    ap.add_argument("--base-tokens", type=Path, required=True)
+    ap.add_argument("--shards-dir", type=Path, required=True)
+    ap.add_argument("--dev-tokens", type=Path, required=True)
+    ap.add_argument("--model-bin", type=Path, required=True)
+    ap.add_argument("--output", type=Path, required=True)
+    ap.add_argument("--batch-windows", type=int, default=2048)
+    ap.add_argument("--lease-state", type=Path, default=None)
+    ap.add_argument("--device-index", type=int, default=0)
+    ap.add_argument("--expected-pci-bdf", default="0000:01:00.0")
+    ap.add_argument("--reset", action="store_true")
+    a = ap.parse_args()
+
+    sys.path.insert(0, str(a.core))
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from gpu_dashi_h4_resident import ResidentFibreReadout, ResidentStructuredStates
+    from gpu_vulkan_dispatcher import VulkanDispatchConfig, create_vulkan_handles
+
+    lease_info = None
+    if a.lease_state is not None:
+        from scripts.x369_device_lease import local_lease
+        ll = local_lease()
+        lease_info = {"lease_state_path": str(a.lease_state), "boot_id": getattr(ll, "boot_id", str(ll))}
+
+    a.output.mkdir(parents=True, exist_ok=True)
+    state_dir = a.output / "durable_state"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    if a.reset:
+        for fn in ("fibre_counts.bin", "fibre_table.bin"):
+            (state_dir / fn).unlink(missing_ok=True)
+
+    best_model = np.frombuffer(a.model_bin.read_bytes(), dtype="<u4").copy()
+    dev_vocab, dev_win, dev_wlen, dev_mm = open_history_tokens(a.dev_tokens)
+    dev_targets_u32 = dev_mm["tokens"][:dev_win, 1:].reshape(-1).astype(np.uint32)
+
+    shard_paths = [a.base_tokens] + sorted(a.shards_dir.glob("shard_*.tokens"))
+    assert len(shard_paths) >= 1
+
+    t0 = time.perf_counter()
+    handles = create_vulkan_handles(
+        VulkanDispatchConfig(
+            device_index=a.device_index,
+            memory_mode="device_local",
+            expected_pci_bdf=a.expected_pci_bdf,
+            queue_policy="graphics_compute_required",
+        )
+    )
+
+    dev_states_path = a.output / "dev_states.bin"
+    rs = ResidentStructuredStates(
+        handles,
+        win_len=dev_wlen,
+        max_batch_windows=max(a.batch_windows, dev_win),
+        workspace_limit=512 << 20,
+    )
+    try:
+        dev_st, _ = rs.export_states(dev_mm["tokens"][:dev_win].astype(np.uint32), best_model)
+        dev_states_path.write_bytes(dev_st.astype("<u4").tobytes())
+    finally:
+        rs.close()
+
+    cmd = [
+        str(a.binary), "fibre-accum-pipe",
+        str(state_dir), str(a.dev_tokens), str(dev_states_path),
+        *[str(p) for p in shard_paths],
+    ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=False)
+    assert proc.stdin is not None and proc.stdout is not None
+
+    total_swar_ms = 0.0
+    total_fw_sec = 0.0
+    total_new_transitions = 0
+    rs = ResidentStructuredStates(
+        handles,
+        win_len=dev_wlen,
+        max_batch_windows=a.batch_windows,
+        workspace_limit=512 << 20,
+    )
+    try:
+        for spath in shard_paths:
+            vocab, n_win, win_len, mm = open_history_tokens(spath)
+            assert vocab == dev_vocab and win_len == dev_wlen
+            t_fw0 = time.perf_counter()
+            for s in range(0, n_win, a.batch_windows):
+                e = min(s + a.batch_windows, n_win)
+                st, ms = rs.export_states(mm["tokens"][s:e].astype(np.uint32), best_model)
+                total_swar_ms += ms
+                proc.stdin.write(st.astype("<u4").tobytes())
+            total_fw_sec += time.perf_counter() - t_fw0
+            total_new_transitions += n_win * (win_len - 1)
+    finally:
+        rs.close()
+        proc.stdin.close()
+
+    out_bytes = proc.stdout.read()
+    proc.wait()
+    if proc.returncode != 0:
+        raise RuntimeError(f"fibre-accum-pipe failed with rc={proc.returncode}")
+    accum_res = json.loads(out_bytes.decode("utf-8"))
+
+    tbl_bytes = (state_dir / "fibre_table.bin").read_bytes()
+    tbl_mask = int.from_bytes(tbl_bytes[:4], "little")
+    tbl_fb = int.from_bytes(tbl_bytes[4:8], "little")
+    tbl_u32 = np.frombuffer(tbl_bytes, dtype="<u4", offset=8)
+    rf = ResidentFibreReadout(
+        handles,
+        max_rows=max(16384, int(dev_targets_u32.shape[0])),
+        table_u32_len=max(1 << 23, int(tbl_u32.shape[0])),
+        workspace_limit=max(256 << 20, int(tbl_u32.shape[0]) * 10 + (32 << 20)),
+    )
+    try:
+        gpu_fr = rf.eval_table(dev_st, dev_targets_u32, tbl_u32, tbl_mask, tbl_fb)
+    finally:
+        rf.close()
+        handles.close()
+
+    summary = {
+        "schema": "x369.scaled-shards-campaign.v3",
+        "lease_info": lease_info,
+        "total_shards": len(shard_paths),
+        "shard_transitions": accum_res["shard_transitions"],
+        "total_transitions": accum_res["total_transitions"],
+        "total_entries": accum_res["total_entries"],
+        "table_slots": accum_res["table_slots"],
+        "swar_forward_ms": total_swar_ms,
+        "swar_forward_tok_per_s": total_new_transitions / total_fw_sec if total_fw_sec > 0 else 0.0,
+        "rust_dev_exact": accum_res["dev_exact"],
+        "gpu_dev_exact": gpu_fr["exact_tokens"],
+        "dev_total": gpu_fr["tokens"],
+        "dev_exact_pct": round(100.0 * gpu_fr["exact_tokens"] / max(1, gpu_fr["tokens"]), 4),
+        "gpu_readout_ms": gpu_fr["submit_to_fence_ms"],
+        "gpu_fibre_readout_parity": (gpu_fr["exact_tokens"] == accum_res["dev_exact"]),
+        "total_wall_seconds": time.perf_counter() - t0,
+    }
+    (a.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
