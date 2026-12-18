@@ -60,33 +60,41 @@ def main() -> int:
     buf: list[tuple[int, bytes]] = []
     dom_counts: dict[str, int] = {}
     shards = []
-
+    # Balance by window count: each round-robin turn pulls up to 64 windows per domain
     while active and shard_idx <= args.max_shards:
         next_active = []
         for dom, it in active:
-            try:
-                text = next(it)
-            except StopIteration:
-                continue
-            next_active.append((dom, it))
-            gid += 1
-            tagged_gid = (DOMAIN_IDS[dom] << 24) | (gid & 0xFFFFFF)
-            ids = sp.encode(text, out_type=int)
-            for off in range(0, len(ids) - win_len + 1, win_len):
-                tb = struct.pack(f"<{win_len}H", *ids[off : off + win_len])
-                if tb in seen:
-                    continue
-                seen.add(tb)
-                buf.append((tagged_gid, tb))
-                dom_counts[dom] = dom_counts.get(dom, 0) + 1
-                if len(buf) >= args.shard_windows:
-                    out_p = args.output_dir / f"shard_{shard_idx:02d}.tokens"
-                    write_history_shard(out_p, vocab, win_len, buf)
-                    shards.append({"shard": shard_idx, "path": str(out_p), "windows": len(buf)})
-                    buf.clear()
-                    shard_idx += 1
-                    if shard_idx > args.max_shards:
-                        break
+            pulled = 0
+            exhausted = False
+            while pulled < 64:
+                try:
+                    text = next(it)
+                except StopIteration:
+                    exhausted = True
+                    break
+                gid += 1
+                tagged_gid = (DOMAIN_IDS[dom] << 24) | (gid & 0xFFFFFF)
+                ids = sp.encode(text, out_type=int)
+                for off in range(0, len(ids) - win_len + 1, win_len):
+                    tb = struct.pack(f"<{win_len}H", *ids[off : off + win_len])
+                    if tb in seen:
+                        continue
+                    seen.add(tb)
+                    buf.append((tagged_gid, tb))
+                    dom_counts[dom] = dom_counts.get(dom, 0) + 1
+                    pulled += 1
+                    if len(buf) >= args.shard_windows:
+                        out_p = args.output_dir / f"shard_{shard_idx:02d}.tokens"
+                        write_history_shard(out_p, vocab, win_len, buf)
+                        shards.append({"shard": shard_idx, "path": str(out_p), "windows": len(buf)})
+                        buf.clear()
+                        shard_idx += 1
+                        if shard_idx > args.max_shards:
+                            break
+                if shard_idx > args.max_shards:
+                    break
+            if not exhausted:
+                next_active.append((dom, it))
             if shard_idx > args.max_shards:
                 break
         active = next_active
