@@ -80,6 +80,7 @@ def main() -> int:
     ap.add_argument("--binary", type=Path, required=True)
     ap.add_argument("--state-dir", type=Path, required=True)
     ap.add_argument("--shards-dir", type=Path, nargs="+", required=True)
+    ap.add_argument("--base-tokens", type=Path, default=None)
     ap.add_argument("--dev-tokens", type=Path, required=True)
     ap.add_argument("--qa-tokens", type=Path, required=True)
     ap.add_argument("--heldouts-dir", type=Path, required=True)
@@ -155,6 +156,8 @@ def main() -> int:
     rs_tr = ResidentStructuredStates(handles, win_len=dev_wlen, max_batch_windows=2048, workspace_limit=256 << 20)
 
     shard_paths = []
+    if a.base_tokens is not None and a.base_tokens.exists():
+        shard_paths.append(a.base_tokens)
     for sd in a.shards_dir:
         shard_paths.extend(sorted(sd.glob("*.tokens")))
 
@@ -162,7 +165,15 @@ def main() -> int:
     trained_transitions = 0
     gpu_train_ms = 0.0
     qt.upload_table(tbl_u32)
-    qt.zero_grads(num_mats)
+    # Vectorized seed of grad_buf from 44M-base weights (old_w * 4) so Epoch 1 refines rather than resets
+    if num_mats > 0:
+        w_words = tbl_u32[table_cap_u32:table_cap_u32 + num_mats * 36].reshape(num_mats, 36)[:, 4:36]
+        shifts = np.arange(0, 32, 2, dtype=np.uint32)[None, None, :]
+        codes = (w_words[:, :, None] >> shifts) & np.uint32(3)
+        seed_g = np.where(codes == 1, 4, np.where(codes == 2, -4, 0)).astype(np.int32).reshape(-1)
+        qt.upload_grads(seed_g)
+    else:
+        qt.zero_grads(num_mats)
     for ep in range(a.epochs):
         rem_win = a.train_windows_per_epoch
         for sp_path in shard_paths:

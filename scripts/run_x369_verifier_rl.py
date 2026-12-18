@@ -116,7 +116,7 @@ def main() -> int:
     a = ap.parse_args()
 
     sys.path.insert(0, str(a.core))
-    from gpu_dashi_h4_resident import ResidentFibrePredict, ResidentStructuredStates
+    from gpu_dashi_h4_resident import ResidentFibrePredict, ResidentQuotientTrain, ResidentStructuredStates
     from gpu_vulkan_dispatcher import VulkanDispatchConfig, create_vulkan_handles
 
     deck = json.loads(a.deck.read_text())[: a.max_lemmas]
@@ -215,6 +215,50 @@ def main() -> int:
             [str(a.binary), "fibre-export-overrides", str(a.state_dir), str(ov_path)], text=True
         ))
 
+        # Also reinforce verified multi-step transitions directly into TernaryQuotientClassifier weights via ResidentQuotientTrain
+        rl_states = []
+        rl_targets = []
+        for i, item in enumerate(deck):
+            rec = rl_records[i]
+            seed = rec.get("verified_seed")
+            if seed:
+                s_ids = seed_tok_map.get(seed, [])
+                if s_ids:
+                    cseq = np.zeros((1, win_len), dtype=np.uint32)
+                    p_ids = prompts[i][-win_len:]
+                    cseq[0, : len(p_ids)] = np.array(p_ids, dtype=np.uint32)
+                    cpos = len(p_ids) - 1
+                    for tok_t in s_ids:
+                        if cpos + 1 >= win_len:
+                            cseq[0, :-1] = cseq[0, 1:]
+                            cpos = win_len - 2
+                        st_c, _ = rs.export_states(cseq, best_model)
+                        st_c = st_c.reshape(1, win_len - 1, 12, 2)
+                        rl_states.append(st_c[0, min(cpos, win_len - 2)])
+                        rl_targets.append(tok_t)
+                        cseq[0, cpos + 1] = tok_t
+                        cpos += 1
+
+        qt_updated = 0
+        if rl_states:
+            tbl_mask_c = int.from_bytes((a.state_dir / "fibre_table.bin").read_bytes()[:4], "little")
+            tbl_u32_c = np.frombuffer((a.state_dir / "fibre_table.bin").read_bytes(), dtype="<u4", offset=8).copy()
+            cap_u32 = (tbl_mask_c + 1) * 4
+            n_mats = max(0, (int(tbl_u32_c.shape[0]) - cap_u32) // 36)
+            if n_mats > 0:
+                qt = ResidentQuotientTrain(handles, max_rows=len(rl_states),
+                                           table_u32_len=max(1 << 23, int(tbl_u32_c.shape[0])),
+                                           max_mats=n_mats,
+                                           workspace_limit=max(512 << 20, int(tbl_u32_c.shape[0]) * 10 + n_mats * 2048 + (64 << 20)))
+                try:
+                    qt.upload_table(tbl_u32_c)
+                    qt.zero_grads(n_mats)
+                    qt.train_batch_resident(np.stack(rl_states, axis=0), np.array(rl_targets, dtype=np.uint32), tbl_mask_c, cap_u32, domain_id=2)
+                    qt.apply_epoch(n_mats, cap_u32, thresh=1)
+                    qt_updated = len(rl_states)
+                finally:
+                    qt.close()
+
         # Reload table with Tag-7 overrides and verify full multi-step GPU generation compiles in Lean
         tbl_bytes2 = (a.state_dir / "fibre_table.bin").read_bytes()
         tbl_mask2 = int.from_bytes(tbl_bytes2[:4], "little")
@@ -251,6 +295,7 @@ def main() -> int:
         "lemmas_tested": len(deck),
         "pre_gpu_solved": pre_solved,
         "post_gpu_solved": post_gpu_solved,
+        "quotient_rl_updates": qt_updated,
         "lean_verified_overrides": len(overrides),
         "post_tag7_first_token_hits": post_first_tok_hits,
         "export_result": ov_res,

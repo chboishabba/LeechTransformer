@@ -270,29 +270,37 @@ def main() -> int:
                 for hp in sorted(a.heldouts_dir.glob("heldout_*.tokens")):
                     _, _, _, h_mm = open_history_tokens(hp)
                     did = DOMAIN_IDS.get(hp.stem, 0)
-                    if hp.stem == "heldout_qa_denoise":
-                        # Slice each Q/A or Repair prompt right up to "Answer:" / "Repair:"
+                    if hp.stem in ("heldout_qa_denoise", "heldout_lean", "heldout_agda", "heldout_openmath", "heldout_tinystories"):
+                        # Slice prompts at semantic boundaries per domain
                         find_code = (
                             "import json, sys, sentencepiece as spm\n"
                             "sp = spm.SentencePieceProcessor(model_file=sys.argv[1])\n"
+                            "stem = sys.argv[2]\n"
                             "out = []\n"
+                            "markers = {\n"
+                            "  'heldout_qa_denoise': ('Answer:', 'Repair:'),\n"
+                            "  'heldout_lean': (':= by', 'where', ':= '),\n"
+                            "  'heldout_agda': ('= ', 'where'),\n"
+                            "  'heldout_openmath': ('= ', 'So,', 'Thus,'),\n"
+                            "  'heldout_tinystories': ('. ', '! '),\n"
+                            "}.get(stem, ())\n"
                             "for r in json.load(sys.stdin):\n"
                             "  ids = [x for x in r if x != 0]\n"
                             "  txt = sp.decode(ids)\n"
-                            "  cut = len(ids)\n"
-                            "  for m in ('Answer:', 'Repair:'):\n"
-                            "    idx = txt.find(m)\n"
+                            "  cut = min(16, len(ids))\n"
+                            "  for m in markers:\n"
+                            "    idx = txt.find(m, 8)\n"
                             "    if idx != -1:\n"
-                            "      cut = len(sp.encode(txt[:idx + len(m)], out_type=int))\n"
-                            "      break\n"
+                            "      c = len(sp.encode(txt[:idx + len(m)], out_type=int))\n"
+                            "      if 4 <= c <= len(ids): cut = c; break\n"
                             "  out.append(ids[:cut])\n"
                             "print(json.dumps(out))\n"
                         )
-                        qa_prompts = json.loads(subprocess.check_output(
-                            ["python3", "-c", find_code, str(a.tokenizer)],
+                        dom_prompts = json.loads(subprocess.check_output(
+                            ["python3", "-c", find_code, str(a.tokenizer), hp.stem],
                             input=json.dumps(h_mm["tokens"][:2].tolist()), text=True, env=sp_env,
                         ))
-                        for p_ids in qa_prompts:
+                        for p_ids in dom_prompts:
                             p_arr = np.array([p_ids], dtype=np.uint32)
                             g_arr, _ = gpu_generate_batch(rs_g, fp, p_arr, best_model, a.gen_steps, dev_wlen, domain_id=did)
                             raw_samples.append((hp.stem, p_ids, g_arr[0].tolist()))
