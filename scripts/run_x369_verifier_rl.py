@@ -125,7 +125,16 @@ def main() -> int:
 
     encoded_prefixes = sp_batch_encode(a.tokenizer, [item["prefix"] for item in deck])
     prompts = [ids[-48:] if len(ids) > 48 else ids for ids in encoded_prefixes]
-    tactic_seeds = [" decide\n", " rfl\n", " simp\n", " omega\n", " ring\n"]
+    tactic_seeds = [
+        " decide\n",
+        " rfl\n",
+        " simp\n",
+        " omega\n",
+        " ring\n",
+        " norm_num\n",
+        " simp only []\n  decide\n",
+        " simp\n  rfl\n",
+    ]
     seed_tok_map = dict(zip(tactic_seeds, sp_batch_encode(a.tokenizer, tactic_seeds)))
 
     tbl_bytes = (a.state_dir / "fibre_table.bin").read_bytes()
@@ -176,8 +185,21 @@ def main() -> int:
             if found_seed is not None:
                 seed_ids = seed_tok_map.get(found_seed, [])
                 if seed_ids:
-                    klo, khi = keys_u32_k16(first_states[i])
-                    overrides[(klo, khi)] = seed_ids[0]
+                    # Record full multi-step tactic chain transitions (State_t -> tok_t)
+                    chain_seq = np.zeros((1, win_len), dtype=np.uint32)
+                    p_ids = prompts[i][-win_len:]
+                    chain_seq[0, : len(p_ids)] = np.array(p_ids, dtype=np.uint32)
+                    cpos = len(p_ids) - 1
+                    for tok_t in seed_ids:
+                        if cpos + 1 >= win_len:
+                            chain_seq[0, :-1] = chain_seq[0, 1:]
+                            cpos = win_len - 2
+                        st_c, _ = rs.export_states(chain_seq, best_model)
+                        st_c = st_c.reshape(1, win_len - 1, 12, 2)
+                        klo, khi = keys_u32_k16(st_c[0, min(cpos, win_len - 2)])
+                        overrides[(klo, khi)] = tok_t
+                        chain_seq[0, cpos + 1] = tok_t
+                        cpos += 1
             rl_records.append({
                 "idx": i,
                 "header": item["header"],
@@ -193,20 +215,32 @@ def main() -> int:
             [str(a.binary), "fibre-export-overrides", str(a.state_dir), str(ov_path)], text=True
         ))
 
-        # Reload table with Tag-7 overrides and verify GPU predictions match verified tactic first token
+        # Reload table with Tag-7 overrides and verify full multi-step GPU generation compiles in Lean
         tbl_bytes2 = (a.state_dir / "fibre_table.bin").read_bytes()
         tbl_mask2 = int.from_bytes(tbl_bytes2[:4], "little")
         tbl_fb2 = int.from_bytes(tbl_bytes2[4:8], "little")
         tbl_u32_2 = np.frombuffer(tbl_bytes2, dtype="<u4", offset=8)
         fp.upload_table(tbl_u32_2, tbl_mask2, tbl_fb2)
         post_preds, _ = fp.predict_rows(first_states, len(prompts))
+        post_toks, _ = gpu_generate_batch(rs, fp, prompts, best_model, a.gen_steps, win_len)
+        post_texts = sp_batch_decode(a.tokenizer, post_toks)
 
         post_first_tok_hits = 0
+        post_gpu_solved = 0
         for rec in rl_records:
+            idx_r = rec["idx"]
             if not rec["pre_ok"] and rec.get("verified_seed"):
                 seed_ids = seed_tok_map.get(rec["verified_seed"], [])
-                if seed_ids and (int(post_preds[rec["idx"]]) & 0xFFFF) == seed_ids[0]:
+                if seed_ids and (int(post_preds[idx_r]) & 0xFFFF) == seed_ids[0]:
                     post_first_tok_hits += 1
+            cand_lines = post_texts[idx_r].splitlines()
+            cand_post = cand_lines[0] if cand_lines else ""
+            ok_post, _ = check_lean_stdin(a.lean_runner, deck[idx_r]["prefix"] + " " + cand_post + "\n")
+            if not ok_post and len(cand_lines) >= 2:
+                ok_post, _ = check_lean_stdin(a.lean_runner, deck[idx_r]["prefix"] + " " + "\n".join(cand_lines[:2]) + "\n")
+            if ok_post:
+                post_gpu_solved += 1
+            rec["post_ok"] = ok_post
     finally:
         fp.close()
         rs.close()
@@ -216,6 +250,7 @@ def main() -> int:
         "schema": "x369.verifier-rl.v1",
         "lemmas_tested": len(deck),
         "pre_gpu_solved": pre_solved,
+        "post_gpu_solved": post_gpu_solved,
         "lean_verified_overrides": len(overrides),
         "post_tag7_first_token_hits": post_first_tok_hits,
         "export_result": ov_res,

@@ -104,6 +104,7 @@ def main() -> int:
     ap.add_argument("--expected-pci-bdf", default="0000:01:00.0")
     ap.add_argument("--reset", action="store_true")
     ap.add_argument("--eval-only", action="store_true")
+    ap.add_argument("--compositional", action="store_true")
     a = ap.parse_args()
 
     sys.path.insert(0, str(a.core))
@@ -160,7 +161,7 @@ def main() -> int:
     total_new_transitions = 0
     if not a.eval_only:
         cmd = [
-            str(a.binary), "fibre-accum-pipe",
+            str(a.binary), ("compositional-pipe" if a.compositional else "fibre-accum-pipe"),
             str(state_dir), str(a.dev_tokens), str(dev_states_path),
             *[str(p) for p in shard_paths],
         ]
