@@ -1,3 +1,43 @@
+## Controlling correction roadmap · 18 December
+
+Suspend the hour campaign. CORE 4c5e507 scores one sign-selected expert with
+shared history and bias. Its fixture selects expert zero with separate histories
+and omits bias. The two passing comparisons cannot establish correspondence.
+Leech 03ae7b7 retains random members, chooses on host and replaces files
+separately. Its 22/16128 and 258048 / 4.198 s are experimental observations.
+Do not resume those checkpoints as learned TaskModels.
+
+| Priority | Required evidence before closing |
+|---|---|
+| P0.1 | One TaskArchitecture and coefficient identity through WordStream, PackedTask, generation and reopen. Compare signed routes, all expert histories, readout and refusals on every step. Reject any drift. |
+| P0.2 | Pin the architecture federation teacher, tokenizer, splits and causal predictions. Reproduce 7332/16128 on the original split before comparing. Report incumbent and native separately. |
+| P0.3 | Group causal states by projection. Report sum of per-group majority counts, conflicts, singleton and unseen support, independent accuracy. |
+| P0.4 | Freeze recurrence. Reverse-solve readout over F3 with conditional and junction owners. Keep incompatible observations and cost alternatives. Score complete words. |
+| P0.5 | Fit signed target minus incumbent corrections, including zero. Confirm net fixes and protected successes on disjoint groups. Inference sees only prefix data. |
+| P0.6 | Interpolate all 27 terms on a trialectic triple. Test independent face evidence separately from products. |
+| P0.7 | Refine collisions using signed sites, antipodes, directed interactions, faces, waves, blocks, history and grounded predicates. Replay successors after causal changes. |
+| P0.8 | Query retained Tower addresses on demand. Preserve source, centre, residual and dependencies. Charge work and decline unsupported refinements. |
+| P0.9 | Compare teacher-assisted and standalone frozen evaluation, free generation, proof outcomes, retention after removal, restart and sustained wall rate. |
+
+Begin with reversible interventions. For affine consumers solve Wδ = target
+minus prediction together with keep rows Wkeep δ = 0. Replay nonlinear
+consumers. Compare against no intervention, shuffled labels and random edits.
+Record source/model identity, prefix, state, failed action, verified outcome,
+signed correction, changed coordinates, alternatives, gains and damage.
+Pair Lean/Agda attempts by identical goal, environment and prefix. A failed
+attempt alone supplies no correct action. Promote a conditional policy only
+after independent confirmation. Coefficient absorption needs separate
+retention, rollback and replay evidence.
+
+Keep shared forward work, sparse dependencies, backward credit and selection
+resident. Require original device lease and KWin observer, full content seals,
+one atomic checkpoint generation and interrupted-publication tests. Count
+each new target once. Report candidate visits, transfers, rebuilds, scans and
+fence intervals separately. Charge startup, restore, checks and publication.
+Target 2.52 billion new targets over 3600 seconds (700k/s), twelve five-minute
+intervals, with frozen dev/heldout, 1024/4096 generation, repetitions,
+kernel closures and net credit. None of these campaign gates is closed here.
+
 # Source geometry and packed recurrent trace
 
 The reference implementation is [CORE c113804](https://github.com/chboishabba/dashiCORE/blob/c1138047f94a44a649cf679e73aaa0b47783efeb/native_fourier/src/x369_task_geometry.rs).
