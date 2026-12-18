@@ -64,23 +64,22 @@ def make_aligned_structured_bank(rng: np.random.Generator, count: int, lex_w: in
         models[m, 5] = int(rng.integers(0, lex_w))
         for e in range(experts):
             eb = 6 + e * 10
-            if m == 0 and e == 0:
-                # Collision-free trialectic + cross-block carrier: f0=+1, t1=+1 on blk 0, t2=+1 on blk 1..15
+            if e == 0:
+                # Preserve ConsumerSufficient collision-free lexical carrier (f0=1, t0=0, t1=1)
+                # while varying cross-lane trialectic couplings (f3..f5) on m > 0.
                 trits = np.array([1, 0, 0, 0, 0, 0, 0, 1], dtype=np.int32)
+                if m > 0:
+                    trits[3:6] = rng.integers(-1, 2, size=3, dtype=np.int32)
             else:
                 trits = rng.integers(-1, 2, size=8, dtype=np.int32)
-                if e == 0 and np.all(trits[:3] == 0):
-                    trits[0] = 1
-                if e == 0 and trits[7] == 0:
-                    trits[7] = 1
             models[m, eb:eb + 8] = trits.view(np.uint32)
-            models[m, eb + 8] = np.int32(1).view(np.uint32)  # t2 = +1 cross-block i-24 transport
+            models[m, eb + 8] = np.int32(1 if m == 0 else int(rng.choice([-1, 1]))).view(np.uint32)
         models[m, 42] = np.int32(1).view(np.uint32)  # expert 0 active (+1)
         for e in range(1, experts):
             models[m, 42 + e] = np.int32(rng.integers(-1, 2)).view(np.uint32)
         models[m, 47] = np.int32(rng.choice([-1, 1])).view(np.uint32)
         for d in range(lex_w):
-            models[m, 48 + d] = d if m == 0 else int(rng.integers(0, 384))
+            models[m, 48 + d] = d if (m % 2 == 0) else int(rng.integers(0, 24))
     return models
 
 
