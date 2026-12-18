@@ -60,7 +60,7 @@ def main() -> int:
     ap.add_argument("--core", type=Path, required=True)
     ap.add_argument("--binary", type=Path, required=True)
     ap.add_argument("--base-tokens", type=Path, default=None)
-    ap.add_argument("--shards-dir", type=Path, required=True)
+    ap.add_argument("--shards-dir", type=Path, nargs="+", required=True)
     ap.add_argument("--dev-tokens", type=Path, required=True)
     ap.add_argument("--heldouts-dir", type=Path, default=None)
     ap.add_argument("--model-bin", type=Path, required=True)
@@ -99,7 +99,8 @@ def main() -> int:
     shard_paths = []
     if a.base_tokens is not None:
         shard_paths.append(a.base_tokens)
-    shard_paths.extend(sorted(a.shards_dir.glob("shard_*.tokens")))
+    for sd in a.shards_dir:
+        shard_paths.extend(sorted(sd.glob("shard_*.tokens")))
     assert len(shard_paths) >= 1
 
     t0 = time.perf_counter()

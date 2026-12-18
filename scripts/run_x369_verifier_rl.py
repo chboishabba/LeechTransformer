@@ -11,16 +11,16 @@ from pathlib import Path
 import numpy as np
 
 
-def keys_u32_k1(h_words_u32: np.ndarray) -> tuple[int, int]:
-    """Compute exact k1 (block 0 sites 0..7) FNV-1a/Murmur key matching x369_ternary_fibre_readout.comp."""
-    # h_words_u32 shape: (12, 2) -> unpack sites 0..7 from word 0
-    w0x = int(h_words_u32[0, 0])
-    w0y = int(h_words_u32[0, 1])
+def keys_u32_k16(h_words_u32: np.ndarray) -> tuple[int, int]:
+    """Compute exact k16 (all 16 blocks x 24 sites = 384 sites) key matching x369_ternary_fibre_readout.comp."""
     h_lo = 2166136261
     h_hi = 2166136261
-    for i in range(8):
-        bit = 1 << i
-        trit = 0 if (w0x & bit) == 0 else (1 if (w0y & bit) != 0 else -1)
+    for site in range(384):
+        w = h_words_u32[site // 32]
+        bit = 1 << (site % 32)
+        wx = int(w[0])
+        wy = int(w[1])
+        trit = 0 if (wx & bit) == 0 else (1 if (wy & bit) != 0 else -1)
         tv = trit + 2
         h_lo = ((h_lo * 16777619) ^ tv) & 0xFFFFFFFF
         h_hi = ((h_hi * 2246822519) ^ ((tv * 2654435761) & 0xFFFFFFFF)) & 0xFFFFFFFF
@@ -176,7 +176,7 @@ def main() -> int:
             if found_seed is not None:
                 seed_ids = seed_tok_map.get(found_seed, [])
                 if seed_ids:
-                    klo, khi = keys_u32_k1(first_states[i])
+                    klo, khi = keys_u32_k16(first_states[i])
                     overrides[(klo, khi)] = seed_ids[0]
             rl_records.append({
                 "idx": i,
