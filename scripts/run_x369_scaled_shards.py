@@ -221,7 +221,7 @@ def main() -> int:
                 handles, win_len=dev_wlen, max_batch_windows=512, workspace_limit=256 << 20
             )
             try:
-                DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4, "heldout_qa_denoise": 5}
+                DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4, "heldout_qa_denoise": 5, "heldout_trade": 6}
                 for hp in sorted(a.heldouts_dir.glob("heldout_*.tokens")):
                     _, h_win, _, h_mm = open_history_tokens(hp)
                     h_st, _ = rs_h.export_states(h_mm["tokens"][:h_win].astype(np.uint32), best_model)
@@ -264,13 +264,13 @@ def main() -> int:
                 "mean_unique_tokens": sum(uniq_counts) / len(uniq_counts),
             }
             if a.heldouts_dir is not None and a.heldouts_dir.exists() and a.tokenizer.exists():
-                DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4, "heldout_qa_denoise": 5}
+                DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4, "heldout_qa_denoise": 5, "heldout_trade": 6}
                 raw_samples = []
                 sp_env = {"PYTHONPATH": "/nix/store/kln2a7wzsn2szgy9ax2qm25z7nnjpflx-python3.14-sentencepiece-0.2.1/lib/python3.14/site-packages"}
                 for hp in sorted(a.heldouts_dir.glob("heldout_*.tokens")):
                     _, _, _, h_mm = open_history_tokens(hp)
                     did = DOMAIN_IDS.get(hp.stem, 0)
-                    if hp.stem in ("heldout_qa_denoise", "heldout_lean", "heldout_agda", "heldout_openmath", "heldout_tinystories"):
+                    if hp.stem in ("heldout_qa_denoise", "heldout_lean", "heldout_agda", "heldout_openmath", "heldout_tinystories", "heldout_trade"):
                         # Slice prompts at semantic boundaries per domain
                         find_code = (
                             "import json, sys, sentencepiece as spm\n"
@@ -283,6 +283,7 @@ def main() -> int:
                             "  'heldout_agda': ('= ', 'where'),\n"
                             "  'heldout_openmath': ('= ', 'So,', 'Thus,'),\n"
                             "  'heldout_tinystories': ('. ', '! '),\n"
+                            "  'heldout_trade': ('return ', 'def ', '= '),\n"
                             "}.get(stem, ())\n"
                             "for r in json.load(sys.stdin):\n"
                             "  ids = [x for x in r if x != 0]\n"

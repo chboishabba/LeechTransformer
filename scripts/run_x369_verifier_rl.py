@@ -207,17 +207,17 @@ def main() -> int:
                 "verified_seed": found_seed,
             })
 
-        # Inject Tag-7 CorrectionSubsystem overrides into fibre_table.bin
-        ov_path = a.output / "tag7_overrides.txt"
-        ov_lines = [f"{klo} {khi} {val}\n" for (klo, khi), val in overrides.items()]
-        ov_path.write_text("".join(ov_lines))
-        ov_res = json.loads(subprocess.check_output(
-            [str(a.binary), "fibre-export-overrides", str(a.state_dir), str(ov_path)], text=True
-        ))
+        # Step A: Trajectory-descending Compositional Quotient + Tag-6 Residual RL (preserving compositional matrices!)
+        raw_in = (a.state_dir / "fibre_table.bin").read_bytes()
+        tbl_mask_c = int.from_bytes(raw_in[:4], "little")
+        tbl_fb_c = int.from_bytes(raw_in[4:8], "little")
+        tbl_u32_c = np.frombuffer(raw_in, dtype="<u4", offset=8).copy()
+        cap_u32 = (tbl_mask_c + 1) * 4
+        n_mats = max(0, (int(tbl_u32_c.shape[0]) - cap_u32) // 36)
 
-        # Also reinforce verified multi-step transitions directly into TernaryQuotientClassifier weights via ResidentQuotientTrain
         rl_states = []
         rl_targets = []
+        rl_windows = []
         for i, item in enumerate(deck):
             rec = rl_records[i]
             seed = rec.get("verified_seed")
@@ -238,32 +238,78 @@ def main() -> int:
                         rl_targets.append(tok_t)
                         cseq[0, cpos + 1] = tok_t
                         cpos += 1
+                    rl_windows.append(cseq[0].copy())
 
         qt_updated = 0
-        if rl_states:
-            tbl_mask_c = int.from_bytes((a.state_dir / "fibre_table.bin").read_bytes()[:4], "little")
-            tbl_u32_c = np.frombuffer((a.state_dir / "fibre_table.bin").read_bytes(), dtype="<u4", offset=8).copy()
-            cap_u32 = (tbl_mask_c + 1) * 4
-            n_mats = max(0, (int(tbl_u32_c.shape[0]) - cap_u32) // 36)
-            if n_mats > 0:
-                qt = ResidentQuotientTrain(handles, max_rows=len(rl_states),
-                                           table_u32_len=max(1 << 23, int(tbl_u32_c.shape[0])),
-                                           max_mats=n_mats,
-                                           workspace_limit=max(512 << 20, int(tbl_u32_c.shape[0]) * 10 + n_mats * 2048 + (64 << 20)))
-                try:
-                    qt.upload_table(tbl_u32_c)
-                    qt.zero_grads(n_mats)
-                    qt.train_batch_resident(np.stack(rl_states, axis=0), np.array(rl_targets, dtype=np.uint32), tbl_mask_c, cap_u32, domain_id=2)
-                    qt.apply_epoch(n_mats, cap_u32, thresh=1)
-                    qt_updated = len(rl_states)
-                finally:
-                    qt.close()
+        tag6_steered = 0
+        if rl_states and n_mats > 0:
+            qt = ResidentQuotientTrain(handles, max_rows=max(64, len(rl_states)),
+                                       table_u32_len=max(1 << 23, int(tbl_u32_c.shape[0])),
+                                       max_mats=n_mats,
+                                       workspace_limit=max(512 << 20, int(tbl_u32_c.shape[0]) * 10 + n_mats * 2048 + (64 << 20)))
+            try:
+                qt.upload_table(tbl_u32_c)
+                # Seed grad_buf from existing weights (old_w * 4) so RL refines without wiping compositional weights
+                w_words = tbl_u32_c[cap_u32:cap_u32 + n_mats * 36].reshape(n_mats, 36)[:, 4:36]
+                shifts = np.arange(0, 32, 2, dtype=np.uint32)[None, None, :]
+                codes = (w_words[:, :, None] >> shifts) & np.uint32(3)
+                seed_g = np.where(codes == 1, 4, np.where(codes == 2, -4, 0)).astype(np.int32).reshape(-1)
+                qt.upload_grads(seed_g)
+                rl_st_arr = np.stack(rl_states, axis=0)
+                rl_tgt_arr = np.array(rl_targets, dtype=np.uint32)
+                for _ in range(4):
+                    qt.train_batch_resident(rl_st_arr, rl_tgt_arr, tbl_mask_c, cap_u32, domain_id=2)
+                qt.apply_epoch(n_mats, cap_u32, thresh=4)
+                tbl_u32_c, _ = qt.download_table(int(tbl_u32_c.shape[0]))
+                qt_updated = len(rl_states)
+            finally:
+                qt.close()
 
-        # Reload table with Tag-7 overrides and verify full multi-step GPU generation compiles in Lean
-        tbl_bytes2 = (a.state_dir / "fibre_table.bin").read_bytes()
-        tbl_mask2 = int.from_bytes(tbl_bytes2[:4], "little")
-        tbl_fb2 = int.from_bytes(tbl_bytes2[4:8], "little")
-        tbl_u32_2 = np.frombuffer(tbl_bytes2, dtype="<u4", offset=8)
+            # Step B: Solve W_keep-safe Tag-6 Residual (h[8..23]) steering over the RL trajectory
+            from x369_steering_guide import apply_residual_steering_and_emit_guide, insert_raw
+            if rl_windows:
+                rl_win_arr = np.stack(rl_windows, axis=0)
+                rl_win_st, _ = rs.export_states(rl_win_arr, best_model)
+                rl_win_tgts = rl_win_arr[:, 1:].reshape(-1).astype(np.uint32)
+                vocab_path = Path(__file__).resolve().parent.parent / "vocab" / "e8_morpheme_.vocab"
+                sg = apply_residual_steering_and_emit_guide(
+                    tbl_u32_c, tbl_mask_c,
+                    [("lean_rl", 2, rl_win_st, rl_win_arr, rl_win_tgts)],
+                    vocab_path, a.output / "rl_steering_guide.json",
+                )
+                tag6_steered = int(sg["tag6_entries_inserted"])
+
+            # Step C: Insert verified k16 Tag-7 fallbacks directly into compositional table without wiping matrices
+            ov_applied = 0
+            for (klo, khi), val in overrides.items():
+                if insert_raw(tbl_u32_c, tbl_mask_c, int(klo), int(khi), int(val) + 1, 7):
+                    ov_applied += 1
+            ov_res = {
+                "mode": "compositional_quotient_and_tag6_residual",
+                "quotient_rl_updates": qt_updated,
+                "tag6_residual_steers": tag6_steered,
+                "overrides_applied": ov_applied,
+                "promoted": ov_applied + tag6_steered,
+                "table_slots": tbl_mask_c + 1,
+            }
+            out_tbl = a.output / "fibre_table.bin"
+            with out_tbl.open("wb") as f:
+                f.write(tbl_mask_c.to_bytes(4, "little"))
+                f.write(tbl_fb_c.to_bytes(4, "little"))
+                f.write(tbl_u32_c.tobytes())
+            tbl_mask2, tbl_fb2, tbl_u32_2 = tbl_mask_c, tbl_fb_c, tbl_u32_c
+        else:
+            ov_path = a.output / "tag7_overrides.txt"
+            ov_lines = [f"{klo} {khi} {val}\n" for (klo, khi), val in overrides.items()]
+            ov_path.write_text("".join(ov_lines))
+            ov_res = json.loads(subprocess.check_output(
+                [str(a.binary), "fibre-export-overrides", str(a.state_dir), str(ov_path)], text=True
+            ))
+            tbl_bytes2 = (a.state_dir / "fibre_table.bin").read_bytes()
+            tbl_mask2 = int.from_bytes(tbl_bytes2[:4], "little")
+            tbl_fb2 = int.from_bytes(tbl_bytes2[4:8], "little")
+            tbl_u32_2 = np.frombuffer(tbl_bytes2, dtype="<u4", offset=8)
+
         fp.upload_table(tbl_u32_2, tbl_mask2, tbl_fb2)
         post_preds, _ = fp.predict_rows(first_states, len(prompts))
         post_toks, _ = gpu_generate_batch(rs, fp, prompts, best_model, a.gen_steps, win_len)
@@ -296,6 +342,7 @@ def main() -> int:
         "pre_gpu_solved": pre_solved,
         "post_gpu_solved": post_gpu_solved,
         "quotient_rl_updates": qt_updated,
+        "tag6_residual_steers": tag6_steered,
         "lean_verified_overrides": len(overrides),
         "post_tag7_first_token_hits": post_first_tok_hits,
         "export_result": ov_res,

@@ -260,7 +260,7 @@ def main() -> int:
 
     # Evaluate dev + 5 heldouts
     dev_res = rf.eval_table(d_st, dev_tgts, tbl_u32, tbl_mask, tbl_fb, domain_id=0)
-    DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4, "heldout_qa_denoise": 5}
+    DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4, "heldout_qa_denoise": 5, "heldout_trade": 6}
     heldouts = {}
     for hp in sorted(a.heldouts_dir.glob("heldout_*.tokens")):
         _, h_win, _, h_mm = open_history_tokens(hp)
