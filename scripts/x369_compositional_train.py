@@ -180,9 +180,13 @@ def main() -> int:
             if rem_win <= 0:
                 break
             _, s_win, _, s_mm = open_history_tokens(sp_path)
-            take = min(s_win, rem_win, 2048)
-            toks_b = s_mm["tokens"][:take].astype(np.uint32)
-            tgts_b = s_mm["tokens"][:take, 1:].reshape(-1).astype(np.uint32)
+            off = (ep * 2048) % max(1, s_win)
+            take = min(max(0, s_win - off), rem_win, 2048)
+            if take == 0:
+                off = 0
+                take = min(s_win, rem_win, 2048)
+            toks_b = s_mm["tokens"][off:off + take].astype(np.uint32)
+            tgts_b = s_mm["tokens"][off:off + take, 1:].reshape(-1).astype(np.uint32)
             did = int(s_mm["meta"][0] >> 24)
             st_b, _ = rs_tr.export_states(toks_b, best_model)
             ms_q = qt.train_batch_resident(st_b, tgts_b, tbl_mask, table_cap_u32, domain_id=did)
