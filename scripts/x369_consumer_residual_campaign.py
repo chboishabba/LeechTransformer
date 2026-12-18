@@ -221,7 +221,7 @@ def main() -> int:
 
     audit = json.loads(subprocess.check_output(
         [str(a.binary), "consumer-residual-audit", str(tr_slice_path), str(a.dev_tokens),
-         str(train_states_path), str(dev_states_path)], text=True))
+         str(train_states_path), str(dev_states_path), str(a.tokens)], text=True))
 
     wall_seconds = time.perf_counter() - t0
     summary = {
