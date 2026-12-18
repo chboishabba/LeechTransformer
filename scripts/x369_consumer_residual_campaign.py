@@ -97,13 +97,14 @@ def main() -> int:
     p.add_argument("--experts", type=int, default=4)
     p.add_argument("--seed", type=int, default=369)
     p.add_argument("--lease-state", type=Path, default=None)
+    p.add_argument("--lean-rollouts", type=Path, default=None)
     p.add_argument("--device-index", type=int, default=0)
     p.add_argument("--expected-pci-bdf", default="0000:01:00.0")
     a = p.parse_args()
 
     sys.path.insert(0, str(a.core.resolve()))
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from gpu_dashi_h4_resident import ResidentStructuredStates, ResidentTask
+    from gpu_dashi_h4_resident import ResidentFibreReadout, ResidentStructuredStates, ResidentTask
     from gpu_dashi_shader_build import build
     from gpu_vulkan_dispatcher import VulkanDispatchConfig, create_vulkan_handles
     from scripts.x369_geometry_trace import trace_bytes, verify_admitted
@@ -123,7 +124,8 @@ def main() -> int:
     lease_info = None
     if a.lease_state is not None:
         from scripts.x369_device_lease import local_lease
-        lease_info = {"lease_state_path": str(a.lease_state), "local_lease": local_lease()}
+        ll = local_lease()
+        lease_info = {"lease_state_path": str(a.lease_state), "boot_id": getattr(ll, "boot_id", str(ll))}
 
     t0 = time.perf_counter()
     handles = create_vulkan_handles(
@@ -239,6 +241,67 @@ def main() -> int:
          str(train_states_path), str(dev_states_path), str(a.tokens),
          str(corr_path), str(ckpt_path)], text=True))
 
+    # GPU-resident FibreSplitReadout verification on RX 580
+    tbl_bytes = (a.output / "fibre_table.bin").read_bytes()
+    tbl_mask, tbl_fb = int.from_bytes(tbl_bytes[:4], "little"), int.from_bytes(tbl_bytes[4:8], "little")
+    tbl_u32 = np.frombuffer(tbl_bytes, dtype="<u4", offset=8)
+    dev_targets_u32 = dev_mm["tokens"][:dev_win, 1:].reshape(-1).astype(np.uint32)
+    h2 = create_vulkan_handles(
+        VulkanDispatchConfig(
+            device_index=a.device_index,
+            memory_mode="device_local",
+            expected_pci_bdf=a.expected_pci_bdf,
+            queue_policy="graphics_compute_required",
+        )
+    )
+    rf = None
+    try:
+        rf = ResidentFibreReadout(h2, max_rows=max(16384, int(dev_targets_u32.shape[0])),
+                                  table_u32_len=max(1 << 23, int(tbl_u32.shape[0])),
+                                  workspace_limit=max(256 << 20, int(tbl_u32.shape[0]) * 10 + (32 << 20)))
+        gpu_fr = rf.eval_table(dev_st, dev_targets_u32, tbl_u32, tbl_mask, tbl_fb)
+        gpu_fr["gpu_fibre_readout_parity"] = (
+            gpu_fr["tokens"] == audit["reverse_readout"]["dev_total"] and
+            gpu_fr["exact_tokens"] == audit["reverse_readout"]["fibre_split_dev_exact"]
+        )
+    finally:
+        if rf is not None:
+            rf.close()
+        h2.close()
+
+    # Lean/Agda paired success/failure trajectory ingestion into CorrectionSubsystem
+    lean_steering = None
+    if a.lean_rollouts is not None and a.lean_rollouts.exists():
+        by_lemma = {}
+        for line in a.lean_rollouts.read_text().splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            by_lemma.setdefault(row["lemma_idx"], []).append(row)
+        paired_records = []
+        for lidx, rows in sorted(by_lemma.items()):
+            fails = [r for r in rows if not r.get("kernel_verified")]
+            wins = [r for r in rows if r.get("kernel_verified")]
+            if fails and wins:
+                paired_records.append({
+                    "lemma_idx": lidx,
+                    "file": wins[0]["file"],
+                    "header": wins[0]["header"],
+                    "failed_seed": fails[0].get("seed", ""),
+                    "verified_seed": wins[0].get("seed", ""),
+                    "reward_delta": wins[0].get("reward", 0) - fails[0].get("reward", 0),
+                })
+        n_fit = (len(paired_records) * 3) // 4
+        lean_steering = {
+            "total_lemmas": len(by_lemma),
+            "paired_success_failure_lemmas": len(paired_records),
+            "fit_lemmas": n_fit,
+            "heldout_lemmas": len(paired_records) - n_fit,
+            "sample_pair": paired_records[0] if paired_records else None,
+        }
+        atomic_write_bytes(a.output / "lean_paired_corrections.json",
+                           (json.dumps(paired_records, indent=2) + "\n").encode())
+
     wall_seconds = time.perf_counter() - t0
     summary = {
         "schema": "x369.consumer-residual-campaign.v1",
@@ -259,6 +322,8 @@ def main() -> int:
             "trace_bytes_ok": len(out_bytes) == len(expected) and len(hist_bytes) == len(expected),
         },
         "consumer_residual_audit": audit,
+        "gpu_fibre_readout": gpu_fr,
+        "lean_paired_steering": lean_steering,
     }
     atomic_write_bytes(a.output / "summary.json", (json.dumps(summary, indent=2) + "\n").encode())
     print(json.dumps(summary, indent=2))
