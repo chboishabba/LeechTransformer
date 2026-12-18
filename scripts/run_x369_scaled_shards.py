@@ -266,20 +266,47 @@ def main() -> int:
             if a.heldouts_dir is not None and a.heldouts_dir.exists() and a.tokenizer.exists():
                 DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4, "heldout_qa_denoise": 5}
                 raw_samples = []
+                sp_env = {"PYTHONPATH": "/nix/store/kln2a7wzsn2szgy9ax2qm25z7nnjpflx-python3.14-sentencepiece-0.2.1/lib/python3.14/site-packages"}
                 for hp in sorted(a.heldouts_dir.glob("heldout_*.tokens")):
                     _, _, _, h_mm = open_history_tokens(hp)
-                    h_prompts = h_mm["tokens"][:2, :16].astype(np.uint32)
                     did = DOMAIN_IDS.get(hp.stem, 0)
-                    h_gen, _ = gpu_generate_batch(rs_g, fp, h_prompts, best_model, a.gen_steps, dev_wlen, domain_id=did)
-                    for r_idx in range(2):
-                        raw_samples.append((hp.stem, h_prompts[r_idx].tolist(), h_gen[r_idx].tolist()))
+                    if hp.stem == "heldout_qa_denoise":
+                        # Slice each Q/A or Repair prompt right up to "Answer:" / "Repair:"
+                        find_code = (
+                            "import json, sys, sentencepiece as spm\n"
+                            "sp = spm.SentencePieceProcessor(model_file=sys.argv[1])\n"
+                            "out = []\n"
+                            "for r in json.load(sys.stdin):\n"
+                            "  ids = [x for x in r if x != 0]\n"
+                            "  txt = sp.decode(ids)\n"
+                            "  cut = len(ids)\n"
+                            "  for m in ('Answer:', 'Repair:'):\n"
+                            "    idx = txt.find(m)\n"
+                            "    if idx != -1:\n"
+                            "      cut = len(sp.encode(txt[:idx + len(m)], out_type=int))\n"
+                            "      break\n"
+                            "  out.append(ids[:cut])\n"
+                            "print(json.dumps(out))\n"
+                        )
+                        qa_prompts = json.loads(subprocess.check_output(
+                            ["python3", "-c", find_code, str(a.tokenizer)],
+                            input=json.dumps(h_mm["tokens"][:2].tolist()), text=True, env=sp_env,
+                        ))
+                        for p_ids in qa_prompts:
+                            p_arr = np.array([p_ids], dtype=np.uint32)
+                            g_arr, _ = gpu_generate_batch(rs_g, fp, p_arr, best_model, a.gen_steps, dev_wlen, domain_id=did)
+                            raw_samples.append((hp.stem, p_ids, g_arr[0].tolist()))
+                    else:
+                        h_prompts = h_mm["tokens"][:2, :16].astype(np.uint32)
+                        h_gen, _ = gpu_generate_batch(rs_g, fp, h_prompts, best_model, a.gen_steps, dev_wlen, domain_id=did)
+                        for r_idx in range(2):
+                            raw_samples.append((hp.stem, h_prompts[r_idx].tolist(), h_gen[r_idx].tolist()))
                 sp_code = (
                     "import json, sys, sentencepiece as spm; "
                     "sp = spm.SentencePieceProcessor(model_file=sys.argv[1]); "
                     "rows = json.load(sys.stdin); "
-                    "print(json.dumps([{'domain': d, 'prompt': sp.decode(p), 'continuation': sp.decode(g)} for d, p, g in rows]))"
+                    "print(json.dumps([{'domain': d, 'prompt': sp.decode(p), 'continuation': sp.decode(g[:g.index(0)] if 0 in g else g)} for d, p, g in rows]))"
                 )
-                sp_env = {"PYTHONPATH": "/nix/store/kln2a7wzsn2szgy9ax2qm25z7nnjpflx-python3.14-sentencepiece-0.2.1/lib/python3.14/site-packages"}
                 decoded = json.loads(subprocess.check_output(
                     ["python3", "-c", sp_code, str(a.tokenizer)],
                     input=json.dumps(raw_samples), text=True, env=sp_env,
