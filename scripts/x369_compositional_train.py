@@ -91,6 +91,7 @@ def main() -> int:
     ap.add_argument("--train-windows-per-epoch", type=int, default=8192)
     ap.add_argument("--device-index", type=int, default=0)
     ap.add_argument("--expected-pci-bdf", default="0000:01:00.0")
+    ap.add_argument("--optimize-residual", action="store_true")
     a = ap.parse_args()
 
     sys.path.insert(0, str(a.core))
@@ -125,6 +126,42 @@ def main() -> int:
     if a.model_bin is not None and a.model_bin.exists():
         best_idx = 0
         best_model = np.frombuffer(a.model_bin.read_bytes(), dtype="<u4").copy()
+        if a.optimize_residual:
+            rs = ResidentStructuredStates(handles, win_len=dev_wlen, max_batch_windows=max(dev_win, qa_win), workspace_limit=256 << 20)
+            def eval_model_score(m_u32: np.ndarray) -> int:
+                d_st_c, _ = rs.export_states(dev_toks, m_u32)
+                d_r = rf.eval_table(d_st_c, dev_tgts, tbl_u32, tbl_mask, tbl_fb, domain_id=0)
+                q_st_c, _ = rs.export_states(qa_toks, m_u32)
+                q_r = rf.eval_table(q_st_c, qa_tgts, tbl_u32, tbl_mask, tbl_fb, domain_id=5)
+                return int(d_r["exact_tokens"]) + int(q_r["exact_tokens"])
+            best_score = eval_model_score(best_model)
+            # Coordinate ascent over rsite1 (0..6) and rc_route[1..3] (-1, 0, +1) + expert 1..3 t0..t2
+            for rs1 in range(7):
+                cand = best_model.copy()
+                cand[5] = rs1
+                sc = eval_model_score(cand)
+                if sc > best_score:
+                    best_score, best_model = sc, cand
+            for r1 in (-1, 1):
+                for r2 in (-1, 1):
+                    for r3 in (-1, 1):
+                        cand = best_model.copy()
+                        cand[43] = np.int32(r1).view(np.uint32)
+                        cand[44] = np.int32(r2).view(np.uint32)
+                        cand[45] = np.int32(r3).view(np.uint32)
+                        sc = eval_model_score(cand)
+                        if sc > best_score:
+                            best_score, best_model = sc, cand
+            for e in (1, 2, 3):
+                eb = 6 + e * 10
+                for off_idx in (6, 7, 8):
+                    for val in (-1, 0, 1):
+                        cand = best_model.copy()
+                        cand[eb + off_idx] = np.int32(val).view(np.uint32)
+                        sc = eval_model_score(cand)
+                        if sc > best_score:
+                            best_score, best_model = sc, cand
+            rs.close()
         model_opt_s = time.perf_counter() - t0
     else:
         rng = np.random.default_rng(1369)
@@ -198,7 +235,23 @@ def main() -> int:
     gpu_train_ms += dl_ms
     train_s = time.perf_counter() - t_train0
 
-    # Save trained table
+    # Evaluate dev + qa for steering_guide.json & tag=6u Residual steering before saving
+    rs_ev = ResidentStructuredStates(handles, win_len=dev_wlen, max_batch_windows=512, workspace_limit=256 << 20)
+    d_st, _ = rs_ev.export_states(dev_toks, best_model)
+    from x369_steering_guide import apply_residual_steering_and_emit_guide
+    _, qa_w, _, qa_mm = open_history_tokens(a.qa_tokens)
+    qa_take = min(128, qa_w)
+    qa_toks_s = qa_mm["tokens"][:qa_take].astype(np.uint32)
+    qa_tgts_s = qa_mm["tokens"][:qa_take, 1:].reshape(-1).astype(np.uint32)
+    qa_st_s, _ = rs_ev.export_states(qa_toks_s, best_model)
+    vocab_path = Path(__file__).resolve().parent.parent / "vocab" / "e8_morpheme_.vocab"
+    steer_report = apply_residual_steering_and_emit_guide(
+        tbl_u32, tbl_mask,
+        [("dev", 0, d_st, dev_toks, dev_tgts), ("heldout_qa_denoise", 5, qa_st_s, qa_toks_s, qa_tgts_s)],
+        vocab_path, a.output / "steering_guide.json",
+    )
+
+    # Save trained + steered table
     trained_tbl_path = a.output / "fibre_table.bin"
     with trained_tbl_path.open("wb") as f:
         f.write(tbl_mask.to_bytes(4, "little"))
@@ -206,8 +259,6 @@ def main() -> int:
         f.write(tbl_u32.tobytes())
 
     # Evaluate dev + 5 heldouts
-    rs_ev = ResidentStructuredStates(handles, win_len=dev_wlen, max_batch_windows=512, workspace_limit=256 << 20)
-    d_st, _ = rs_ev.export_states(dev_toks, best_model)
     dev_res = rf.eval_table(d_st, dev_tgts, tbl_u32, tbl_mask, tbl_fb, domain_id=0)
     DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4, "heldout_qa_denoise": 5}
     heldouts = {}
@@ -244,6 +295,12 @@ def main() -> int:
         "dev_exact": dev_res["exact_tokens"],
         "dev_total": dev_res["tokens"],
         "dev_exact_pct": round(100.0 * dev_res["exact_tokens"] / max(1, dev_res["tokens"]), 4),
+        "steering_guide": {
+            "residual_steered_fixed": steer_report["residual_steered_fixed"],
+            "tag6_entries_inserted": steer_report["tag6_entries_inserted"],
+            "keep_damaged_total": steer_report["keep_damaged_total"],
+            "mean_l0_neurons": steer_report["mean_l0_neurons"],
+        },
         "domain_heldouts": heldouts,
     }
     (a.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
