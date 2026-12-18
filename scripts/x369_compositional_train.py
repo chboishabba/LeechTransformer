@@ -147,33 +147,23 @@ def main() -> int:
     model_path = a.output / "structured_model.bin"
     model_path.write_bytes(best_model.tobytes())
 
-    # Step 2: Multi-epoch GPU ResidentQuotientTrain over shard windows
+    # Step 2: Multi-epoch GPU-resident training (no per-batch D2H grad readback or Python loop)
     qt = ResidentQuotientTrain(handles, max_rows=2048 * (dev_wlen - 1),
                                table_u32_len=max(1 << 23, int(tbl_u32.shape[0])),
                                max_mats=max(1, num_mats),
                                workspace_limit=max(512 << 20, int(tbl_u32.shape[0]) * 10 + num_mats * 2048 + (64 << 20)))
     rs_tr = ResidentStructuredStates(handles, win_len=dev_wlen, max_batch_windows=2048, workspace_limit=256 << 20)
 
-    # Collect training shards
     shard_paths = []
     for sd in a.shards_dir:
         shard_paths.extend(sorted(sd.glob("*.tokens")))
 
-    grad_acc = np.zeros((max(1, num_mats), 512), dtype=np.int32)
-    # Initialize grad_acc from existing packed weights
-    for m_idx in range(num_mats):
-        off = table_cap_u32 + m_idx * 36 + 4
-        for w_idx in range(32):
-            word = int(tbl_u32[off + w_idx])
-            for k in range(16):
-                wc = (word >> (k * 2)) & 3
-                grad_acc[m_idx, w_idx * 16 + k] = 2 if wc == 1 else (-2 if wc == 2 else 0)
-
     t_train0 = time.perf_counter()
     trained_transitions = 0
     gpu_train_ms = 0.0
+    qt.upload_table(tbl_u32)
+    qt.zero_grads(num_mats)
     for ep in range(a.epochs):
-        qt.upload_table(tbl_u32)
         rem_win = a.train_windows_per_epoch
         for sp_path in shard_paths:
             if rem_win <= 0:
@@ -184,12 +174,13 @@ def main() -> int:
             tgts_b = s_mm["tokens"][:take, 1:].reshape(-1).astype(np.uint32)
             did = int(s_mm["meta"][0] >> 24)
             st_b, _ = rs_tr.export_states(toks_b, best_model)
-            grads, ms_q = qt.train_batch(st_b, tgts_b, tbl_mask, table_cap_u32, num_mats, domain_id=did)
-            grad_acc += grads
+            ms_q = qt.train_batch_resident(st_b, tgts_b, tbl_mask, table_cap_u32, domain_id=did)
             gpu_train_ms += ms_q
             trained_transitions += int(tgts_b.size)
             rem_win -= take
-        apply_ternary_grads(tbl_u32, table_cap_u32, grad_acc)
+        gpu_train_ms += qt.apply_epoch(num_mats, table_cap_u32, thresh=4)
+    tbl_u32, dl_ms = qt.download_table(int(tbl_u32.shape[0]))
+    gpu_train_ms += dl_ms
     train_s = time.perf_counter() - t_train0
 
     # Save trained table
