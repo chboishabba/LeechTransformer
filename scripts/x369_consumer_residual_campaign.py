@@ -70,6 +70,7 @@ def make_aligned_structured_bank(rng: np.random.Generator, count: int, lex_w: in
             if e == 0 and trits[7] == 0:
                 trits[7] = 1
             models[m, eb:eb + 8] = trits.view(np.uint32)
+            models[m, eb + 8] = np.int32(1).view(np.uint32)  # t2 = +1 cross-block i-24 transport
         models[m, 42] = np.int32(1).view(np.uint32)  # expert 0 active (+1)
         for e in range(1, experts):
             models[m, 42 + e] = np.int32(rng.integers(-1, 2)).view(np.uint32)
@@ -86,11 +87,12 @@ def main() -> int:
     p.add_argument("--tokens", type=Path, required=True)
     p.add_argument("--dev-tokens", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--bank-models", type=int, default=64)
+    p.add_argument("--bank-models", type=int, default=1)
     p.add_argument("--batch-windows", type=int, default=512)
     p.add_argument("--train-windows", type=int, default=2048)
     p.add_argument("--experts", type=int, default=4)
     p.add_argument("--seed", type=int, default=369)
+    p.add_argument("--lease-state", type=Path, default=None)
     p.add_argument("--device-index", type=int, default=0)
     p.add_argument("--expected-pci-bdf", default="0000:01:00.0")
     a = p.parse_args()
@@ -219,9 +221,11 @@ def main() -> int:
             in_f.seek(len(hdr))
             out_f.write(in_f.read(n_train * stride))
 
+    corr_path = a.output / "correction_subsystem.json"
     audit = json.loads(subprocess.check_output(
         [str(a.binary), "consumer-residual-audit", str(tr_slice_path), str(a.dev_tokens),
-         str(train_states_path), str(dev_states_path), str(a.tokens)], text=True))
+         str(train_states_path), str(dev_states_path), str(a.tokens),
+         str(corr_path), str(ckpt_path)], text=True))
 
     wall_seconds = time.perf_counter() - t0
     summary = {
