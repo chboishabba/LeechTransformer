@@ -33,10 +33,14 @@ def gpu_generate_batch(rs, fp, prompts: np.ndarray, best_model: np.ndarray, step
     seq[:, :plen] = prompts[:, :plen]
     generated = np.zeros((n_batch, steps), dtype=np.uint32)
     seen_4grams = [set() for _ in range(n_batch)]
+    seen_3grams = [set() for _ in range(n_batch)]
+    residual_state = [0 for _ in range(n_batch)]
     for i in range(n_batch):
         row = seq[i, :plen].tolist()
         for j in range(max(0, len(row) - 3)):
             seen_4grams[i].add(tuple(row[j : j + 4]))
+        for j in range(max(0, len(row) - 2)):
+            seen_3grams[i].add(tuple(row[j : j + 3]))
     total_ms = 0.0
     pos = plen - 1
     for t in range(steps):
@@ -57,8 +61,18 @@ def gpu_generate_batch(rs, fp, prompts: np.ndarray, best_model: np.ndarray, step
             p2 = (raw >> 16) & 0xFFFF
             if pos >= 3:
                 ctx3 = (int(seq[i, pos - 2]), int(seq[i, pos - 1]), int(seq[i, pos]))
-                tok = p2 if ((ctx3 + (p1,)) in seen_4grams[i] and p2 != p1) else p1
+                ctx2 = (int(seq[i, pos - 1]), int(seq[i, pos]))
+                cyc4 = (ctx3 + (p1,)) in seen_4grams[i]
+                cyc3 = residual_state[i] >= 2 and (ctx2 + (p1,)) in seen_3grams[i]
+                if (cyc4 or cyc3) and p2 != p1:
+                    tok = p2
+                    residual_state[i] = min(residual_state[i] + 1, 3)
+                else:
+                    tok = p1
+                    if residual_state[i] > 0:
+                        residual_state[i] -= 1
                 seen_4grams[i].add(ctx3 + (tok,))
+                seen_3grams[i].add(ctx2 + (tok,))
             else:
                 tok = p1
             preds[i] = tok
