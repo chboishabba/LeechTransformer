@@ -76,7 +76,7 @@ def make_aligned_structured_bank(rng: np.random.Generator, count: int, lex_w: in
             models[m, eb + 8] = np.int32(1 if m == 0 else int(rng.choice([-1, 1]))).view(np.uint32)
         models[m, 42] = np.int32(1).view(np.uint32)  # expert 0 active (+1)
         for e in range(1, experts):
-            models[m, 42 + e] = np.int32(rng.integers(-1, 2)).view(np.uint32)
+            models[m, 42 + e] = np.int32(rng.choice([-1, 1])).view(np.uint32)
         models[m, 47] = np.int32(rng.choice([-1, 1])).view(np.uint32)
         for d in range(lex_w):
             models[m, 48 + d] = d if (m % 2 == 0) else int(rng.integers(0, 24))
