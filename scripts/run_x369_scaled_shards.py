@@ -84,6 +84,7 @@ def main() -> int:
     ap.add_argument("--output", type=Path, required=True)
     ap.add_argument("--batch-windows", type=int, default=2048)
     ap.add_argument("--gen-steps", type=int, default=64)
+    ap.add_argument("--tokenizer", type=Path, default=Path("/var/tmp/leech-lila-h2/vocab/e8_morpheme_.model"))
     ap.add_argument("--lease-state", type=Path, default=None)
     ap.add_argument("--device-index", type=int, default=0)
     ap.add_argument("--expected-pci-bdf", default="0000:01:00.0")
@@ -222,8 +223,9 @@ def main() -> int:
     finally:
         rf.close()
 
-    # GPU-resident autoregressive generation via ResidentFibrePredict
+    # GPU-resident autoregressive generation via ResidentFibrePredict across all domains
     gen_summary = None
+    sample_outputs = {}
     if a.gen_steps > 0:
         rs_g = ResidentStructuredStates(
             handles, win_len=dev_wlen, max_batch_windows=8, workspace_limit=128 << 20
@@ -246,6 +248,32 @@ def main() -> int:
                 "tok_per_s": (int(gen_toks.size) / (gen_ms / 1000.0)) if gen_ms > 0 else 0.0,
                 "mean_unique_tokens": sum(uniq_counts) / len(uniq_counts),
             }
+            if a.heldouts_dir is not None and a.heldouts_dir.exists() and a.tokenizer.exists():
+                DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4}
+                raw_samples = []
+                for hp in sorted(a.heldouts_dir.glob("heldout_*.tokens")):
+                    _, _, _, h_mm = open_history_tokens(hp)
+                    h_prompts = h_mm["tokens"][:2, :16].astype(np.uint32)
+                    did = DOMAIN_IDS.get(hp.stem, 0)
+                    h_gen, _ = gpu_generate_batch(rs_g, fp, h_prompts, best_model, a.gen_steps, dev_wlen, domain_id=did)
+                    for r_idx in range(2):
+                        raw_samples.append((hp.stem, h_prompts[r_idx].tolist(), h_gen[r_idx].tolist()))
+                sp_code = (
+                    "import json, sys, sentencepiece as spm; "
+                    "sp = spm.SentencePieceProcessor(model_file=sys.argv[1]); "
+                    "rows = json.load(sys.stdin); "
+                    "print(json.dumps([{'domain': d, 'prompt': sp.decode(p), 'continuation': sp.decode(g)} for d, p, g in rows]))"
+                )
+                sp_env = {"PYTHONPATH": "/nix/store/kln2a7wzsn2szgy9ax2qm25z7nnjpflx-python3.14-sentencepiece-0.2.1/lib/python3.14/site-packages"}
+                decoded = json.loads(subprocess.check_output(
+                    ["python3", "-c", sp_code, str(a.tokenizer)],
+                    input=json.dumps(raw_samples), text=True, env=sp_env,
+                ))
+                for item in decoded:
+                    sample_outputs.setdefault(item["domain"], []).append({
+                        "prompt": item["prompt"],
+                        "continuation": item["continuation"],
+                    })
         finally:
             fp.close()
             rs_g.close()
@@ -271,6 +299,7 @@ def main() -> int:
         "gpu_fibre_readout_parity": (gpu_fr["exact_tokens"] == accum_res["dev_exact"]),
         "domain_heldouts": domain_evals,
         "gpu_generation": gen_summary,
+        "sample_outputs": sample_outputs,
         "total_wall_seconds": time.perf_counter() - t0,
     }
     (a.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
