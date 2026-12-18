@@ -221,7 +221,7 @@ def main() -> int:
                 handles, win_len=dev_wlen, max_batch_windows=512, workspace_limit=256 << 20
             )
             try:
-                DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4}
+                DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4, "heldout_qa_denoise": 5}
                 for hp in sorted(a.heldouts_dir.glob("heldout_*.tokens")):
                     _, h_win, _, h_mm = open_history_tokens(hp)
                     h_st, _ = rs_h.export_states(h_mm["tokens"][:h_win].astype(np.uint32), best_model)
@@ -264,7 +264,7 @@ def main() -> int:
                 "mean_unique_tokens": sum(uniq_counts) / len(uniq_counts),
             }
             if a.heldouts_dir is not None and a.heldouts_dir.exists() and a.tokenizer.exists():
-                DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4}
+                DOMAIN_IDS = {"heldout_agda": 1, "heldout_lean": 2, "heldout_openmath": 3, "heldout_tinystories": 4, "heldout_qa_denoise": 5}
                 raw_samples = []
                 for hp in sorted(a.heldouts_dir.glob("heldout_*.tokens")):
                     _, _, _, h_mm = open_history_tokens(hp)
