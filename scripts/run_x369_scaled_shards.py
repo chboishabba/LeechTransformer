@@ -32,6 +32,11 @@ def gpu_generate_batch(rs, fp, prompts: np.ndarray, best_model: np.ndarray, step
     plen = min(int(prompts.shape[1]), win_len)
     seq[:, :plen] = prompts[:, :plen]
     generated = np.zeros((n_batch, steps), dtype=np.uint32)
+    seen_4grams = [set() for _ in range(n_batch)]
+    for i in range(n_batch):
+        row = seq[i, :plen].tolist()
+        for j in range(max(0, len(row) - 3)):
+            seen_4grams[i].add(tuple(row[j : j + 4]))
     total_ms = 0.0
     pos = plen - 1
     for t in range(steps):
@@ -43,8 +48,20 @@ def gpu_generate_batch(rs, fp, prompts: np.ndarray, best_model: np.ndarray, step
         st = st.reshape(n_batch, win_len - 1, 12, 2)
         step_idx = min(pos, win_len - 2)
         step_st = np.ascontiguousarray(st[:, step_idx, :, :])
-        preds, ms2 = fp.predict_rows(step_st, n_batch, domain_id=domain_id)
+        raw_preds, ms2 = fp.predict_rows(step_st, n_batch, domain_id=domain_id)
         total_ms += ms2
+        preds = np.zeros((n_batch,), dtype=np.uint32)
+        for i in range(n_batch):
+            raw = int(raw_preds[i])
+            p1 = raw & 0xFFFF
+            p2 = (raw >> 16) & 0xFFFF
+            if pos >= 3:
+                ctx3 = (int(seq[i, pos - 2]), int(seq[i, pos - 1]), int(seq[i, pos]))
+                tok = p2 if ((ctx3 + (p1,)) in seen_4grams[i] and p2 != p1) else p1
+                seen_4grams[i].add(ctx3 + (tok,))
+            else:
+                tok = p1
+            preds[i] = tok
         generated[:, t] = preds
         if pos + 1 < win_len:
             seq[:, pos + 1] = preds

@@ -66,7 +66,7 @@ def gpu_generate_batch(rs, fp, prompts: list[list[int]], best_model: np.ndarray,
             first_states[:] = step_st
         preds, _ = fp.predict_rows(step_st, n)
         for i in range(n):
-            tok = int(preds[i])
+            tok = int(preds[i]) & 0xFFFF
             out_toks[i].append(tok)
             if cur_pos[i] + 1 < win_len:
                 seq[i, cur_pos[i] + 1] = tok
@@ -205,7 +205,7 @@ def main() -> int:
         for rec in rl_records:
             if not rec["pre_ok"] and rec.get("verified_seed"):
                 seed_ids = seed_tok_map.get(rec["verified_seed"], [])
-                if seed_ids and int(post_preds[rec["idx"]]) == seed_ids[0]:
+                if seed_ids and (int(post_preds[rec["idx"]]) & 0xFFFF) == seed_ids[0]:
                     post_first_tok_hits += 1
     finally:
         fp.close()
