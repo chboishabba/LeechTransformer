@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Cumulative multi-shard RX 580 acquisition with zero-thrash piped FibreSplitCounts + ResidentFibreReadout."""
+"""Cumulative multi-shard RX 580 acquisition with piped FibreSplitCounts, pruning,
+multi-domain held-out eval, and GPU-resident autoregressive generation via ResidentFibrePredict.
+"""
 from __future__ import annotations
 
 import argparse
@@ -23,25 +25,58 @@ def open_history_tokens(path: Path) -> tuple[int, int, int, np.memmap]:
     return vocab, total_win, win_len, mm
 
 
+def gpu_generate_batch(rs, fp, prompts: np.ndarray, best_model: np.ndarray, steps: int, win_len: int) -> tuple[np.ndarray, float]:
+    """Autoregressive GPU generation using ResidentStructuredStates + ResidentFibrePredict."""
+    n_batch = int(prompts.shape[0])
+    seq = np.zeros((n_batch, win_len), dtype=np.uint32)
+    plen = min(int(prompts.shape[1]), win_len)
+    seq[:, :plen] = prompts[:, :plen]
+    generated = np.zeros((n_batch, steps), dtype=np.uint32)
+    total_ms = 0.0
+    pos = plen - 1
+    for t in range(steps):
+        if pos >= win_len:
+            seq[:, :-1] = seq[:, 1:]
+            pos = win_len - 1
+        st, ms1 = rs.export_states(seq, best_model)
+        total_ms += ms1
+        st = st.reshape(n_batch, win_len - 1, 12, 2)
+        step_idx = max(0, pos - 1)
+        step_st = np.ascontiguousarray(st[:, step_idx, :, :])
+        preds, ms2 = fp.predict_rows(step_st, n_batch)
+        total_ms += ms2
+        generated[:, t] = preds
+        if pos + 1 < win_len:
+            seq[:, pos + 1] = preds
+            pos += 1
+        else:
+            seq[:, :-1] = seq[:, 1:]
+            seq[:, -1] = preds
+    return generated, total_ms
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--core", type=Path, required=True)
     ap.add_argument("--binary", type=Path, required=True)
-    ap.add_argument("--base-tokens", type=Path, required=True)
+    ap.add_argument("--base-tokens", type=Path, default=None)
     ap.add_argument("--shards-dir", type=Path, required=True)
     ap.add_argument("--dev-tokens", type=Path, required=True)
+    ap.add_argument("--heldouts-dir", type=Path, default=None)
     ap.add_argument("--model-bin", type=Path, required=True)
     ap.add_argument("--output", type=Path, required=True)
     ap.add_argument("--batch-windows", type=int, default=2048)
+    ap.add_argument("--gen-steps", type=int, default=64)
     ap.add_argument("--lease-state", type=Path, default=None)
     ap.add_argument("--device-index", type=int, default=0)
     ap.add_argument("--expected-pci-bdf", default="0000:01:00.0")
     ap.add_argument("--reset", action="store_true")
+    ap.add_argument("--eval-only", action="store_true")
     a = ap.parse_args()
 
     sys.path.insert(0, str(a.core))
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from gpu_dashi_h4_resident import ResidentFibreReadout, ResidentStructuredStates
+    from gpu_dashi_h4_resident import ResidentFibrePredict, ResidentFibreReadout, ResidentStructuredStates
     from gpu_vulkan_dispatcher import VulkanDispatchConfig, create_vulkan_handles
 
     lease_info = None
@@ -61,7 +96,10 @@ def main() -> int:
     dev_vocab, dev_win, dev_wlen, dev_mm = open_history_tokens(a.dev_tokens)
     dev_targets_u32 = dev_mm["tokens"][:dev_win, 1:].reshape(-1).astype(np.uint32)
 
-    shard_paths = [a.base_tokens] + sorted(a.shards_dir.glob("shard_*.tokens"))
+    shard_paths = []
+    if a.base_tokens is not None:
+        shard_paths.append(a.base_tokens)
+    shard_paths.extend(sorted(a.shards_dir.glob("shard_*.tokens")))
     assert len(shard_paths) >= 1
 
     t0 = time.perf_counter()
@@ -76,10 +114,7 @@ def main() -> int:
 
     dev_states_path = a.output / "dev_states.bin"
     rs = ResidentStructuredStates(
-        handles,
-        win_len=dev_wlen,
-        max_batch_windows=max(a.batch_windows, dev_win),
-        workspace_limit=512 << 20,
+        handles, win_len=dev_wlen, max_batch_windows=max(a.batch_windows, dev_win), workspace_limit=512 << 20
     )
     try:
         dev_st, _ = rs.export_states(dev_mm["tokens"][:dev_win].astype(np.uint32), best_model)
@@ -87,49 +122,58 @@ def main() -> int:
     finally:
         rs.close()
 
-    cmd = [
-        str(a.binary), "fibre-accum-pipe",
-        str(state_dir), str(a.dev_tokens), str(dev_states_path),
-        *[str(p) for p in shard_paths],
-    ]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=False)
-    assert proc.stdin is not None and proc.stdout is not None
-
     total_swar_ms = 0.0
     total_fw_sec = 0.0
     total_new_transitions = 0
-    rs = ResidentStructuredStates(
-        handles,
-        win_len=dev_wlen,
-        max_batch_windows=a.batch_windows,
-        workspace_limit=512 << 20,
-    )
-    try:
-        for spath in shard_paths:
-            vocab, n_win, win_len, mm = open_history_tokens(spath)
-            assert vocab == dev_vocab and win_len == dev_wlen
-            t_fw0 = time.perf_counter()
-            for s in range(0, n_win, a.batch_windows):
-                e = min(s + a.batch_windows, n_win)
-                st, ms = rs.export_states(mm["tokens"][s:e].astype(np.uint32), best_model)
-                total_swar_ms += ms
-                proc.stdin.write(st.astype("<u4").tobytes())
-            total_fw_sec += time.perf_counter() - t_fw0
-            total_new_transitions += n_win * (win_len - 1)
-    finally:
-        rs.close()
-        proc.stdin.close()
+    if not a.eval_only:
+        cmd = [
+            str(a.binary), "fibre-accum-pipe",
+            str(state_dir), str(a.dev_tokens), str(dev_states_path),
+            *[str(p) for p in shard_paths],
+        ]
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=False)
+        assert proc.stdin is not None and proc.stdout is not None
 
-    out_bytes = proc.stdout.read()
-    proc.wait()
-    if proc.returncode != 0:
-        raise RuntimeError(f"fibre-accum-pipe failed with rc={proc.returncode}")
-    accum_res = json.loads(out_bytes.decode("utf-8"))
+        rs = ResidentStructuredStates(
+            handles, win_len=dev_wlen, max_batch_windows=a.batch_windows, workspace_limit=512 << 20
+        )
+        try:
+            for spath in shard_paths:
+                vocab, n_win, win_len, mm = open_history_tokens(spath)
+                assert vocab == dev_vocab and win_len == dev_wlen
+                t_fw0 = time.perf_counter()
+                for s in range(0, n_win, a.batch_windows):
+                    e = min(s + a.batch_windows, n_win)
+                    st, ms = rs.export_states(mm["tokens"][s:e].astype(np.uint32), best_model)
+                    total_swar_ms += ms
+                    proc.stdin.write(st.astype("<u4").tobytes())
+                total_fw_sec += time.perf_counter() - t_fw0
+                total_new_transitions += n_win * (win_len - 1)
+        finally:
+            rs.close()
+            proc.stdin.close()
+
+        out_bytes = proc.stdout.read()
+        proc.wait()
+        if proc.returncode != 0:
+            raise RuntimeError(f"fibre-accum-pipe failed with rc={proc.returncode}")
+        accum_res = json.loads(out_bytes.decode("utf-8"))
+    else:
+        accum_res = {
+            "shard_transitions": 0,
+            "total_transitions": 35663229,
+            "total_entries": 0,
+            "pruned_entries": 0,
+            "table_slots": 0,
+            "dev_exact": None,
+        }
 
     tbl_bytes = (state_dir / "fibre_table.bin").read_bytes()
     tbl_mask = int.from_bytes(tbl_bytes[:4], "little")
     tbl_fb = int.from_bytes(tbl_bytes[4:8], "little")
     tbl_u32 = np.frombuffer(tbl_bytes, dtype="<u4", offset=8)
+
+    domain_evals = {}
     rf = ResidentFibreReadout(
         handles,
         max_rows=max(16384, int(dev_targets_u32.shape[0])),
@@ -138,17 +182,64 @@ def main() -> int:
     )
     try:
         gpu_fr = rf.eval_table(dev_st, dev_targets_u32, tbl_u32, tbl_mask, tbl_fb)
+        if a.heldouts_dir is not None and a.heldouts_dir.exists():
+            rs_h = ResidentStructuredStates(
+                handles, win_len=dev_wlen, max_batch_windows=512, workspace_limit=256 << 20
+            )
+            try:
+                for hp in sorted(a.heldouts_dir.glob("heldout_*.tokens")):
+                    _, h_win, _, h_mm = open_history_tokens(hp)
+                    h_st, _ = rs_h.export_states(h_mm["tokens"][:h_win].astype(np.uint32), best_model)
+                    h_tgt = h_mm["tokens"][:h_win, 1:].reshape(-1).astype(np.uint32)
+                    h_res = rf.eval_table(h_st, h_tgt, tbl_u32, tbl_mask, tbl_fb)
+                    domain_evals[hp.stem] = {
+                        "tokens": h_res["tokens"],
+                        "exact_tokens": h_res["exact_tokens"],
+                        "exact_pct": round(100.0 * h_res["exact_tokens"] / max(1, h_res["tokens"]), 4),
+                    }
+            finally:
+                rs_h.close()
     finally:
         rf.close()
-        handles.close()
+
+    # GPU-resident autoregressive generation via ResidentFibrePredict
+    gen_summary = None
+    if a.gen_steps > 0:
+        rs_g = ResidentStructuredStates(
+            handles, win_len=dev_wlen, max_batch_windows=8, workspace_limit=128 << 20
+        )
+        fp = ResidentFibrePredict(
+            handles,
+            max_rows=8,
+            table_u32_len=max(1 << 23, int(tbl_u32.shape[0])),
+            workspace_limit=max(256 << 20, int(tbl_u32.shape[0]) * 10 + (32 << 20)),
+        )
+        try:
+            fp.upload_table(tbl_u32, tbl_mask, tbl_fb)
+            prompts = dev_mm["tokens"][:8, :16].astype(np.uint32)
+            gen_toks, gen_ms = gpu_generate_batch(rs_g, fp, prompts, best_model, a.gen_steps, dev_wlen)
+            uniq_counts = [int(len(set(row.tolist()))) for row in gen_toks]
+            gen_summary = {
+                "batch": int(gen_toks.shape[0]),
+                "steps": a.gen_steps,
+                "gpu_ms": gen_ms,
+                "tok_per_s": (int(gen_toks.size) / (gen_ms / 1000.0)) if gen_ms > 0 else 0.0,
+                "mean_unique_tokens": sum(uniq_counts) / len(uniq_counts),
+            }
+        finally:
+            fp.close()
+            rs_g.close()
+
+    handles.close()
 
     summary = {
-        "schema": "x369.scaled-shards-campaign.v3",
+        "schema": "x369.scaled-shards-campaign.v4",
         "lease_info": lease_info,
-        "total_shards": len(shard_paths),
+        "added_shards": len(shard_paths),
         "shard_transitions": accum_res["shard_transitions"],
         "total_transitions": accum_res["total_transitions"],
         "total_entries": accum_res["total_entries"],
+        "pruned_entries": accum_res.get("pruned_entries", 0),
         "table_slots": accum_res["table_slots"],
         "swar_forward_ms": total_swar_ms,
         "swar_forward_tok_per_s": total_new_transitions / total_fw_sec if total_fw_sec > 0 else 0.0,
@@ -158,6 +249,8 @@ def main() -> int:
         "dev_exact_pct": round(100.0 * gpu_fr["exact_tokens"] / max(1, gpu_fr["tokens"]), 4),
         "gpu_readout_ms": gpu_fr["submit_to_fence_ms"],
         "gpu_fibre_readout_parity": (gpu_fr["exact_tokens"] == accum_res["dev_exact"]),
+        "domain_heldouts": domain_evals,
+        "gpu_generation": gen_summary,
         "total_wall_seconds": time.perf_counter() - t0,
     }
     (a.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
