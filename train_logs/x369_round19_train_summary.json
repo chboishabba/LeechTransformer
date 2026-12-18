@@ -1,0 +1,48 @@
+{
+  "schema": "x369.compositional-train.v1",
+  "best_model_idx": 0,
+  "best_model_rsite1": 1,
+  "best_model_rc_route": [
+    1,
+    1,
+    -1,
+    -1
+  ],
+  "model_opt_seconds": 0.073126372999468,
+  "epochs": 20,
+  "num_mats": 30896,
+  "trained_transitions": 56770560,
+  "gpu_train_ms": 1169.8510839596565,
+  "gpu_train_tok_per_s": 48528022.735890195,
+  "train_wall_seconds": 27.34239154200077,
+  "dev_exact": 4240,
+  "dev_total": 16128,
+  "dev_exact_pct": 26.2897,
+  "domain_heldouts": {
+    "heldout_agda": {
+      "tokens": 16128,
+      "exact_tokens": 6567,
+      "exact_pct": 40.718
+    },
+    "heldout_lean": {
+      "tokens": 16128,
+      "exact_tokens": 3891,
+      "exact_pct": 24.1257
+    },
+    "heldout_openmath": {
+      "tokens": 16128,
+      "exact_tokens": 5237,
+      "exact_pct": 32.4715
+    },
+    "heldout_qa_denoise": {
+      "tokens": 16128,
+      "exact_tokens": 8708,
+      "exact_pct": 53.9931
+    },
+    "heldout_tinystories": {
+      "tokens": 16128,
+      "exact_tokens": 4506,
+      "exact_pct": 27.939
+    }
+  }
+}

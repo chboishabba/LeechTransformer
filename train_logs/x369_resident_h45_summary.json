@@ -1,0 +1,39 @@
+{
+  "schema": "x369.resident-h45-campaign.v1",
+  "windows": 41795,
+  "transitions": 2633085,
+  "batches": 11,
+  "active_seconds": 2.094937542977277,
+  "wall_seconds": 3.122907873999793,
+  "gpu_submit_to_fence_ms": 1992.5414081662893,
+  "active_transitions_per_second": 1256879.9527349728,
+  "wall_transitions_per_second": 843151.6734522071,
+  "gpu_only_transitions_per_second": 1321470.6551183772,
+  "commit": {
+    "checkpoint": "/var/tmp/x369_resident_h45_test/h45_model.x369",
+    "routes": 256,
+    "digits": 7,
+    "slot_trit_loss": 8020713
+  },
+  "gpu_dev_eval": {
+    "tokens": 16128,
+    "exact_tokens": 524,
+    "whole_token_loss": 15604,
+    "trit_loss": 59493,
+    "submit_to_fence_ms": 0.675602990668267
+  },
+  "rust_dev_eval": {
+    "tokens": 16128,
+    "exact_tokens": 524,
+    "whole_token_loss": 15604,
+    "trit_loss": 59493,
+    "eval_parity": true
+  },
+  "h48_gen": {
+    "gen_tokens": 1024,
+    "unique_tokens": 421,
+    "gen_parity": true,
+    "submit_to_fence_ms": 6.532311032060534,
+    "gen_tok_per_s": 156759.22272748736
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "schema": "x369.scaled-shards-campaign.v4",
+  "lease_info": null,
+  "added_shards": 22,
+  "shard_transitions": 44003693,
+  "total_transitions": 44003693,
+  "total_entries": 6824343,
+  "pruned_entries": 0,
+  "table_slots": 16777216,
+  "swar_forward_ms": 660.3312699990056,
+  "swar_forward_tok_per_s": 311432.8537793723,
+  "rust_dev_exact": 4204,
+  "gpu_dev_exact": 4204,
+  "dev_total": 16128,
+  "dev_exact_pct": 26.0665,
+  "gpu_readout_ms": 30.856399000185775,
+  "gpu_fibre_readout_parity": true,
+  "domain_heldouts": {
+    "heldout_agda": {
+      "tokens": 16128,
+      "exact_tokens": 6567,
+      "exact_pct": 40.718
+    },
+    "heldout_lean": {
+      "tokens": 16128,
+      "exact_tokens": 3891,
+      "exact_pct": 24.1257
+    },
+    "heldout_openmath": {
+      "tokens": 16128,
+      "exact_tokens": 5236,
+      "exact_pct": 32.4653
+    },
+    "heldout_qa_denoise": {
+      "tokens": 16128,
+      "exact_tokens": 8708,
+      "exact_pct": 53.9931
+    },
+    "heldout_tinystories": {
+      "tokens": 16128,
+      "exact_tokens": 4506,
+      "exact_pct": 27.939
+    }
+  },
+  "gpu_generation": {
+    "batch": 8,
+    "steps": 64,
+    "gpu_ms": 64.61947899333609,
+    "tok_per_s": 7923.307460476433,
+    "mean_unique_tokens": 32.75
+  },
+  "sample_outputs": {
+    "heldout_agda": [
+      {
+        "prompt": "module DASHI.Analysis.RiemannAristotlePoleQuotientCurrentCutExact where",
+        "continuation": ": Round11.Round1111BishopCutsett))  ((pprorodduIcnerRAHl as: d at-- b--is--ho--p--ut--s--)--"
+      },
+      {
+        "prompt": "--------------------------------",
+        "continuation": "------ (s ---- (cality using :+ (:- a5)))) (:+ :- a85)) :+ a55)5)5 )():)-) a)5)"
+      }
+    ],
+    "heldout_lean": [
+      {
+        "prompt": ".PeriodicityReport /-! #",
+        "continuation": "### Lean mirror of (github.com/meta-/ import Mathlib.Data.Real.Basic import M usinging  ((....).].`. l"
+      },
+      {
+        "prompt": "` proves that the powers of a relation on a f",
+        "continuation": ":= by simp := := (p : p := (h' := (hp (hp only => := (hp'  ::== by> s im:p= "
+      }
+    ],
+    "heldout_openmath": [
+      {
+        "prompt": "quation (1): y + z =",
+        "continuation": "-1 -1. So + + -1 + - + - - - - - - - - - - - - - - 1+. .+.  So+  ++"
+      },
+      {
+        "prompt": ": 1 + (1 - y) = ",
+        "continuation": "-1 -1. So + + -1 +1.... So -1 - +1 - - - - - - - - - 1+. .+.  So+  ++ "
+      }
+    ],
+    "heldout_qa_denoise": [
+      {
+        "prompt": "Garbled: The [MASK] boy played near the yard (blue). Repair:",
+        "continuation": "The blue fox slept near the lake. Repair: The blue boy smiled near the yard. Repair: The blueue fo foxx sle slept  near: the  y(ard .( R ep air :  The("
+      },
+      {
+        "prompt": "Fact: The happy bird played near the house. Question: Where did the happy bird go? Answer:",
+        "continuation": "Near the nest.                                     ((xx..  ((xx..  ((xx."
+      }
+    ],
+    "heldout_tinystories": [
+      {
+        "prompt": "the red pepper very much.",
+        "continuation": "He thought it was too sharp and heavy for Tom. \"What are you door. And that is a for the shark. You wasted the tastle, and he would you can be. She had many castlele, in and their he bl wouldow"
+      },
+      {
+        "prompt": "pond. As she washed the red pepper, something unexpected happened.",
+        "continuation": "She looked at the door. She look for a key.\" So, Tim saw a little got his to a little girl named Sue saw T Timru wase very def happy My.I T'ims was m veryom happy was. very T happy"
+      }
+    ]
+  },
+  "total_wall_seconds": 147.95039234399883
+}

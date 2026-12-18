@@ -1,0 +1,41 @@
+{
+  "schema": "x369.resident-token-campaign.v1",
+  "start_window": 0,
+  "end_window": 2591290,
+  "new_windows": 2591290,
+  "new_transitions": 5182580,
+  "batches": 40,
+  "batch_windows": 65536,
+  "active_seconds": 0.02337420597905293,
+  "wall_seconds": 0.3795358840143308,
+  "gpu_submit_to_fence_ms": 11.22249779291451,
+  "active_transitions_per_second": 221722184.04528606,
+  "wall_transitions_per_second": 13655046.118918,
+  "gpu_only_transitions_per_second": 461802719.4687531,
+  "cumulative_sha256": "36872d8ce75aaa5415847441b3fafd2befc8ed040d39a994403adf670094671c",
+  "verify": {
+    "start": 0,
+    "end": 2591290,
+    "new_windows": 2591290,
+    "new_transitions": 5182580,
+    "verified_gpu_rows": 2961,
+    "device_cumulative_parity": true
+  },
+  "commit": {
+    "windows": 2591290,
+    "tokens": 5182580,
+    "combined_loss": 28533250,
+    "retained_rows": 2961,
+    "verified_gpu_rows": 2961,
+    "checkpoint": "credit_02591290.x369"
+  },
+  "dev_eval": {
+    "tokens": 31744,
+    "exact": 4,
+    "invalid": 0,
+    "trit_loss": 124549,
+    "future_targets": 111104,
+    "future_misses": 62285,
+    "combined_loss": 186834
+  }
+}
